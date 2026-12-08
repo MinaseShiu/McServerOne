@@ -380,7 +380,8 @@ private fun MCServerOneHome() {
                     },
                     enabled = isReady && !isDownloading && selectedVersion.isNotBlank() &&
                         !isLoadingVersions && (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
-                        (downloadSource != "custom" || customDownloadTemplate.contains("{file}")),
+                        (downloadSource != "custom" || customDownloadTemplate.contains("{file}")) &&
+                        (core != "Paper" || downloadSource != "bmclapi"),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (isDownloading) "正在下载…" else "下载所选版本")
