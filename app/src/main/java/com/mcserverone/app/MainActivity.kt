@@ -154,6 +154,8 @@ private fun MCServerOneHome() {
     var selectedVersion by remember { mutableStateOf("") }
     var versionSearch by remember { mutableStateOf("") }
     var versionMenuExpanded by remember { mutableStateOf(false) }
+    var selectionSheet by remember { mutableStateOf("") }
+    var backupOldCore by remember { mutableStateOf(true) }
     var versionLoadMessage by remember { mutableStateOf("正在准备版本列表…") }
     var showReplaceCoreDialog by remember { mutableStateOf(false) }
     var paperBuilds by remember { mutableStateOf<List<PaperBuild>>(emptyList()) }
@@ -784,17 +786,17 @@ private fun MCServerOneHome() {
             scope.launch {
                 isDownloading = true
                 progress = 0f
-                status = if (hasServerJar) "正在备份旧核心并安装 $core……" else "正在查询 $core 版本并下载……"
+                status = if (hasServerJar) "正在更换旧核心并安装 $core……" else "正在查询 $core 版本并下载……"
                 try {
                     val result = downloadSelectedServer(
                         context, uri, selectedInstanceId, core, selectedVersion, selectedBuildId,
-                        selectedLoaderVersion, hasServerJar, downloadSource, customDownloadTemplate
+                        selectedLoaderVersion, hasServerJar, backupOldCore, downloadSource, customDownloadTemplate
                     ) { value, message ->
                         progress = value
                         status = message
                     }
                     progress = 1f
-                    status = "核心安装完成：$result。旧核心备份保留在实例目录中。"
+                    status = if (hasServerJar && backupOldCore) "核心安装完成：$result。旧核心备份保留在实例目录中。" else "核心安装完成：$result。"
                     hasServerFolder = true
                     hasServerJar = true
                     installedCore = core
@@ -815,11 +817,21 @@ private fun MCServerOneHome() {
                 onDismissRequest = { if (!isDownloading) showReplaceCoreDialog = false },
                 title = { Text("更换服务端核心？") },
                 text = {
-                    Text("将先把当前核心 JAR 重命名为备份文件，再安装 $core $selectedVersion。世界存档、模组、插件、配置和其他实例文件不会被删除。如果安装失败，应用会尝试恢复旧核心。")
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("选择是否保留当前核心的备份。世界存档、模组、插件、配置和其他实例文件不会被主动删除。安装失败时，应用会尝试恢复旧核心。")
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            RadioButton(selected = backupOldCore, onClick = { backupOldCore = true }, enabled = !isDownloading)
+                            Text("备份旧核心（推荐）")
+                        }
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            RadioButton(selected = !backupOldCore, onClick = { backupOldCore = false }, enabled = !isDownloading)
+                            Text("不保留备份，直接替换")
+                        }
+                    }
                 },
                 confirmButton = {
                     Button(onClick = { beginCoreDownload() }, enabled = !isDownloading && selectedVersion.isNotBlank()) {
-                        Text(if (isDownloading) "正在替换…" else "备份并替换")
+                        Text(if (isDownloading) "正在替换…" else if (backupOldCore) "备份并替换" else "直接替换")
                     }
                 },
                 dismissButton = {
@@ -833,24 +845,10 @@ private fun MCServerOneHome() {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (hasServerJar) "替换实例服务端核心" else "下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(if (hasServerJar) "将为当前实例备份现有核心，再安装所选核心。世界、模组、插件和配置文件不会主动删除。" else "选择核心、Minecraft 版本和下载源后，将对应服务端文件安装到 $selectedInstanceId。")
-                val coreOptions = listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt")
-                coreOptions.forEach { option ->
-                    val installerPending = option == "Forge" || option == "NeoForge"
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = core == option,
-                            onClick = { if (!installerPending) core = option },
-                            enabled = !isDownloading && !installerPending
-                        )
-                        Text(option + when (option) {
-                            "Vanilla" -> "（Mojang 官方）"
-                            "Paper" -> "（PaperMC 官方）"
-                            "Fabric" -> "（轻量模组加载器）"
-                            "Forge" -> "（安装器执行引擎待接入）"
-                            "NeoForge" -> "（安装器执行引擎待接入）"
-                            else -> "（Quilt 模组加载器）"
-                        }, color = if (installerPending) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                    }
+                OutlinedButton(onClick = { selectionSheet = "core" }, enabled = !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                    Text("当前核心类型：$core")
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择核心类型")
                 }
                 if (core == "Forge" || core == "NeoForge") {
                     Text(
@@ -861,49 +859,12 @@ private fun MCServerOneHome() {
                 }
 
                 Text("Minecraft 版本", fontWeight = FontWeight.Medium)
-                OutlinedTextField(
-                    value = versionSearch,
-                    onValueChange = {
-                        versionSearch = it
-                        versionMenuExpanded = true
-                    },
-                    label = { Text("搜索版本号") },
-                    placeholder = { Text("例如 1.21.11") },
-                    supportingText = {
-                        val matches = availableVersions.count { it.contains(versionSearch, ignoreCase = true) }
-                        Text(if (isLoadingVersions) versionLoadMessage else if (versionSearch.isBlank()) versionLoadMessage else "匹配到 $matches 个版本")
-                    },
-                    singleLine = true,
-                    enabled = !isLoadingVersions && !isDownloading,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedButton(
-                    onClick = { versionMenuExpanded = true },
-                    enabled = availableVersions.isNotEmpty() && !isDownloading,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (isLoadingVersions) "正在加载版本列表…" else "选择版本：" + selectedVersion.ifBlank { "尚未选择" })
+                OutlinedButton(onClick = { versionSearch = ""; selectionSheet = "version" }, enabled = availableVersions.isNotEmpty() && !isLoadingVersions && !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                    Text("当前版本：" + selectedVersion.ifBlank { if (isLoadingVersions) "正在加载…" else "尚未选择" })
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Minecraft 版本")
                 }
-                // Filter the already loaded version catalog locally and show live match counts while typing.
-                val filteredVersions = availableVersions.filter { it.contains(versionSearch, ignoreCase = true) }
-                if (versionSearch.isNotBlank() && filteredVersions.isEmpty() && !isLoadingVersions) {
-                    Text("没有找到匹配的 Minecraft 版本，请检查输入内容。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
-                DropdownMenu(
-                    expanded = versionMenuExpanded,
-                    onDismissRequest = { versionMenuExpanded = false }
-                ) {
-                    filteredVersions.take(80).forEach { version ->
-                        DropdownMenuItem(
-                            text = { Text(version) },
-                            onClick = {
-                                selectedVersion = version
-                                versionSearch = ""
-                                versionMenuExpanded = false
-                            }
-                        )
-                    }
-                }
+                Text(versionLoadMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (core == "Quilt") {
                     Text(
                         "Quilt 官方安装需要运行 Installer。当前版本尚未接入 Java 安装器执行引擎，因此暂不能完成 Quilt 核心安装；版本列表和加载器版本仍可查询。",
@@ -913,109 +874,26 @@ private fun MCServerOneHome() {
                 }
                 if (core == "Fabric" || core == "Quilt") {
                     Text("$core 加载器版本", fontWeight = FontWeight.Medium)
-                    OutlinedButton(
-                        onClick = { loaderMenuExpanded = true },
-                        enabled = loaderVersions.isNotEmpty() && !isDownloading,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            when {
-                                isLoadingLoaderVersions -> "正在加载加载器版本…"
-                                selectedLoaderVersion.isNotBlank() -> "加载器版本：$selectedLoaderVersion"
-                                else -> "暂无可用加载器版本"
-                            }
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = loaderMenuExpanded,
-                        onDismissRequest = { loaderMenuExpanded = false }
-                    ) {
-                        loaderVersions.take(100).forEach { loaderVersion ->
-                            DropdownMenuItem(
-                                text = { Text(loaderVersion) },
-                                onClick = {
-                                    selectedLoaderVersion = loaderVersion
-                                    loaderMenuExpanded = false
-                                }
-                            )
-                        }
+                    OutlinedButton(onClick = { selectionSheet = "loader" }, enabled = loaderVersions.isNotEmpty() && !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                        Text("当前加载器版本：" + selectedLoaderVersion.ifBlank { if (isLoadingLoaderVersions) "正在加载…" else "暂无可用版本" })
+                        Spacer(Modifier.weight(1f))
+                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择加载器版本")
                     }
                 }
                 if (core == "Paper") {
-                    OutlinedButton(
-                        onClick = { buildMenuExpanded = true },
-                        enabled = paperBuilds.isNotEmpty() && !isDownloading,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val selectedBuild = paperBuilds.firstOrNull { it.id == selectedBuildId }
-                        Text(
-                            when {
-                                isLoadingBuilds -> "正在加载 Build…"
-                                selectedBuild != null -> "Paper Build：" + selectedBuild.id + "（稳定版）"
-                                else -> "没有可用的稳定 Build"
-                            }
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = buildMenuExpanded,
-                        onDismissRequest = { buildMenuExpanded = false }
-                    ) {
-                        paperBuilds.forEach { build ->
-                            DropdownMenuItem(
-                                text = { Text("Build " + build.id + "（" + build.channel + "）") },
-                                onClick = {
-                                    selectedBuildId = build.id
-                                    buildMenuExpanded = false
-                                }
-                            )
-                        }
+                    val selectedBuild = paperBuilds.firstOrNull { it.id == selectedBuildId }
+                    OutlinedButton(onClick = { selectionSheet = "build" }, enabled = paperBuilds.isNotEmpty() && !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (selectedBuild != null) "当前 Paper Build：${selectedBuild.id}" else if (isLoadingBuilds) "正在加载 Build…" else "没有可用的稳定 Build")
+                        Spacer(Modifier.weight(1f))
+                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Paper Build")
                     }
                 }
 
                 Text("下载源", fontWeight = FontWeight.Medium)
-                var sourceMenuExpanded by remember { mutableStateOf(false) }
-                OutlinedButton(
-                    onClick = { sourceMenuExpanded = true },
-                    enabled = !isDownloading,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        when (downloadSource) {
-                            "bmclapi" -> "BMCLAPI 镜像（仅 Vanilla）"
-                            "custom" -> "自定义下载地址模板"
-                            else -> "官方源（推荐）"
-                        }
-                    )
-                }
-                DropdownMenu(
-                    expanded = sourceMenuExpanded,
-                    onDismissRequest = { sourceMenuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("官方源（推荐）") },
-                        onClick = {
-                            downloadSource = "official"
-                            preferences.edit().putString("source", "official").apply()
-                            sourceMenuExpanded = false
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("BMCLAPI 镜像（仅 Vanilla）") },
-                        enabled = core == "Vanilla",
-                        onClick = {
-                            downloadSource = "bmclapi"
-                            preferences.edit().putString("source", "bmclapi").apply()
-                            sourceMenuExpanded = false
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("自定义下载地址模板") },
-                        onClick = {
-                            downloadSource = "custom"
-                            preferences.edit().putString("source", "custom").apply()
-                            sourceMenuExpanded = false
-                        }
-                    )
+                OutlinedButton(onClick = { selectionSheet = "source" }, enabled = !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                    Text("当前下载源：" + when (downloadSource) { "bmclapi" -> "BMCLAPI 镜像（仅 Vanilla）"; "custom" -> "自定义下载地址模板"; else -> "官方源（推荐）" })
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择下载源")
                 }
                 if (downloadSource == "custom") {
                     OutlinedTextField(
@@ -1249,6 +1127,35 @@ private fun MCServerOneHome() {
     }
     }
     }
+    if (selectionSheet.isNotEmpty()) {
+        ModalBottomSheet(onDismissRequest = { selectionSheet = "" }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(when (selectionSheet) { "core" -> "选择服务端核心"; "version" -> "选择 Minecraft 版本"; "loader" -> "选择加载器版本"; "build" -> "选择 Paper Build"; else -> "选择下载源" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (selectionSheet == "version") {
+                    OutlinedTextField(value = versionSearch, onValueChange = { versionSearch = it }, label = { Text("搜索 Minecraft 版本") }, placeholder = { Text("例如 1.12") }, supportingText = { val count = availableVersions.count { versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true) }; Text("已加载 ${availableVersions.size} 个版本 · 匹配 $count 个") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    val matches = availableVersions.filter { versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true) }
+                    if (matches.isEmpty()) Text("没有找到匹配版本，请尝试输入版本前缀，例如 1.12。", color = MaterialTheme.colorScheme.error)
+                    matches.take(160).forEach { version ->
+                        Surface(Modifier.fillMaxWidth().clickable { selectedVersion = version; versionSearch = ""; selectionSheet = "" }, color = if (selectedVersion == version) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+                            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(version); if (selectedVersion == version) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前版本") }
+                        }
+                    }
+                } else {
+                    val choices = when (selectionSheet) { "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt"); "loader" -> loaderVersions; "build" -> paperBuilds.map { "Build ${it.id}（${it.channel}）" }; else -> listOf("官方源（推荐）", "BMCLAPI 镜像（仅 Vanilla）", "自定义下载地址模板") }
+                    choices.forEachIndexed { index, choice ->
+                        val disabled = (selectionSheet == "core" && choice in listOf("Forge", "NeoForge")) || (selectionSheet == "source" && choice.startsWith("BMCLAPI") && core != "Vanilla")
+                        Surface(Modifier.fillMaxWidth().clickable(enabled = !disabled) {
+                            when (selectionSheet) { "core" -> core = choice; "loader" -> selectedLoaderVersion = choice; "build" -> selectedBuildId = paperBuilds[index].id; "source" -> { downloadSource = when { choice.startsWith("BMCLAPI") -> "bmclapi"; choice.startsWith("自定义") -> "custom"; else -> "official" }; preferences.edit().putString("source", downloadSource).apply() } }
+                            selectionSheet = ""
+                        }, color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+                            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(choice, color = if (disabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface) }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
     if (showInstanceSheet) {
         ModalBottomSheet(
             onDismissRequest = { showInstanceSheet = false },
@@ -1351,6 +1258,7 @@ private suspend fun downloadSelectedServer(
     buildId: Int,
     loaderVersion: String,
     replaceExisting: Boolean,
+    backupExisting: Boolean,
     source: String,
     customTemplate: String,
     onProgress: suspend (Float, String) -> Unit
@@ -1384,7 +1292,7 @@ private suspend fun downloadSelectedServer(
     if (replaceExisting) {
         existingJars.forEach { oldFile ->
             val originalName = oldFile.name ?: throw IOException("无法读取旧核心文件名")
-            val backupName = "$originalName.backup-${System.currentTimeMillis()}"
+            val backupName = if (backupExisting) "$originalName.backup-${System.currentTimeMillis()}" else "$originalName.replace-temp-${System.currentTimeMillis()}"
             if (!oldFile.renameTo(backupName)) {
                 backups.asReversed().forEach { (backup, original) -> serverFolder.findFile(backup)?.renameTo(original) }
                 throw IOException("无法备份旧核心文件：$originalName；原核心保持不变")
@@ -1394,6 +1302,7 @@ private suspend fun downloadSelectedServer(
     }
     try {
         downloadFileToDocument(context, serverFolder, info, onProgress)
+        if (!backupExisting) backups.forEach { (temporaryName, _) -> serverFolder.findFile(temporaryName)?.delete() }
         val metadata = JSONObject().apply {
             put("schemaVersion", 1)
             put("core", selectedCore)
