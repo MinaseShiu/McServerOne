@@ -1,102 +1,111 @@
 package com.mcserverone.app
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Environment
-import java.io.File
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 
-internal data class ShellCommandResult(
-    val output: String,
-    val clearScreen: Boolean = false
-)
+internal data class ShellCommandResult(val output: String, val clearScreen: Boolean = false)
 
-/**
- * Small command environment for navigating the app-private directory and, when Android grants
- * direct shared-storage access, the primary shared-storage volume.
- *
- * This is deliberately not a general-purpose Unix shell: it never executes arbitrary programs.
- */
-internal class ShellSession(private val context: Context) {
-    private val privateRoot = context.filesDir.canonicalFile
-    private val externalRoot = Environment.getExternalStorageDirectory().canonicalFile
-
-    var currentDirectory: File = privateRoot
-        private set
-
-    fun hasExternalAccess(): Boolean = when {
-        Build.VERSION.SDK_INT >= 30 -> Environment.isExternalStorageManager()
-        Build.VERSION.SDK_INT <= 28 -> {
-            context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED &&
-                context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-                PackageManager.PERMISSION_GRANTED
-        }
-        else -> false
-    }
+/** Instance-scoped SAF shell. All paths are resolved below the pinned instance root. */
+internal class ShellSession(
+    private val context: Context,
+    private val instanceId: String,
+    private val treeUri: Uri?,
+    private val rootSegments: List<String>
+) {
+    private var currentSegments: List<String> = emptyList()
+    val currentDirectoryDisplay: String
+        get() = "/instance/$instanceId" + if (currentSegments.isEmpty()) "/" else "/" + currentSegments.joinToString("/")
 
     fun execute(input: String): ShellCommandResult {
-        val args = tokenize(input)
+        val args = try { tokenize(input) } catch (error: Exception) {
+            return ShellCommandResult("错误：${error.message ?: "命令解析失败"}")
+        }
         if (args.isEmpty()) return ShellCommandResult("")
         return try {
             when (args[0]) {
                 "help" -> ShellCommandResult(
-                    "可用命令：\npwd              显示当前目录\ncd <路径>       切换目录（cd ~ 返回私有目录）\nls [路径]        列出文件\nmkdir <路径>     创建目录\ntouch <文件>     创建空文件\ncat <文件>       查看小型文本文件\nclear            清空终端\nhelp             显示帮助\n\n当前版本不会执行任意系统命令。"
+                    "当前实例专属终端：\npwd                 显示当前目录\ncd [路径]          切换目录（cd / 返回实例根目录）\nls [路径]           列出文件\nmkdir <路径>        创建目录\ntouch <文件>        创建空文件\ncat <文件>          查看不超过 32 KiB 的文本文件\nclear               清空终端\nhelp                显示帮助\n\n所有路径都限制在当前实例绑定的服务器目录内；不支持任意系统命令。"
                 )
-                "pwd" -> ShellCommandResult(currentDirectory.canonicalPath)
+                "pwd" -> {
+                    requireArgs(args, 1, "用法：pwd")
+                    ShellCommandResult(currentDirectoryDisplay)
+                }
                 "cd" -> {
-                    val target = if (args.size == 1) privateRoot else resolve(args[1])
-                    val checked = requireAllowed(target)
-                    if (!checked.exists()) throw IOException("目录不存在：${checked.path}")
-                    if (!checked.isDirectory) throw IOException("目标不是目录：${checked.path}")
-                    if (!checked.canRead()) throw IOException("没有读取权限：${checked.path}")
-                    currentDirectory = checked
-                    ShellCommandResult(currentDirectory.canonicalPath)
+                    if (args.size > 2) throw IOException("用法：cd [路径]")
+                    val segments = if (args.size == 1) emptyList() else resolveSegments(args[1])
+                    val target = resolveDocument(segments)
+                    if (!target.isDirectory) throw IOException("目标不是目录")
+                    if (!target.canRead()) throw IOException("没有读取该目录的权限")
+                    currentSegments = segments
+                    ShellCommandResult(currentDirectoryDisplay)
                 }
                 "ls" -> {
                     if (args.size > 2) throw IOException("用法：ls [路径]")
-                    val target = requireAllowed(if (args.size == 1) currentDirectory else resolve(args[1]))
-                    if (!target.exists()) throw IOException("路径不存在：${target.path}")
-                    if (target.isFile) ShellCommandResult(target.name)
+                    val segments = if (args.size == 1) currentSegments else resolveSegments(args[1])
+                    val target = resolveDocument(segments)
+                    if (target.isFile) ShellCommandResult(target.name ?: "（未命名文件）")
                     else {
-                        val entries = target.listFiles()
-                            ?: throw IOException("无法读取目录：${target.path}")
-                        val lines = entries.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
-                            .map { it.name + if (it.isDirectory) "/" else "" }
+                        val entries = target.listFiles().sortedWith(
+                            compareBy<DocumentFile>({ !it.isDirectory }, { (it.name ?: "").lowercase() })
+                        )
+                        val lines = entries.map { (it.name ?: "（未命名项目）") + if (it.isDirectory) "/" else "" }
                         ShellCommandResult(if (lines.isEmpty()) "（空目录）" else lines.joinToString("\n"))
                     }
                 }
                 "mkdir" -> {
-                    if (args.size != 2) throw IOException("用法：mkdir <路径>")
-                    val target = requireAllowed(resolve(args[1]))
-                    if (target.exists()) throw IOException("目标已存在：${target.path}")
-                    if (!target.mkdirs()) throw IOException("创建目录失败：${target.path}")
-                    ShellCommandResult("已创建：${target.path}")
+                    requireArgs(args, 2, "用法：mkdir <路径>")
+                    val segments = resolveSegments(args[1])
+                    if (segments.isEmpty()) throw IOException("不能覆盖实例根目录")
+                    val name = segments.last()
+                    val parent = resolveDocument(segments.dropLast(1))
+                    if (!parent.isDirectory) throw IOException("父路径不是目录")
+                    if (parent.findFile(name) != null) throw IOException("目标已存在：$name")
+                    if (parent.createDirectory(name) == null) throw IOException("创建目录失败：$name")
+                    ShellCommandResult("已创建目录：$name")
                 }
                 "touch" -> {
-                    if (args.size != 2) throw IOException("用法：touch <文件>")
-                    val target = requireAllowed(resolve(args[1]))
-                    if (target.exists()) {
-                        if (!target.isFile) throw IOException("目标不是文件：${target.path}")
-                        ShellCommandResult("文件已存在：${target.name}")
+                    requireArgs(args, 2, "用法：touch <文件>")
+                    val segments = resolveSegments(args[1])
+                    if (segments.isEmpty()) throw IOException("请指定文件名")
+                    val name = segments.last()
+                    val parent = resolveDocument(segments.dropLast(1))
+                    if (!parent.isDirectory) throw IOException("父路径不是目录")
+                    val existing = parent.findFile(name)
+                    if (existing != null) {
+                        if (!existing.isFile) throw IOException("目标不是文件：$name")
+                        ShellCommandResult("文件已存在：$name")
                     } else {
-                        target.parentFile?.let {
-                            if (!it.exists() || !it.isDirectory) throw IOException("父目录不存在：${it.path}")
-                        }
-                        if (!target.createNewFile()) throw IOException("创建文件失败：${target.path}")
-                        ShellCommandResult("已创建：${target.path}")
+                        if (parent.createFile("text/plain", name) == null) throw IOException("创建文件失败：$name")
+                        ShellCommandResult("已创建文件：$name")
                     }
                 }
                 "cat" -> {
-                    if (args.size != 2) throw IOException("用法：cat <文件>")
-                    val target = requireAllowed(resolve(args[1]))
-                    if (!target.isFile || !target.canRead()) throw IOException("无法读取文件：${target.path}")
-                    if (target.length() > 32 * 1024) throw IOException("为避免占用过多内存，cat 目前只显示不超过 32 KiB 的文件")
-                    ShellCommandResult(target.readText(Charsets.UTF_8))
+                    requireArgs(args, 2, "用法：cat <文件>")
+                    val target = resolveDocument(resolveSegments(args[1]))
+                    if (!target.isFile || !target.canRead()) throw IOException("无法读取文件")
+                    val stream = context.contentResolver.openInputStream(target.uri) ?: throw IOException("无法打开文件")
+                    val bytes = stream.use { input ->
+                        val output = ByteArrayOutputStream()
+                        val buffer = ByteArray(4096)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 32 * 1024) throw IOException("为避免占用过多内存，cat 目前只显示不超过 32 KiB 的文件")
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }
+                    ShellCommandResult(bytes.toString(Charsets.UTF_8.name()))
                 }
-                "clear" -> ShellCommandResult("", clearScreen = true)
+                "clear" -> {
+                    requireArgs(args, 1, "用法：clear")
+                    ShellCommandResult("", clearScreen = true)
+                }
                 else -> ShellCommandResult("未知命令：${args[0]}\n输入 help 查看可用命令。")
             }
         } catch (error: Exception) {
@@ -104,38 +113,43 @@ internal class ShellSession(private val context: Context) {
         }
     }
 
-    private fun resolve(path: String): File {
-        val expanded = when {
-            path == "~" -> privateRoot.path
-            path.startsWith("~/") -> File(privateRoot, path.removePrefix("~/")).path
-            else -> path
+    private fun resolveDocument(segments: List<String>): DocumentFile {
+        val uri = treeUri ?: throw IOException("尚未绑定服务器目录")
+        var current = DocumentFile.fromTreeUri(context, uri) ?: throw IOException("无法打开已绑定的文件夹，请重新绑定")
+        if (!current.isDirectory || !current.canRead()) throw IOException("已绑定的文件夹不可读取，请重新授权")
+        for (segment in rootSegments + segments) {
+            current = current.findFile(segment) ?: throw IOException("服务器目录中找不到：$segment")
         }
-        return if (File(expanded).isAbsolute) File(expanded) else File(currentDirectory, expanded)
+        return current
     }
 
-    private fun requireAllowed(candidate: File): File {
-        val canonical = candidate.canonicalFile
-        val inPrivate = isWithin(canonical, privateRoot)
-        val inExternal = isWithin(canonical, externalRoot)
-        if (!inPrivate && !inExternal) {
-            throw IOException("当前终端只允许访问应用私有目录和已授权的共享存储目录")
+    private fun resolveSegments(path: String): List<String> {
+        if (path.isBlank()) return currentSegments
+        val normalized = when (path) {
+            "~", "/" -> ""
+            else -> path.removePrefix("~/").removePrefix("/")
         }
-        if (inExternal && !hasExternalAccess()) {
-            throw IOException(
-                if (Build.VERSION.SDK_INT == 29) {
-                    "Android 10 的分区存储限制了直接路径访问。请使用应用私有目录；SAF 导入仍可作为备用方式。"
-                } else {
-                    "尚未获得外部存储访问权限。请先授予“所有文件访问”权限。"
+        val startsAtRoot = path.startsWith("/") || path == "~" || path.startsWith("~/")
+        val result = (if (startsAtRoot) emptyList() else currentSegments).toMutableList()
+        if (normalized.isEmpty()) return result
+        for (part in normalized.split('/')) {
+            when (part) {
+                "", "." -> Unit
+                ".." -> {
+                    if (result.isEmpty()) throw IOException("不能离开当前实例的服务器根目录")
+                    result.removeAt(result.lastIndex)
                 }
-            )
+                else -> {
+                    if (part.any { it.code < 32 }) throw IOException("路径包含不支持的字符")
+                    result += part
+                }
+            }
         }
-        return canonical
+        return result
     }
 
-    private fun isWithin(candidate: File, root: File): Boolean {
-        val path = candidate.path
-        val rootPath = root.path
-        return path == rootPath || path.startsWith(rootPath + File.separator)
+    private fun requireArgs(args: List<String>, count: Int, usage: String) {
+        if (args.size != count) throw IOException(usage)
     }
 
     private fun tokenize(input: String): List<String> {
@@ -146,28 +160,14 @@ internal class ShellSession(private val context: Context) {
         var tokenStarted = false
         for (char in input.trim()) {
             when {
-                escaping -> {
-                    token.append(char)
-                    escaping = false
-                    tokenStarted = true
-                }
+                escaping -> { token.append(char); escaping = false; tokenStarted = true }
                 char == '\\' && quote != '\'' -> escaping = true
                 quote != null && char == quote -> quote = null
-                quote == null && (char == '"' || char == '\'') -> {
-                    quote = char
-                    tokenStarted = true
-                }
+                quote == null && (char == '"' || char == '\'') -> { quote = char; tokenStarted = true }
                 quote == null && char.isWhitespace() -> {
-                    if (tokenStarted) {
-                        result += token.toString()
-                        token.setLength(0)
-                        tokenStarted = false
-                    }
+                    if (tokenStarted) { result += token.toString(); token.setLength(0); tokenStarted = false }
                 }
-                else -> {
-                    token.append(char)
-                    tokenStarted = true
-                }
+                else -> { token.append(char); tokenStarted = true }
             }
         }
         if (escaping) token.append('\\')
