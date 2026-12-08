@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -153,11 +155,21 @@ private fun MCServerOneHome() {
     var isLoadingVersions by remember { mutableStateOf(false) }
     var selectedVersion by remember { mutableStateOf("") }
     var versionSearch by remember { mutableStateOf("") }
+    var loaderSearch by remember { mutableStateOf("") }
+    var buildSearch by remember { mutableStateOf("") }
     var versionMenuExpanded by remember { mutableStateOf(false) }
+    var selectionSheet by remember { mutableStateOf("") }
+    var backupOldCore by remember { mutableStateOf(true) }
+    var versionLoadMessage by remember { mutableStateOf("正在准备版本列表…") }
+    var showReplaceCoreDialog by remember { mutableStateOf(false) }
     var paperBuilds by remember { mutableStateOf<List<PaperBuild>>(emptyList()) }
     var isLoadingBuilds by remember { mutableStateOf(false) }
     var selectedBuildId by remember { mutableStateOf(-1) }
     var buildMenuExpanded by remember { mutableStateOf(false) }
+    var loaderVersions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedLoaderVersion by remember { mutableStateOf("") }
+    var isLoadingLoaderVersions by remember { mutableStateOf(false) }
+    var loaderMenuExpanded by remember { mutableStateOf(false) }
     var downloadSource by remember { mutableStateOf(preferences.getString("source", "official") ?: "official") }
     var customDownloadTemplate by remember { mutableStateOf(preferences.getString("custom_template", "") ?: "") }
 
@@ -357,25 +369,57 @@ private fun MCServerOneHome() {
 
     LaunchedEffect(core) {
         isLoadingVersions = true
+        versionLoadMessage = "正在从 $core 官方版本服务获取列表…"
         availableVersions = emptyList()
         paperBuilds = emptyList()
         selectedBuildId = -1
         try {
             val versions = withContext(Dispatchers.IO) {
-                if (core == "Vanilla") getVanillaVersions() else getPaperVersions()
+                when (core) {
+                    "Vanilla" -> getVanillaVersions()
+                    "Paper" -> getPaperVersions()
+                    "Fabric", "Quilt" -> ServerCoreCatalog.gameVersions(core)
+                    else -> emptyList()
+                }
             }
             availableVersions = versions
             selectedVersion = versions.firstOrNull().orEmpty()
             versionSearch = ""
-            if (versions.isEmpty()) status = "暂时无法获取 " + core + " 版本列表。"
+            versionLoadMessage = if (versions.isEmpty()) {
+                if (core == "Forge" || core == "NeoForge") "$core 安装器需要 Java 安装执行引擎，当前版本暂未开放安装。"
+                else "$core 暂无可用版本，或官方接口未返回数据。"
+            } else "已加载 ${versions.size} 个 $core 游戏版本，可输入关键词筛选。"
+            if (versions.isEmpty()) status = versionLoadMessage
         } catch (error: Exception) {
-            status = "获取版本列表失败：" + (error.message ?: "网络错误")
+            versionLoadMessage = "获取 $core 版本列表失败：${error.message ?: "网络错误"}"
+            status = versionLoadMessage
         } finally {
             isLoadingVersions = false
         }
     }
 
     LaunchedEffect(core, selectedVersion) {
+        if (core == "Fabric" || core == "Quilt") {
+            isLoadingLoaderVersions = true
+            loaderVersions = emptyList()
+            selectedLoaderVersion = ""
+            try {
+                val versions = withContext(Dispatchers.IO) {
+                    ServerCoreCatalog.loaderVersions(core, selectedVersion)
+                }
+                loaderVersions = versions
+                selectedLoaderVersion = versions.firstOrNull().orEmpty()
+                if (versions.isEmpty()) status = "$core 在 Minecraft $selectedVersion 暂无可用加载器版本。"
+            } catch (error: Exception) {
+                status = "获取 $core 加载器版本失败：${error.message ?: "网络错误"}"
+            } finally {
+                isLoadingLoaderVersions = false
+            }
+        } else {
+            loaderVersions = emptyList()
+            selectedLoaderVersion = ""
+            isLoadingLoaderVersions = false
+        }
         if (core != "Paper" || selectedVersion.isBlank()) {
             paperBuilds = emptyList()
             selectedBuildId = -1
@@ -618,7 +662,7 @@ private fun MCServerOneHome() {
                     if (installedBuild != null) DetailInfoRow("Paper Build", installedBuild.toString())
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)
                     DetailInfoRow("运行状态", "未启动（启动引擎尚未接入）")
-                    OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (hasServerJar) "核心已存在（暂不支持替换）" else "前往下载服务端核心") }
+                    OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (hasServerJar) "更换服务端核心" else "前往下载服务端核心") }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -737,127 +781,123 @@ private fun MCServerOneHome() {
         }
 
         }
+        fun beginCoreDownload() {
+            val uri = selectedTreeUri
+            if (uri == null) {
+                status = "请先选择保存位置。"
+                return
+            }
+            scope.launch {
+                isDownloading = true
+                progress = 0f
+                status = if (hasServerJar) "正在更换旧核心并安装 $core……" else "正在查询 $core 版本并下载……"
+                try {
+                    val result = downloadSelectedServer(
+                        context, uri, selectedInstanceId, core, selectedVersion, selectedBuildId,
+                        selectedLoaderVersion, hasServerJar, backupOldCore, downloadSource, customDownloadTemplate
+                    ) { value, message ->
+                        progress = value
+                        status = message
+                    }
+                    progress = 1f
+                    status = if (hasServerJar && backupOldCore) "核心安装完成：$result。旧核心备份保留在实例目录中。" else "核心安装完成：$result。"
+                    hasServerFolder = true
+                    hasServerJar = true
+                    installedCore = core
+                    installedVersion = selectedVersion
+                    installedBuild = if (core == "Paper") selectedBuildId else null
+                    detectedJarName = result.substringBefore("（")
+                    showReplaceCoreDialog = false
+                } catch (error: Exception) {
+                    status = "安装失败：${error.message ?: "网络或存储错误"}"
+                } finally {
+                    isDownloading = false
+                }
+            }
+        }
+
+        if (showReplaceCoreDialog) {
+            AlertDialog(
+                onDismissRequest = { if (!isDownloading) showReplaceCoreDialog = false },
+                title = { Text("更换服务端核心？") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("选择是否保留当前核心的备份。世界存档、模组、插件、配置和其他实例文件不会被主动删除。安装失败时，应用会尝试恢复旧核心。")
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            RadioButton(selected = backupOldCore, onClick = { backupOldCore = true }, enabled = !isDownloading)
+                            Text("备份旧核心（推荐）")
+                        }
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            RadioButton(selected = !backupOldCore, onClick = { backupOldCore = false }, enabled = !isDownloading)
+                            Text("不保留备份，直接替换")
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { beginCoreDownload() }, enabled = !isDownloading && selectedVersion.isNotBlank()) {
+                        Text(if (isDownloading) "正在替换…" else if (backupOldCore) "备份并替换" else "直接替换")
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(onClick = { showReplaceCoreDialog = false }, enabled = !isDownloading) { Text("取消") }
+                }
+            )
+        }
+
         if (tab == "downloads") {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("选择核心、Minecraft 版本和下载源后，将对应服务端 JAR 下载到 $selectedInstanceId。每个实例只允许一个服务端核心 JAR。")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    RadioButton(selected = core == "Vanilla", onClick = { core = "Vanilla" }, enabled = !isDownloading)
-                    Text("Vanilla（Mojang 官方）")
+                Text(if (hasServerJar) "替换实例服务端核心" else "下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(if (hasServerJar) "将为当前实例备份现有核心，再安装所选核心。世界、模组、插件和配置文件不会主动删除。" else "选择核心、Minecraft 版本和下载源后，将对应服务端文件安装到 $selectedInstanceId。")
+                OutlinedButton(onClick = { selectionSheet = "core" }, enabled = !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                    Text("当前核心类型：$core")
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择核心类型")
                 }
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    RadioButton(selected = core == "Paper", onClick = { core = "Paper" }, enabled = !isDownloading)
-                    Text("Paper（PaperMC 官方）")
+                if (core == "Forge" || core == "NeoForge") {
+                    Text(
+                        "$core 需要运行官方 Java 安装器并解析其依赖。为避免只下载安装器却误报安装成功，此类型暂时显示为预留状态。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
 
                 Text("Minecraft 版本", fontWeight = FontWeight.Medium)
-                OutlinedTextField(
-                    value = versionSearch,
-                    onValueChange = { versionSearch = it },
-                    label = { Text("搜索版本号") },
-                    placeholder = { Text("例如 1.21.11") },
-                    singleLine = true,
-                    enabled = !isLoadingVersions && !isDownloading,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedButton(
-                    onClick = { versionMenuExpanded = true },
-                    enabled = availableVersions.isNotEmpty() && !isDownloading,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (isLoadingVersions) "正在加载版本列表…" else "选择版本：" + selectedVersion.ifBlank { "尚未选择" })
+                OutlinedButton(onClick = { versionSearch = ""; selectionSheet = "version" }, enabled = availableVersions.isNotEmpty() && !isLoadingVersions && !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                    Text("当前版本：" + selectedVersion.ifBlank { if (isLoadingVersions) "正在加载…" else "尚未选择" })
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Minecraft 版本")
                 }
-                DropdownMenu(
-                    expanded = versionMenuExpanded,
-                    onDismissRequest = { versionMenuExpanded = false }
-                ) {
-                    availableVersions.filter { it.contains(versionSearch, ignoreCase = true) }.take(80).forEach { version ->
-                        DropdownMenuItem(
-                            text = { Text(version) },
-                            onClick = {
-                                selectedVersion = version
-                                versionSearch = ""
-                                versionMenuExpanded = false
-                            }
-                        )
+                Text(versionLoadMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (core == "Quilt") {
+                    Text(
+                        "Quilt 官方安装需要运行 Installer。当前版本尚未接入 Java 安装器执行引擎，因此暂不能完成 Quilt 核心安装；版本列表和加载器版本仍可查询。",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (core == "Fabric" || core == "Quilt") {
+                    Text("$core 加载器版本", fontWeight = FontWeight.Medium)
+                    OutlinedButton(onClick = { loaderSearch = ""; selectionSheet = "loader" }, enabled = loaderVersions.isNotEmpty() && !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                        Text("当前加载器版本：" + selectedLoaderVersion.ifBlank { if (isLoadingLoaderVersions) "正在加载…" else "暂无可用版本" })
+                        Spacer(Modifier.weight(1f))
+                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择加载器版本")
                     }
                 }
                 if (core == "Paper") {
-                    OutlinedButton(
-                        onClick = { buildMenuExpanded = true },
-                        enabled = paperBuilds.isNotEmpty() && !isDownloading,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val selectedBuild = paperBuilds.firstOrNull { it.id == selectedBuildId }
-                        Text(
-                            when {
-                                isLoadingBuilds -> "正在加载 Build…"
-                                selectedBuild != null -> "Paper Build：" + selectedBuild.id + "（稳定版）"
-                                else -> "没有可用的稳定 Build"
-                            }
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = buildMenuExpanded,
-                        onDismissRequest = { buildMenuExpanded = false }
-                    ) {
-                        paperBuilds.forEach { build ->
-                            DropdownMenuItem(
-                                text = { Text("Build " + build.id + "（" + build.channel + "）") },
-                                onClick = {
-                                    selectedBuildId = build.id
-                                    buildMenuExpanded = false
-                                }
-                            )
-                        }
+                    val selectedBuild = paperBuilds.firstOrNull { it.id == selectedBuildId }
+                    OutlinedButton(onClick = { buildSearch = ""; selectionSheet = "build" }, enabled = paperBuilds.isNotEmpty() && !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (selectedBuild != null) "当前 Paper Build：${selectedBuild.id}" else if (isLoadingBuilds) "正在加载 Build…" else "没有可用的稳定 Build")
+                        Spacer(Modifier.weight(1f))
+                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Paper Build")
                     }
                 }
 
                 Text("下载源", fontWeight = FontWeight.Medium)
-                var sourceMenuExpanded by remember { mutableStateOf(false) }
-                OutlinedButton(
-                    onClick = { sourceMenuExpanded = true },
-                    enabled = !isDownloading,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        when (downloadSource) {
-                            "bmclapi" -> "BMCLAPI 镜像（仅 Vanilla）"
-                            "custom" -> "自定义下载地址模板"
-                            else -> "官方源（推荐）"
-                        }
-                    )
-                }
-                DropdownMenu(
-                    expanded = sourceMenuExpanded,
-                    onDismissRequest = { sourceMenuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("官方源（推荐）") },
-                        onClick = {
-                            downloadSource = "official"
-                            preferences.edit().putString("source", "official").apply()
-                            sourceMenuExpanded = false
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("BMCLAPI 镜像（仅 Vanilla）") },
-                        enabled = core == "Vanilla",
-                        onClick = {
-                            downloadSource = "bmclapi"
-                            preferences.edit().putString("source", "bmclapi").apply()
-                            sourceMenuExpanded = false
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("自定义下载地址模板") },
-                        onClick = {
-                            downloadSource = "custom"
-                            preferences.edit().putString("source", "custom").apply()
-                            sourceMenuExpanded = false
-                        }
-                    )
+                OutlinedButton(onClick = { selectionSheet = "source" }, enabled = !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                    Text("当前下载源：" + when (downloadSource) { "bmclapi" -> "BMCLAPI 镜像（仅 Vanilla）"; "custom" -> "自定义下载地址模板"; else -> "官方源（推荐）" })
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择下载源")
                 }
                 if (downloadSource == "custom") {
                     OutlinedTextField(
@@ -892,45 +932,20 @@ private fun MCServerOneHome() {
                 }
                 Button(
                     onClick = {
-                        val uri = selectedTreeUri
-                        if (uri == null) {
-                            status = "请先选择保存位置。"
-                        } else {
-                            scope.launch {
-                                isDownloading = true
-                                progress = 0f
-                                status = "正在查询 ${core} 最新稳定版本……"
-                                try {
-                                    val result = downloadSelectedServer(
-                                        context, uri, selectedInstanceId, core, selectedVersion, selectedBuildId,
-                                        downloadSource, customDownloadTemplate
-                                    ) { value, message ->
-                                        progress = value
-                                        status = message
-                                    }
-                                    progress = 1f
-                                    status = "下载完成：${result}。文件已保存到 $selectedInstanceId。"
-                                    hasServerFolder = true
-                                    hasServerJar = true
-                                    installedCore = core
-                                    installedVersion = selectedVersion
-                                    installedBuild = if (core == "Paper") selectedBuildId else null
-                                    detectedJarName = result.substringBefore("（")
-                                } catch (error: Exception) {
-                                    status = "下载失败：${error.message ?: "网络或存储错误"}"
-                                } finally {
-                                    isDownloading = false
-                                }
-                            }
-                        }
+                        if (hasServerJar) showReplaceCoreDialog = true
+                        else beginCoreDownload()
                     },
                     enabled = isReady && instanceIds.isNotEmpty() && !isDownloading && selectedVersion.isNotBlank() &&
-                        !isLoadingVersions && (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
+                        !isLoadingVersions &&
+                        (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
+                        (core != "Fabric" || (!isLoadingLoaderVersions && selectedLoaderVersion.isNotBlank())) &&
+                        core != "Quilt" && core != "Forge" && core != "NeoForge" &&
                         (downloadSource != "custom" || customDownloadTemplate.contains("{file}")) &&
-                        (core != "Paper" || downloadSource != "bmclapi"),
+                        (core != "Paper" || downloadSource != "bmclapi") &&
+                        (core == "Vanilla" || downloadSource != "bmclapi"),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (isDownloading) "正在下载…" else "下载所选版本")
+                    Text(if (isDownloading) "正在处理…" else if (hasServerJar) "备份并替换核心" else "下载所选版本")
                 }
                 if (isDownloading) {
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
@@ -1022,7 +1037,7 @@ private fun MCServerOneHome() {
                     Text("关于 MC Server One", style = MaterialTheme.typography.titleSmall)
                     Text("面向 Android ARM64 的 Minecraft Java 服务端管理工具。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("应用版本：${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("当前支持 Vanilla 与 Paper 核心下载。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("当前可安装 Vanilla、Paper、Fabric 与 Quilt；Forge 和 NeoForge 将在 Java 安装执行引擎接入后开放。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -1116,32 +1131,171 @@ private fun MCServerOneHome() {
     }
     }
     }
+    if (selectionSheet.isNotEmpty()) {
+        ModalBottomSheet(
+            onDismissRequest = { selectionSheet = "" },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetGesturesEnabled = false
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    Text(
+                        when (selectionSheet) {
+                            "core" -> "选择服务端核心"
+                            "version" -> "选择 Minecraft 版本"
+                            "loader" -> "选择加载器版本"
+                            "build" -> "选择 Paper Build"
+                            else -> "选择下载源"
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (selectionSheet == "version") {
+                    item {
+                        OutlinedTextField(
+                            value = versionSearch,
+                            onValueChange = { versionSearch = it },
+                            label = { Text("搜索 Minecraft 版本") },
+                            placeholder = { Text("例如 1.12") },
+                            supportingText = {
+                                val count = availableVersions.count {
+                                    versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
+                                }
+                                Text("已加载 ${availableVersions.size} 个版本 · 匹配 $count 个")
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    val matches = availableVersions.filter {
+                        versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
+                    }.take(160)
+                    if (matches.isEmpty()) {
+                        item { Text("没有找到匹配版本，请尝试输入版本前缀，例如 1.12。", color = MaterialTheme.colorScheme.error) }
+                    } else {
+                        items(matches, key = { it }) { version ->
+                            Surface(
+                                Modifier.fillMaxWidth().clickable {
+                                    selectedVersion = version
+                                    versionSearch = ""
+                                    selectionSheet = ""
+                                },
+                                color = if (selectedVersion == version) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = MaterialTheme.shapes.medium
+                            ) {
+                                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(version)
+                                    if (selectedVersion == version) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前版本")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (selectionSheet == "loader") {
+                        item {
+                            OutlinedTextField(
+                                value = loaderSearch,
+                                onValueChange = { loaderSearch = it },
+                                label = { Text("搜索加载器版本") },
+                                placeholder = { Text("输入版本号或关键词") },
+                                supportingText = { Text("共 ${loaderVersions.size} 个版本") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    if (selectionSheet == "build") {
+                        item {
+                            OutlinedTextField(
+                                value = buildSearch,
+                                onValueChange = { buildSearch = it },
+                                label = { Text("搜索 Paper Build") },
+                                placeholder = { Text("输入 Build 编号或渠道") },
+                                supportingText = { Text("共 ${paperBuilds.size} 个 Build") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    val choices = when (selectionSheet) {
+                        "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt")
+                        "loader" -> loaderVersions.filter { loaderSearch.isBlank() || it.contains(loaderSearch.trim(), ignoreCase = true) }
+                        "build" -> paperBuilds.filter {
+                            buildSearch.isBlank() || it.id.toString().contains(buildSearch.trim(), ignoreCase = true) ||
+                                it.channel.contains(buildSearch.trim(), ignoreCase = true)
+                        }.map { "Build ${it.id}（${it.channel}）" }
+                        else -> listOf("官方源（推荐）", "BMCLAPI 镜像（仅 Vanilla）", "自定义下载地址模板")
+                    }
+                    if ((selectionSheet == "loader" || selectionSheet == "build") && choices.isEmpty()) {
+                        item { Text("没有找到匹配项，请更换搜索内容。", color = MaterialTheme.colorScheme.error) }
+                    }
+                    items(choices) { choice ->
+                        val disabled = (selectionSheet == "core" && choice in listOf("Forge", "NeoForge")) ||
+                            (selectionSheet == "source" && choice.startsWith("BMCLAPI") && core != "Vanilla")
+                        Surface(
+                            Modifier.fillMaxWidth().clickable(enabled = !disabled) {
+                                when (selectionSheet) {
+                                    "core" -> core = choice
+                                    "loader" -> selectedLoaderVersion = choice
+                                    "build" -> selectedBuildId = Regex("Build (\\d+)").find(choice)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+                                    "source" -> {
+                                        downloadSource = when {
+                                            choice.startsWith("BMCLAPI") -> "bmclapi"
+                                            choice.startsWith("自定义") -> "custom"
+                                            else -> "official"
+                                        }
+                                        preferences.edit().putString("source", downloadSource).apply()
+                                    }
+                                }
+                                selectionSheet = ""
+                            },
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(choice, color = if (disabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(16.dp)) }
+            }
+        }
+    }
     if (showInstanceSheet) {
         ModalBottomSheet(
             onDismissRequest = { showInstanceSheet = false },
             sheetState = instanceSheetState
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("选择实例", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("选择要管理的 Minecraft 服务器", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = { showInstanceSheet = false }) {
-                        androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "收起实例列表")
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("选择实例", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("选择要管理的 Minecraft 服务器", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { showInstanceSheet = false }) {
+                            androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "收起实例列表")
+                        }
                     }
                 }
                 if (instanceIds.isEmpty()) {
-                    Text("当前存储位置没有实例文件夹。返回实例页即可创建新实例。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    item { Text("当前存储位置没有实例文件夹。返回实例页即可创建新实例。", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                instanceIds.forEach { id ->
+                items(instanceIds, key = { it }) { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
                     val isSelected = id == selectedInstanceId
                     Surface(
@@ -1168,7 +1322,7 @@ private fun MCServerOneHome() {
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                item { Spacer(Modifier.height(12.dp)) }
             }
         }
     }
@@ -1216,6 +1370,9 @@ private suspend fun downloadSelectedServer(
     selectedCore: String,
     version: String,
     buildId: Int,
+    loaderVersion: String,
+    replaceExisting: Boolean,
+    backupExisting: Boolean,
     source: String,
     customTemplate: String,
     onProgress: suspend (Float, String) -> Unit
@@ -1224,7 +1381,14 @@ private suspend fun downloadSelectedServer(
         when (selectedCore) {
             "Vanilla" -> getVanillaDownload(version, source, customTemplate)
             "Paper" -> getPaperDownload(version, buildId, source, customTemplate)
-            else -> throw IOException("不支持的服务端核心")
+            "Fabric", "Quilt" -> {
+                val artifact = ServerCoreCatalog.serverArtifact(selectedCore, version, loaderVersion)
+                ServerDownload(
+                    artifact.url, artifact.fileName,
+                    "$selectedCore $version loader ${artifact.loaderVersion}"
+                )
+            }
+            else -> throw IOException("$selectedCore 安装器执行引擎尚未接入")
         }
     }
     onProgress(0f, "已找到 " + info.versionLabel + "，正在下载……")
@@ -1235,20 +1399,47 @@ private suspend fun downloadSelectedServer(
     val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
     val serverFolder = getOrCreateDirectory(serversFolder, folderName)
     val existingJars = serverFolder.listFiles().filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
-    if (existingJars.isNotEmpty()) throw IOException("实例 $instanceId 已有服务端 JAR：${existingJars.first().name}。请先备份并删除旧核心，再下载新版本。")
-    downloadFileToDocument(context, serverFolder, info, onProgress)
-    val metadata = JSONObject().apply {
-        put("schemaVersion", 1)
-        put("core", selectedCore)
-        put("minecraftVersion", version)
-        if (selectedCore == "Paper") put("build", buildId)
-        put("jarFile", info.fileName)
-        put("downloadedAt", System.currentTimeMillis())
-        put("source", source)
-        put("checksumAlgorithm", info.checksumAlgorithm)
-        put("checksum", info.checksum)
+    if (existingJars.isNotEmpty() && !replaceExisting) {
+        throw IOException("实例 $instanceId 已有服务端核心。请使用“更换服务端核心”入口。")
     }
-    writeServerInfo(context, serverFolder, metadata.toString(2))
+    val backups = mutableListOf<Pair<String, String>>()
+    if (replaceExisting) {
+        existingJars.forEach { oldFile ->
+            val originalName = oldFile.name ?: throw IOException("无法读取旧核心文件名")
+            val backupName = if (backupExisting) "$originalName.backup-${System.currentTimeMillis()}" else "$originalName.replace-temp-${System.currentTimeMillis()}"
+            if (!oldFile.renameTo(backupName)) {
+                backups.asReversed().forEach { (backup, original) -> serverFolder.findFile(backup)?.renameTo(original) }
+                throw IOException("无法备份旧核心文件：$originalName；原核心保持不变")
+            }
+            backups.add(backupName to originalName)
+        }
+    }
+    try {
+        downloadFileToDocument(context, serverFolder, info, onProgress)
+        val metadata = JSONObject().apply {
+            put("schemaVersion", 1)
+            put("core", selectedCore)
+            put("minecraftVersion", version)
+            if (selectedCore == "Paper") put("build", buildId)
+            if (selectedCore == "Fabric" || selectedCore == "Quilt") put("loaderVersion", loaderVersion)
+            put("jarFile", info.fileName)
+            put("downloadedAt", System.currentTimeMillis())
+            put("source", source)
+            put("checksumAlgorithm", info.checksumAlgorithm)
+            put("checksum", info.checksum)
+        }
+        writeServerInfo(context, serverFolder, metadata.toString(2))
+        if (!backupExisting) backups.forEach { (temporaryName, _) -> serverFolder.findFile(temporaryName)?.delete() }
+    } catch (error: Exception) {
+        serverFolder.findFile(info.fileName)?.delete()
+        var restoreFailed = false
+        backups.asReversed().forEach { (backup, original) ->
+            val saved = serverFolder.findFile(backup)
+            if (saved != null && !saved.renameTo(original)) restoreFailed = true
+        }
+        if (restoreFailed) throw IOException("核心替换失败，旧核心备份仍保存在实例目录中，请勿删除 .backup 文件。原始错误：${error.message}", error)
+        throw error
+    }
     return info.fileName + "（" + info.versionLabel + "）"
 }
 
