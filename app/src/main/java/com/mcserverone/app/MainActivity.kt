@@ -1,0 +1,847 @@
+package com.mcserverone.app
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            val useDarkTheme = isSystemInDarkTheme()
+            MaterialTheme(colorScheme = if (useDarkTheme) darkColorScheme() else lightColorScheme()) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    MCServerOneHome()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MCServerOneHome() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selectedTab by remember { mutableStateOf("home") }
+    var selectedTreeUri by remember { mutableStateOf<Uri?>(null) }
+    var status by remember { mutableStateOf("欢迎使用 MC Server One。先选择服务器文件的保存位置。") }
+    var isReady by remember { mutableStateOf(false) }
+    var core by remember { mutableStateOf("Vanilla") }
+    var isDownloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
+    var instanceIds by remember {
+        mutableStateOf((preferences.getStringSet("instance_ids", setOf("server-001")) ?: setOf("server-001")).toList().sorted().take(5).also {
+            preferences.edit().putStringSet("instance_ids", it.toSet()).apply()
+        })
+    }
+    var selectedInstanceId by remember {
+        mutableStateOf((preferences.getString("selected_instance", "server-001") ?: "server-001").takeIf { it in instanceIds } ?: instanceIds.first())
+    }
+    var instanceName by remember { mutableStateOf(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId) }
+    var instanceMenuExpanded by remember { mutableStateOf(false) }
+    var isCheckingDirectory by remember { mutableStateOf(false) }
+    var createInstanceDialog by remember { mutableStateOf(false) }
+    var deleteInstanceDialog by remember { mutableStateOf(false) }
+    var newInstanceName by remember { mutableStateOf("") }
+    var renameInstanceDraft by remember { mutableStateOf(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId) }
+    var availableVersions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var isLoadingVersions by remember { mutableStateOf(false) }
+    var selectedVersion by remember { mutableStateOf("") }
+    var versionSearch by remember { mutableStateOf("") }
+    var versionMenuExpanded by remember { mutableStateOf(false) }
+    var paperBuilds by remember { mutableStateOf<List<PaperBuild>>(emptyList()) }
+    var isLoadingBuilds by remember { mutableStateOf(false) }
+    var selectedBuildId by remember { mutableStateOf(-1) }
+    var buildMenuExpanded by remember { mutableStateOf(false) }
+    var downloadSource by remember { mutableStateOf(preferences.getString("source", "official") ?: "official") }
+    var customDownloadTemplate by remember { mutableStateOf(preferences.getString("custom_template", "") ?: "") }
+
+    LaunchedEffect(core) {
+        isLoadingVersions = true
+        availableVersions = emptyList()
+        paperBuilds = emptyList()
+        selectedBuildId = -1
+        try {
+            val versions = withContext(Dispatchers.IO) {
+                if (core == "Vanilla") getVanillaVersions() else getPaperVersions()
+            }
+            availableVersions = versions
+            selectedVersion = versions.firstOrNull().orEmpty()
+            versionSearch = ""
+            if (versions.isEmpty()) status = "暂时无法获取 " + core + " 版本列表。"
+        } catch (error: Exception) {
+            status = "获取版本列表失败：" + (error.message ?: "网络错误")
+        } finally {
+            isLoadingVersions = false
+        }
+    }
+
+    LaunchedEffect(core, selectedVersion) {
+        if (core != "Paper" || selectedVersion.isBlank()) {
+            paperBuilds = emptyList()
+            selectedBuildId = -1
+        } else {
+            isLoadingBuilds = true
+            paperBuilds = emptyList()
+            selectedBuildId = -1
+            try {
+                val builds = withContext(Dispatchers.IO) { getPaperBuilds(selectedVersion) }
+                paperBuilds = builds
+                selectedBuildId = builds.firstOrNull()?.id ?: -1
+                if (builds.isEmpty()) status = "Paper " + selectedVersion + " 暂无稳定 Build。"
+            } catch (error: Exception) {
+                status = "获取 Paper Build 失败：" + (error.message ?: "网络错误")
+            } finally {
+                isLoadingBuilds = false
+            }
+        }
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                selectedTreeUri = uri
+                isReady = true
+                status = "保存位置已选择。服务器文件将保存到 MC Server One/servers/$selectedInstanceId。"
+            } catch (error: SecurityException) {
+                selectedTreeUri = uri
+                isReady = true
+                status = "文件夹已选择，但系统未能保存长期访问权限。"
+            }
+        }
+    }
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(selected = selectedTab == "home", onClick = { selectedTab = "home" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("首页") })
+                NavigationBarItem(selected = selectedTab == "instances", onClick = { selectedTab = "instances" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) }, label = { Text("实例") })
+                NavigationBarItem(selected = selectedTab == "downloads", onClick = { selectedTab = "downloads" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Download, contentDescription = null) }, label = { Text("下载") })
+                NavigationBarItem(selected = selectedTab == "settings", onClick = { selectedTab = "settings" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("设置") })
+            }
+        }
+    ) { contentPadding ->
+    Column(
+        modifier = Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.material3.Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
+                androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(10.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("MC Server One", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("SERVER MANAGEMENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (selectedTab == "home") {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("服务器管理面板", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("$selectedInstanceId · $core · ${selectedVersion.ifBlank { "尚未选择版本" }}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(if (isReady) "存储位置已连接" else "尚未连接存储位置", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
+        }
+        if (selectedTab == "home" || selectedTab == "instances") {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("服务器存储位置", fontWeight = FontWeight.SemiBold)
+                Text("选择一个公共文件夹，应用会在其中创建服务器目录。")
+                OutlinedButton(onClick = { folderPicker.launch(null) }) {
+                    Text(if (isReady) "重新选择位置" else "选择保存位置")
+                }
+                Text(if (isReady) "已选择保存位置" else "尚未选择保存位置")
+                Text("服务器实例", fontWeight = FontWeight.Medium)
+                OutlinedButton(onClick = { instanceMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("当前实例：" + (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)) }
+                DropdownMenu(expanded = instanceMenuExpanded, onDismissRequest = { instanceMenuExpanded = false }) {
+                    instanceIds.forEach { id -> DropdownMenuItem(text = { Text(preferences.getString("instance_name_$id", id) ?: id) }, onClick = {
+                        selectedInstanceId = id
+                        instanceName = preferences.getString("instance_name_$id", id) ?: id
+                        renameInstanceDraft = instanceName
+                        preferences.edit().putString("selected_instance", id).apply()
+                        instanceMenuExpanded = false
+                    }) }
+                }
+                OutlinedButton(onClick = { newInstanceName = ""; createInstanceDialog = true }, enabled = instanceIds.size < 5 && !isCheckingDirectory, modifier = Modifier.fillMaxWidth()) { Text(if (instanceIds.size >= 5) "已达到 5 个实例上限" else "＋ 创建新实例（" + instanceIds.size + "/5）") }
+                OutlinedTextField(value = renameInstanceDraft, onValueChange = { renameInstanceDraft = it }, label = { Text("实例显示名称（仅用于应用内识别，不会修改 MOTD）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = {
+                        val cleanName = renameInstanceDraft.trim()
+                        if (cleanName.isBlank()) Toast.makeText(context, "实例名称不能为空", Toast.LENGTH_SHORT).show() else {
+                            instanceName = cleanName
+                            preferences.edit().putString("instance_name_$selectedInstanceId", cleanName).apply()
+                            Toast.makeText(context, "实例名称已保存", Toast.LENGTH_SHORT).show()
+                        }
+                    }, modifier = Modifier.weight(1f)) { Text("保存重命名") }
+                    OutlinedButton(onClick = { deleteInstanceDialog = true }, enabled = instanceIds.size > 1 && !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("删除当前实例") }
+                }
+                Button(
+                    onClick = {
+                        val uri = selectedTreeUri
+                        if (uri == null) {
+                            status = "请先选择保存位置。"
+                            Toast.makeText(context, "请先选择服务器保存位置", Toast.LENGTH_SHORT).show()
+                        } else {
+                            scope.launch {
+                                isCheckingDirectory = true
+                                status = "正在检查 $selectedInstanceId 目录……"
+                                try {
+                                    withContext(Dispatchers.IO) { createServerSkeleton(context, uri, selectedInstanceId, instanceName) }
+                                    status = "$selectedInstanceId 目录检查完成，已准备就绪。"
+                                    Toast.makeText(context, "$selectedInstanceId 目录检查完成", Toast.LENGTH_SHORT).show()
+                                } catch (error: Exception) {
+                                    val message = "创建失败：${error.message ?: "未知错误"}"
+                                    status = message
+                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                } finally { isCheckingDirectory = false }
+                            }
+                        }
+                    },
+                    enabled = isReady && !isCheckingDirectory,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isCheckingDirectory) "正在检查目录…" else "创建 / 检查 $selectedInstanceId")
+                }
+            }
+        }
+
+        }
+        if (selectedTab == "home" || selectedTab == "downloads") {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("选择核心、Minecraft 版本和下载源后，将对应服务端 JAR 下载到 $selectedInstanceId。每个实例只允许一个服务端核心 JAR。")
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    RadioButton(selected = core == "Vanilla", onClick = { core = "Vanilla" }, enabled = !isDownloading)
+                    Text("Vanilla（Mojang 官方）")
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    RadioButton(selected = core == "Paper", onClick = { core = "Paper" }, enabled = !isDownloading)
+                    Text("Paper（PaperMC 官方）")
+                }
+
+                Text("Minecraft 版本", fontWeight = FontWeight.Medium)
+                OutlinedTextField(
+                    value = versionSearch,
+                    onValueChange = { versionSearch = it },
+                    label = { Text("搜索版本号") },
+                    placeholder = { Text("例如 1.21.11") },
+                    singleLine = true,
+                    enabled = !isLoadingVersions && !isDownloading,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    onClick = { versionMenuExpanded = true },
+                    enabled = availableVersions.isNotEmpty() && !isDownloading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isLoadingVersions) "正在加载版本列表…" else "选择版本：" + selectedVersion.ifBlank { "尚未选择" })
+                }
+                DropdownMenu(
+                    expanded = versionMenuExpanded,
+                    onDismissRequest = { versionMenuExpanded = false }
+                ) {
+                    availableVersions.filter { it.contains(versionSearch, ignoreCase = true) }.take(80).forEach { version ->
+                        DropdownMenuItem(
+                            text = { Text(version) },
+                            onClick = {
+                                selectedVersion = version
+                                versionSearch = ""
+                                versionMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+                if (core == "Paper") {
+                    OutlinedButton(
+                        onClick = { buildMenuExpanded = true },
+                        enabled = paperBuilds.isNotEmpty() && !isDownloading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val selectedBuild = paperBuilds.firstOrNull { it.id == selectedBuildId }
+                        Text(
+                            when {
+                                isLoadingBuilds -> "正在加载 Build…"
+                                selectedBuild != null -> "Paper Build：" + selectedBuild.id + "（稳定版）"
+                                else -> "没有可用的稳定 Build"
+                            }
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = buildMenuExpanded,
+                        onDismissRequest = { buildMenuExpanded = false }
+                    ) {
+                        paperBuilds.forEach { build ->
+                            DropdownMenuItem(
+                                text = { Text("Build " + build.id + "（" + build.channel + "）") },
+                                onClick = {
+                                    selectedBuildId = build.id
+                                    buildMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Text("下载源", fontWeight = FontWeight.Medium)
+                var sourceMenuExpanded by remember { mutableStateOf(false) }
+                OutlinedButton(
+                    onClick = { sourceMenuExpanded = true },
+                    enabled = !isDownloading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        when (downloadSource) {
+                            "bmclapi" -> "BMCLAPI 镜像（仅 Vanilla）"
+                            "custom" -> "自定义下载地址模板"
+                            else -> "官方源（推荐）"
+                        }
+                    )
+                }
+                DropdownMenu(
+                    expanded = sourceMenuExpanded,
+                    onDismissRequest = { sourceMenuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("官方源（推荐）") },
+                        onClick = {
+                            downloadSource = "official"
+                            preferences.edit().putString("source", "official").apply()
+                            sourceMenuExpanded = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("BMCLAPI 镜像（仅 Vanilla）") },
+                        enabled = core == "Vanilla",
+                        onClick = {
+                            downloadSource = "bmclapi"
+                            preferences.edit().putString("source", "bmclapi").apply()
+                            sourceMenuExpanded = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("自定义下载地址模板") },
+                        onClick = {
+                            downloadSource = "custom"
+                            preferences.edit().putString("source", "custom").apply()
+                            sourceMenuExpanded = false
+                        }
+                    )
+                }
+                if (downloadSource == "custom") {
+                    OutlinedTextField(
+                        value = customDownloadTemplate,
+                        onValueChange = {
+                            customDownloadTemplate = it
+                            preferences.edit().putString("custom_template", it).apply()
+                        },
+                        label = { Text("自定义 URL 模板") },
+                        placeholder = { Text("https://mirror.example/{file}") },
+                        supportingText = {
+                            Text("支持 {file}、{version}、{build}。版本清单仍从官方 API 获取。")
+                        },
+                        singleLine = true,
+                        enabled = !isDownloading,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (downloadSource == "bmclapi" && core == "Vanilla") {
+                    Text(
+                        "版本信息仍由 Mojang 提供，服务端文件通过 BMCLAPI 获取。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (core == "Paper" && downloadSource == "bmclapi") {
+                    Text(
+                        "BMCLAPI 预设源目前仅用于 Vanilla；请为 Paper 选择官方源或自定义模板。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                Button(
+                    onClick = {
+                        val uri = selectedTreeUri
+                        if (uri == null) {
+                            status = "请先选择保存位置。"
+                        } else {
+                            scope.launch {
+                                isDownloading = true
+                                progress = 0f
+                                status = "正在查询 ${core} 最新稳定版本……"
+                                try {
+                                    val result = downloadSelectedServer(
+                                        context, uri, selectedInstanceId, core, selectedVersion, selectedBuildId,
+                                        downloadSource, customDownloadTemplate
+                                    ) { value, message ->
+                                        progress = value
+                                        status = message
+                                    }
+                                    progress = 1f
+                                    status = "下载完成：${result}。文件已保存到 $selectedInstanceId。"
+                                } catch (error: Exception) {
+                                    status = "下载失败：${error.message ?: "网络或存储错误"}"
+                                } finally {
+                                    isDownloading = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = isReady && !isDownloading && selectedVersion.isNotBlank() &&
+                        !isLoadingVersions && (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
+                        (downloadSource != "custom" || customDownloadTemplate.contains("{file}")) &&
+                        (core != "Paper" || downloadSource != "bmclapi"),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isDownloading) "正在下载…" else "下载所选版本")
+                }
+                if (isDownloading) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    Text("${(progress * 100).toInt()}%")
+                }
+                Text(
+                    "提示：下载需要网络连接和足够的存储空间。此功能只下载服务端 JAR，不会启动服务器，也不会自动同意 EULA。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        }
+        if (selectedTab == "settings") {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("应用设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text("外观", style = MaterialTheme.typography.titleSmall)
+                    Text("主题跟随 Android 系统设置，自动切换浅色和深色模式。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("存储位置", style = MaterialTheme.typography.titleSmall)
+                    Text(if (isReady) "已选择服务器数据目录" else "尚未选择服务器数据目录", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("关于 MC Server One", style = MaterialTheme.typography.titleSmall)
+                    Text("面向 Android ARM64 的 Minecraft Java 服务端管理工具。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("当前支持 Vanilla 与 Paper 核心下载。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (createInstanceDialog) {
+            AlertDialog(
+                onDismissRequest = { createInstanceDialog = false },
+                title = { Text("创建服务器实例") },
+                text = { OutlinedTextField(value = newInstanceName, onValueChange = { newInstanceName = it }, label = { Text("自定义实例名称") }, singleLine = true) },
+                confirmButton = { Button(onClick = {
+                    val cleanName = newInstanceName.trim()
+                    if (cleanName.isBlank()) Toast.makeText(context, "请填写实例名称", Toast.LENGTH_SHORT).show()
+                    else if (instanceIds.size >= 5) { Toast.makeText(context, "最多只能创建 5 个实例", Toast.LENGTH_SHORT).show(); createInstanceDialog = false }
+                    else if (selectedTreeUri == null) { Toast.makeText(context, "请先选择服务器保存位置", Toast.LENGTH_SHORT).show(); createInstanceDialog = false }
+                    else {
+                        val nextNumber = (1..999).firstOrNull { n -> ("server-" + n.toString().padStart(3, '0')) !in instanceIds }
+                        if (nextNumber == null) Toast.makeText(context, "无法分配实例编号", Toast.LENGTH_SHORT).show() else {
+                            val newId = "server-" + nextNumber.toString().padStart(3, '0')
+                            createInstanceDialog = false
+                            scope.launch {
+                                isCheckingDirectory = true
+                                try {
+                                    withContext(Dispatchers.IO) { createServerSkeleton(context, selectedTreeUri!!, newId, cleanName) }
+                                    val updated = (instanceIds + newId).sorted()
+                                    instanceIds = updated
+                                    selectedInstanceId = newId
+                                    instanceName = cleanName
+                                    renameInstanceDraft = cleanName
+                                    preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("selected_instance", newId).putString("instance_name_$newId", cleanName).apply()
+                                    status = "实例 " + cleanName + "（" + newId + "）已创建。"
+                                    Toast.makeText(context, "已创建实例：" + cleanName, Toast.LENGTH_SHORT).show()
+                                } catch (error: Exception) { status = "创建实例失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
+                                finally { isCheckingDirectory = false }
+                            }
+                        }
+                    }
+                }) { Text("创建") } },
+                dismissButton = { OutlinedButton(onClick = { createInstanceDialog = false }) { Text("取消") } }
+            )
+        }
+        if (deleteInstanceDialog) {
+            AlertDialog(
+                onDismissRequest = { deleteInstanceDialog = false },
+                title = { Text("删除服务器实例？") },
+                text = { Text("将删除 " + selectedInstanceId + " 的实例目录及其中全部文件，包括世界、模组和配置。此操作无法撤销，请先备份。") },
+                confirmButton = { Button(onClick = {
+                    deleteInstanceDialog = false
+                    val tree = selectedTreeUri
+                    if (tree == null) Toast.makeText(context, "请先选择保存位置", Toast.LENGTH_SHORT).show() else scope.launch {
+                        isCheckingDirectory = true
+                        try {
+                            withContext(Dispatchers.IO) { deleteServerInstance(context, tree, selectedInstanceId) }
+                            val removedId = selectedInstanceId
+                            val remaining = instanceIds.filterNot { it == removedId }
+                            instanceIds = remaining
+                            selectedInstanceId = remaining.first()
+                            instanceName = preferences.getString("instance_name_" + remaining.first(), remaining.first()) ?: remaining.first()
+                            renameInstanceDraft = instanceName
+                            preferences.edit().putStringSet("instance_ids", remaining.toSet()).putString("selected_instance", selectedInstanceId).remove("instance_name_" + removedId).apply()
+                            status = "实例 " + removedId + " 已删除。"
+                            Toast.makeText(context, "实例已删除", Toast.LENGTH_SHORT).show()
+                        } catch (error: Exception) { status = "删除失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
+                        finally { isCheckingDirectory = false }
+                    }
+                }) { Text("确认删除") } },
+                dismissButton = { OutlinedButton(onClick = { deleteInstanceDialog = false }) { Text("取消") } }
+            )
+        }
+        if (selectedTab == "home") {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("最近活动", fontWeight = FontWeight.SemiBold)
+                Text(status, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Text("MC Server One · Android Edition", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    }
+}
+
+private data class ServerDownload(
+    val url: String,
+    val fileName: String,
+    val versionLabel: String,
+    val checksum: String = "",
+    val checksumAlgorithm: String = ""
+)
+
+private data class PaperBuild(
+    val id: Int,
+    val channel: String,
+    val url: String,
+    val fileName: String,
+    val sha256: String
+)
+
+private suspend fun downloadSelectedServer(
+    context: Context,
+    treeUri: Uri,
+    instanceId: String,
+    selectedCore: String,
+    version: String,
+    buildId: Int,
+    source: String,
+    customTemplate: String,
+    onProgress: suspend (Float, String) -> Unit
+): String {
+    val info = withContext(Dispatchers.IO) {
+        when (selectedCore) {
+            "Vanilla" -> getVanillaDownload(version, source, customTemplate)
+            "Paper" -> getPaperDownload(version, buildId, source, customTemplate)
+            else -> throw IOException("不支持的服务端核心")
+        }
+    }
+    onProgress(0f, "已找到 " + info.versionLabel + "，正在下载……")
+    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
+    val appFolder = getOrCreateDirectory(root, "MC Server One")
+    val serversFolder = getOrCreateDirectory(appFolder, "servers")
+    val serverFolder = getOrCreateDirectory(serversFolder, instanceId)
+    val existingJars = serverFolder.listFiles().filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
+    if (existingJars.isNotEmpty()) throw IOException("实例 $instanceId 已有服务端 JAR：${existingJars.first().name}。请先备份并删除旧核心，再下载新版本。")
+    downloadFileToDocument(context, serverFolder, info, onProgress)
+    return info.fileName + "（" + info.versionLabel + "）"
+}
+
+private fun getVanillaVersions(): List<String> {
+    val manifest = JSONObject(httpGet("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
+    val versions = manifest.getJSONArray("versions")
+    val result = mutableListOf<String>()
+    for (i in 0 until versions.length()) {
+        val item = versions.getJSONObject(i)
+        if (item.optString("type") == "release") result.add(item.getString("id"))
+    }
+    return result
+}
+
+private fun getPaperVersions(): List<String> {
+    val project = JSONObject(httpGet("https://fill.papermc.io/v3/projects/paper"))
+    val versionGroups = project.getJSONObject("versions")
+    val result = mutableListOf<String>()
+    val groups = versionGroups.keys()
+    while (groups.hasNext()) {
+        val group = versionGroups.getJSONArray(groups.next())
+        for (i in 0 until group.length()) result.add(group.getString(i))
+    }
+    return result.distinct()
+}
+
+private fun getPaperBuilds(version: String): List<PaperBuild> {
+    val builds = org.json.JSONArray(
+        httpGet("https://fill.papermc.io/v3/projects/paper/versions/" + version + "/builds")
+    )
+    val result = mutableListOf<PaperBuild>()
+    for (i in 0 until builds.length()) {
+        val item = builds.getJSONObject(i)
+        if (item.optString("channel") != "STABLE") continue
+        val download = item.optJSONObject("downloads")?.optJSONObject("server:default") ?: continue
+        val url = download.optString("url")
+        val name = download.optString("name")
+        if (url.isBlank() || name.isBlank()) continue
+        val checksums = download.optJSONObject("checksums")
+        result.add(
+            PaperBuild(
+                id = item.optInt("id", -1),
+                channel = item.optString("channel", "STABLE"),
+                url = url,
+                fileName = name,
+                sha256 = checksums?.optString("sha256").orEmpty()
+            )
+        )
+    }
+    return result
+}
+
+private fun getVanillaDownload(version: String, source: String, customTemplate: String): ServerDownload {
+    val manifest = JSONObject(httpGet("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
+    val versions = manifest.getJSONArray("versions")
+    var versionUrl: String? = null
+    for (i in 0 until versions.length()) {
+        val item = versions.getJSONObject(i)
+        if (item.getString("id") == version) {
+            versionUrl = item.getString("url")
+            break
+        }
+    }
+    val metadataUrl = versionUrl ?: throw IOException("Mojang 版本清单中找不到 " + version)
+    val metadata = JSONObject(httpGet(metadataUrl))
+    val server = metadata.getJSONObject("downloads").getJSONObject("server")
+    val officialUrl = server.getString("url")
+    val fileName = "server-" + version + ".jar"
+    val resolvedUrl = when (source) {
+        "bmclapi" -> "https://bmclapi2.bangbang93.com/version/" + version + "/server"
+        "custom" -> applyCustomTemplate(customTemplate, fileName, version, "")
+        else -> officialUrl
+    }
+    return ServerDownload(
+        resolvedUrl, fileName, "Vanilla " + version,
+        server.optString("sha1"), "SHA-1"
+    )
+}
+
+private fun getPaperDownload(
+    version: String,
+    buildId: Int,
+    source: String,
+    customTemplate: String
+): ServerDownload {
+    val build = getPaperBuilds(version).firstOrNull { it.id == buildId }
+        ?: throw IOException("找不到 Paper " + version + " 的稳定 Build " + buildId)
+    val url = if (source == "custom") {
+        applyCustomTemplate(customTemplate, build.fileName, version, build.id.toString())
+    } else {
+        build.url
+    }
+    return ServerDownload(
+        url, build.fileName, "Paper " + version + " build " + build.id,
+        build.sha256, "SHA-256"
+    )
+}
+
+private fun applyCustomTemplate(template: String, fileName: String, version: String, build: String): String {
+    if (!template.startsWith("https://", ignoreCase = true)) {
+        throw IOException("自定义下载地址必须以 https:// 开头")
+    }
+    if (!template.contains("{file}")) {
+        throw IOException("自定义 URL 模板必须包含 {file} 占位符")
+    }
+    return template
+        .replace("{file}", fileName)
+        .replace("{version}", version)
+        .replace("{build}", build)
+}
+
+private fun httpGet(address: String): String {
+    val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 15000
+        readTimeout = 20000
+        setRequestProperty("User-Agent", "MCServerOne/0.3 (https://github.com/MinaseShiu/McServerOne)")
+    }
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) throw IOException("服务器返回 HTTP ${code}")
+        return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private suspend fun downloadFileToDocument(
+    context: Context,
+    parent: DocumentFile,
+    info: ServerDownload,
+    onProgress: suspend (Float, String) -> Unit
+) {
+    withContext(Dispatchers.IO) {
+        if (parent.findFile(info.fileName) != null) throw IOException("目标文件已存在，已阻止覆盖：${info.fileName}")
+        val target = parent.createFile("application/java-archive", info.fileName)
+            ?: throw IOException("无法创建服务端 JAR 文件")
+        val connection = (URL(info.url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 20000
+            readTimeout = 30000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "MCServerOne/0.4 (https://github.com/MinaseShiu/McServerOne)")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IOException("下载服务器返回 HTTP " + code)
+            val total = connection.contentLengthLong
+            var downloaded = 0L
+            val digest = if (info.checksum.isNotBlank()) {
+                java.security.MessageDigest.getInstance(
+                    if (info.checksumAlgorithm == "SHA-256") "SHA-256" else "SHA-1"
+                )
+            } else null
+            context.contentResolver.openOutputStream(target.uri, "w")?.use { output ->
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    var count: Int
+                    while (input.read(buffer).also { count = it } >= 0) {
+                        if (count == 0) continue
+                        output.write(buffer, 0, count)
+                        digest?.update(buffer, 0, count)
+                        downloaded += count
+                        if (total > 0L) {
+                            val value = (downloaded.toFloat() / total).coerceIn(0f, 1f)
+                            onProgress(value, "正在下载 " + info.fileName + "……")
+                        }
+                    }
+                    output.flush()
+                }
+            } ?: throw IOException("无法打开目标文件进行写入")
+            if (downloaded == 0L) throw IOException("下载文件为空")
+            if (digest != null) {
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                if (!actual.equals(info.checksum, ignoreCase = true)) {
+                    throw IOException("文件完整性校验失败（" + info.checksumAlgorithm + " 不匹配），已删除损坏文件")
+                }
+            }
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+@Throws(IOException::class)
+private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: String, displayName: String) {
+    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
+    val appFolder = getOrCreateDirectory(root, "MC Server One")
+    val serversFolder = getOrCreateDirectory(appFolder, "servers")
+    val serverFolder = getOrCreateDirectory(serversFolder, instanceId)
+    listOf("plugins", "mods", "logs", "world", "config").forEach { getOrCreateDirectory(serverFolder, it) }
+    writeTextFile(context, serverFolder, "eula.txt",
+        "# 请阅读 Minecraft EULA：https://aka.ms/MinecraftEULA\neula=false\n")
+    writeTextFile(context, serverFolder, "server.properties",
+        "motd=MC Server One\nserver-port=25565\nmax-players=20\nonline-mode=true\n")
+}
+
+private fun deleteServerInstance(context: Context, treeUri: Uri, instanceId: String) {
+    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
+    val appFolder = root.findFile("MC Server One") ?: return
+    val serversFolder = appFolder.findFile("servers") ?: return
+    val instanceFolder = serversFolder.findFile(instanceId) ?: return
+    if (!instanceFolder.delete()) throw IOException("无法删除实例文件夹，请检查存储权限")
+}
+
+private fun getOrCreateDirectory(parent: DocumentFile, name: String): DocumentFile {
+    val existing = parent.findFile(name)
+    if (existing != null && existing.isDirectory) return existing
+    return parent.createDirectory(name) ?: throw IOException("无法创建文件夹：${name}")
+}
+
+@Throws(IOException::class)
+private fun writeTextFile(context: Context, parent: DocumentFile, name: String, content: String) {
+    val existing = parent.findFile(name)
+    if (existing != null) return
+    val file = parent.createFile("text/plain", name)
+        ?: throw IOException("无法创建文件：${name}")
+    context.contentResolver.openOutputStream(file.uri, "wt")?.use {
+        it.write(content.toByteArray(Charsets.UTF_8))
+    } ?: throw IOException("无法写入文件：${name}")
+}
