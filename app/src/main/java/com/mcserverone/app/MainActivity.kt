@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val preferences = remember { getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
             var themeMode by remember { mutableStateOf(preferences.getString("theme_mode", "dark") ?: "dark") }
-            var themeColor by remember { mutableStateOf(preferences.getString("theme_color", "green") ?: "green") }
+            var themeColor by remember { mutableStateOf(preferences.getString("theme_color", "blue") ?: "blue") }
             val systemDark = isSystemInDarkTheme()
             val useDarkTheme = when (themeMode) {
                 "light" -> false
@@ -115,12 +115,12 @@ class MainActivity : ComponentActivity() {
                 else -> true
             }
             val accent = when (themeColor) {
-                "blue" -> Color(0xFF3569B8)
+                "blue" -> Color(0xFF2196F3)
                 "purple" -> Color(0xFF7656A8)
                 "red" -> Color(0xFFBA3B42)
                 "orange" -> Color(0xFFB66A22)
                 "teal" -> Color(0xFF168477)
-                else -> Color(0xFF24B86B)
+                else -> Color(0xFF2196F3)
             }
             val scheme = if (useDarkTheme) {
                 darkColorScheme(primary = accent, secondary = accent, tertiary = accent)
@@ -195,7 +195,8 @@ private fun MCServerOneHome(
         }.orEmpty())
     }
     var showInstanceSheet by remember { mutableStateOf(false) }
-    var showHomeMenu by remember { mutableStateOf(false) }
+    var pendingInstanceId by remember { mutableStateOf<String?>(null) }
+    var showRunningSwitchDialog by remember { mutableStateOf(false) }
     var showServerActionsMenu by remember { mutableStateOf(false) }
     var isDeleteSelectionMode by remember { mutableStateOf(false) }
     var selectedDeleteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -686,22 +687,7 @@ private fun MCServerOneHome(
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box {
-                    IconButton(onClick = { showHomeMenu = true }) {
-                        androidx.compose.material3.Icon(Icons.Filled.Menu, contentDescription = "打开菜单")
-                    }
-                    DropdownMenu(expanded = showHomeMenu, onDismissRequest = { showHomeMenu = false }) {
-                        DropdownMenuItem(text = { Text("服务器") }, onClick = { showHomeMenu = false; selectedTab = "instances" })
-                        DropdownMenuItem(text = { Text("设置") }, onClick = { showHomeMenu = false; selectedTab = "settings" })
-                    }
-                }
                 Text("MC Server One", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                androidx.compose.material3.IconButton(
-                    onClick = { showInstanceSheet = true },
-                    enabled = isReady && instanceIds.isNotEmpty()
-                ) {
-                    androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择服务器")
-                }
             }
         } else if (tab == "settings") {
             Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -735,7 +721,10 @@ private fun MCServerOneHome(
                             ) {}
                             Text(if (isCurrentRunning) "运行中" else "已停止", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge)
                         }
-                        OutlinedButton(onClick = { showInstanceSheet = true }, enabled = isReady && instanceIds.isNotEmpty()) { Text("›", style = MaterialTheme.typography.titleLarge) }
+                        OutlinedButton(
+                            onClick = { showInstanceSheet = true },
+                            enabled = isReady && instanceIds.isNotEmpty() && !isDownloading
+                        ) { Text("›", style = MaterialTheme.typography.titleLarge) }
                     }
                     Text(
                         if (hasServerJar) {
@@ -802,8 +791,19 @@ private fun MCServerOneHome(
                                 Text(if (ServerRuntimeState.running || ServerRuntimeState.starting) "停止服务器" else "启动服务器")
                             }
                             Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            ServerRuntimeState.logs.takeLast(12).forEach { line ->
-                                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().height(230.dp),
+                                color = Color.Black,
+                                shape = MaterialTheme.shapes.medium
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    ServerRuntimeState.logs.takeLast(500).forEach { line ->
+                                        Text(line, style = MaterialTheme.typography.bodySmall, color = Color(0xFF39E75F))
+                                    }
+                                }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 OutlinedTextField(
@@ -1370,6 +1370,46 @@ private fun MCServerOneHome(
             )
         }
 
+        if (showRunningSwitchDialog) {
+            AlertDialog(
+                onDismissRequest = { showRunningSwitchDialog = false; pendingInstanceId = null },
+                title = { Text("服务器正在运行中") },
+                text = { Text("当前实例尚未停止。切换到其他实例前，需要先正常关闭当前服务器。确认后会发送 stop 指令，等待服务器退出并完成切换。") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val targetId = pendingInstanceId
+                            showRunningSwitchDialog = false
+                            if (targetId != null) {
+                                scope.launch {
+                                    context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
+                                    var waited = 0
+                                    while ((ServerRuntimeState.running || ServerRuntimeState.starting || ServerRuntimeState.process?.isAlive == true) && waited < 300) {
+                                        delay(100)
+                                        waited++
+                                    }
+                                    if (ServerRuntimeState.process?.isAlive == true || ServerRuntimeState.running || ServerRuntimeState.starting) {
+                                        Toast.makeText(context, "服务器尚未退出，暂不切换实例，以保护世界存档。", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        val displayName = preferences.getString("instance_name_$targetId", targetId) ?: targetId
+                                        selectedInstanceId = targetId
+                                        instanceName = displayName
+                                        renameInstanceDraft = displayName
+                                        preferences.edit().putString("selected_instance", targetId).apply()
+                                        ServerRuntimeState.logs = emptyList()
+                                        ServerRuntimeState.status = "已切换到 $displayName"
+                                    }
+                                    pendingInstanceId = null
+                                }
+                            }
+                        }
+                    ) { Text("停止并切换") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRunningSwitchDialog = false; pendingInstanceId = null }) { Text("取消") }
+                }
+            )
+        }
         if (showBatchDeleteDialog) {
             AlertDialog(
                 onDismissRequest = { showBatchDeleteDialog = false },
@@ -1597,10 +1637,15 @@ private fun MCServerOneHome(
                     val isSelected = id == selectedInstanceId
                     Surface(
                         modifier = Modifier.fillMaxWidth().clickable {
-                            selectedInstanceId = id
-                            instanceName = displayName
-                            renameInstanceDraft = displayName
-                            preferences.edit().putString("selected_instance", id).apply()
+                            if (id != selectedInstanceId && (ServerRuntimeState.running || ServerRuntimeState.starting)) {
+                                pendingInstanceId = id
+                                showRunningSwitchDialog = true
+                            } else {
+                                selectedInstanceId = id
+                                instanceName = displayName
+                                renameInstanceDraft = displayName
+                                preferences.edit().putString("selected_instance", id).apply()
+                            }
                             showInstanceSheet = false
                         },
                         shape = MaterialTheme.shapes.large,
