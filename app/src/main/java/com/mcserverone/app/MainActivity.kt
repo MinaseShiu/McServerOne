@@ -677,8 +677,12 @@ private fun MCServerOneHome() {
                                     if (ServerRuntimeState.running.value) {
                                         context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
                                     } else if (!hasAllFilesAccess()) {
-                                        context.startActivity(allFilesAccessSettingsIntent(context))
-                                        Toast.makeText(context, "请授予所有文件访问权限后返回应用，再次点击启动。", Toast.LENGTH_LONG).show()
+                                        if (Build.VERSION.SDK_INT < 30) {
+                                            Toast.makeText(context, "直接使用外部目录运行服务器要求 Android 11 或更新版本。", Toast.LENGTH_LONG).show()
+                                        } else {
+                                            context.startActivity(allFilesAccessSettingsIntent(context))
+                                            Toast.makeText(context, "请授予所有文件访问权限后返回应用，再次点击启动。", Toast.LENGTH_LONG).show()
+                                        }
                                     } else {
                                         try {
                                             val tree = selectedTreeUri ?: throw IOException("尚未选择服务器存储位置")
@@ -1153,11 +1157,15 @@ private fun MCServerOneHome() {
                     Text("主题跟随 Android 系统设置，自动切换浅色和深色模式。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     androidx.compose.material3.HorizontalDivider()
                     Text("外部目录运行权限", style = MaterialTheme.typography.titleSmall)
-                    Text(if (hasAllFilesAccess()) "已授予所有文件访问权限" else "启动 Minecraft 服务器前，需要允许应用直接读写共享存储目录。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (Build.VERSION.SDK_INT < 30) "直接使用外部目录运行服务器要求 Android 11 或更新版本。" else if (hasAllFilesAccess()) "已授予所有文件访问权限" else "启动 Minecraft 服务器前，需要允许应用直接读写共享存储目录。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(
                         onClick = {
-                            try { context.startActivity(allFilesAccessSettingsIntent(context)) }
-                            catch (error: Exception) { Toast.makeText(context, "无法打开系统权限设置：${error.message ?: "未知错误"}", Toast.LENGTH_LONG).show() }
+                            if (Build.VERSION.SDK_INT < 30) {
+                                Toast.makeText(context, "直接使用外部目录运行服务器要求 Android 11 或更新版本。", Toast.LENGTH_LONG).show()
+                            } else {
+                                try { context.startActivity(allFilesAccessSettingsIntent(context)) }
+                                catch (error: Exception) { Toast.makeText(context, "无法打开系统权限设置：" + (error.message ?: "未知错误"), Toast.LENGTH_LONG).show() }
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (hasAllFilesAccess()) "管理所有文件访问权限" else "前往授予所有文件访问权限") }
