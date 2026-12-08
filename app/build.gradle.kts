@@ -29,6 +29,12 @@ android {
         }
     }
 
+    lint {
+        // This app is distributed as a personal sideloaded APK, not through Google Play.
+        // Keep targetSdk 28 for the private-directory Java executable compatibility test.
+        disable += "ExpiredTargetSdkVersion"
+    }
+
     signingConfigs {
         if (hasPersistentSigning) {
             create("persistent") {
