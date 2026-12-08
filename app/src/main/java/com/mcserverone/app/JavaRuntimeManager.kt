@@ -16,14 +16,34 @@ import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.MessageDigest
 
-internal const val ANDROID_JAVA_VERSION = 21
-private const val JAVA_RUNTIME_URL =
-    "https://github.com/Unxkki/nlauncher-jre-android/releases/download/jre21-21.0.12.8-nl1/jre21-android-arm64.tar.xz"
-private const val JAVA_RUNTIME_SHA256 =
-    "60f96068aa26f8d36241de8ff82b13484ee3a4c2033bda6aa1a0008fef7ff869"
+internal val SUPPORTED_JAVA_VERSIONS = listOf(8, 17, 21)
 
-internal fun javaRuntimeDirectory(context: Context): File =
-    File(context.filesDir, "runtimes/jre-21")
+private data class JavaRuntimeSpec(
+    val major: Int,
+    val url: String,
+    val sha256: String
+)
+
+private val JAVA_RUNTIME_SPECS = mapOf(
+    8 to JavaRuntimeSpec(
+        8,
+        "https://github.com/BattlyLauncher/battly-openjdk-build/releases/download/last-release/jre8-android-arm64.tar.xz",
+        "9a59124d9791957d55c68be664ab76831f336cf2e1e1cd4414220c6fdbf0e06d"
+    ),
+    17 to JavaRuntimeSpec(
+        17,
+        "https://github.com/BattlyLauncher/battly-openjdk-build/releases/download/last-release/jre17-android-arm64.tar.xz",
+        "e162c860fe05ee4a4e4af7606437419879f6c748386a7b09fa77d10db6a64091"
+    ),
+    21 to JavaRuntimeSpec(
+        21,
+        "https://github.com/Unxkki/nlauncher-jre-android/releases/download/jre21-21.0.12.8-nl1/jre21-android-arm64.tar.xz",
+        "60f96068aa26f8d36241de8ff82b13484ee3a4c2033bda6aa1a0008fef7ff869"
+    )
+)
+
+internal fun javaRuntimeDirectory(context: Context, major: Int = 21): File =
+    File(context.filesDir, "runtimes/jre-$major")
 
 private fun isArm64Elf(file: File): Boolean {
     if (!file.isFile || file.length() < 20L) return false
@@ -46,58 +66,61 @@ private fun isArm64Elf(file: File): Boolean {
     return elfMagic && is64Bit && isLittleEndian && machine == 183
 }
 
-internal fun verifyInstalledJava(context: Context): String? {
-    val runtime = javaRuntimeDirectory(context)
+private fun javaMajor(version: String): Int? {
+    val normalized = version.trim().trim('"')
+    if (normalized.startsWith("1.8")) return 8
+    return Regex("^(\\d+)").find(normalized)?.groupValues?.get(1)?.toIntOrNull()
+}
+
+internal fun verifyInstalledJava(context: Context, major: Int = 21): String? {
+    require(major in SUPPORTED_JAVA_VERSIONS) { "不支持的 Java 版本：$major" }
+    val runtime = javaRuntimeDirectory(context, major)
     val java = File(runtime, "bin/java")
-    val vm = File(runtime, "lib/server/libjvm.so")
     val release = File(runtime, "release")
-    if (!java.isFile || !vm.isFile || !release.isFile) return null
-    if (!isArm64Elf(java) || !isArm64Elf(vm)) {
-        throw IOException("Java 文件不是有效的 Android ARM64 ELF 程序")
-    }
+    if (!java.isFile || !release.isFile) return null
+    if (!isArm64Elf(java)) throw IOException("Java $major 启动文件不是有效的 Android ARM64 ELF 程序")
     val versionLine = release.readLines().firstOrNull { it.startsWith("JAVA_VERSION=") }
-        ?: throw IOException("Java 运行环境缺少版本信息")
+        ?: throw IOException("Java $major 运行环境缺少版本信息")
     val version = versionLine.substringAfter('=').trim().trim('"')
-    if (!version.startsWith("$ANDROID_JAVA_VERSION.")) throw IOException("检测到不支持的 Java 版本：$version")
+    if (javaMajor(version) != major) throw IOException("检测到 Java 版本不匹配：期望 $major，实际 $version")
+    val vm = runtime.walkTopDown().firstOrNull { it.isFile && it.name == "libjvm.so" }
+        ?: throw IOException("Java $major 运行环境缺少 JVM")
+    if (!isArm64Elf(vm)) throw IOException("Java $major JVM 不是有效的 Android ARM64 ELF 文件")
     return "Java $version（Android ARM64，文件完整性检查通过）"
 }
 
 /**
- * Installs the Android ARM64 Java runtime in app-private storage. This project intentionally
- * targets Android API 28 so Android 10+ keeps the documented compatibility behavior that permits
- * exec() of app-private binaries for apps targeting API 28 or lower. Do not raise targetSdk to 29+
- * without moving the Java executable into an APK-packaged, read-only executable location.
+ * Installs an Android ARM64 headless Java runtime in app-private storage.
+ * The app intentionally keeps targetSdk 28 for the existing private-directory exec strategy.
  */
-internal suspend fun installJava21(
+internal suspend fun installJavaRuntime(
     context: Context,
+    major: Int,
     onProgress: (Float, String) -> Unit
 ) {
     if (Build.VERSION.SDK_INT < 29) {
-        throw IOException("此 Java 21 运行环境要求 Android 10 或更新版本")
+        throw IOException("此 Android Java 运行环境要求 Android 10 或更新版本")
     }
-
+    val spec = JAVA_RUNTIME_SPECS[major] ?: throw IOException("暂不支持 Java $major")
     val runtimeParent = File(context.filesDir, "runtimes")
-    if (!runtimeParent.exists() && !runtimeParent.mkdirs()) {
-        throw IOException("无法创建 Java 运行环境目录")
-    }
+    if (!runtimeParent.exists() && !runtimeParent.mkdirs()) throw IOException("无法创建 Java 运行环境目录")
 
-    val archive = File(runtimeParent, "java21-runtime.tar.xz")
-    val partial = File(runtimeParent, "java21-runtime.tar.xz.part")
-    val staging = File(runtimeParent, "java21-staging")
-    val installed = javaRuntimeDirectory(context)
-
+    val archive = File(runtimeParent, "java$major-runtime.tar.xz")
+    val partial = File(runtimeParent, "java$major-runtime.tar.xz.part")
+    val staging = File(runtimeParent, "java$major-staging")
+    val installed = javaRuntimeDirectory(context, major)
     partial.delete()
-    onProgress(0f, "正在下载 Java 21 运行环境（约 25 MB）")
-    val connection = (URL(JAVA_RUNTIME_URL).openConnection() as HttpURLConnection).apply {
+    onProgress(0f, "正在下载 Java $major Android ARM64 运行环境")
+    val connection = (URL(spec.url).openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 20000
-        readTimeout = 45000
+        readTimeout = 60000
         instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "MCServerOne/0.5")
+        setRequestProperty("User-Agent", "MCServerOne/0.1.2")
     }
     try {
         val code = connection.responseCode
-        if (code !in 200..299) throw IOException("Java 下载服务器返回 HTTP ${code}")
+        if (code !in 200..299) throw IOException("Java 下载服务器返回 HTTP $code")
         val total = connection.contentLengthLong
         val digest = MessageDigest.getInstance("SHA-256")
         var downloaded = 0L
@@ -114,21 +137,20 @@ internal suspend fun installJava21(
                     downloaded += count
                     if (downloaded - lastProgressBytes >= 512 * 1024 || (total > 0 && downloaded >= total)) {
                         val fraction = if (total > 0) downloaded.toFloat() / total else 0f
-                        onProgress((fraction * 0.45f).coerceIn(0f, 0.45f),
-                            "正在下载 Java 21：${(fraction * 100).toInt()}%")
+                        onProgress((fraction * 0.45f).coerceIn(0f, 0.45f), "正在下载 Java $major：${(fraction * 100).toInt()}%")
                         lastProgressBytes = downloaded
                     }
                 }
                 output.fd.sync()
             }
         }
-        if (downloaded == 0L) throw IOException("Java 运行环境下载文件为空")
+        if (downloaded == 0L) throw IOException("Java $major 下载文件为空")
         val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-        if (!actualHash.equals(JAVA_RUNTIME_SHA256, ignoreCase = true)) {
-            throw IOException("Java 运行环境 SHA-256 校验失败，已拒绝安装")
+        if (!actualHash.equals(spec.sha256, ignoreCase = true)) {
+            throw IOException("Java $major SHA-256 校验失败，已拒绝安装")
         }
         if (archive.exists()) archive.delete()
-        if (!partial.renameTo(archive)) throw IOException("无法保存 Java 安装包")
+        if (!partial.renameTo(archive)) throw IOException("无法保存 Java $major 安装包")
     } catch (error: Exception) {
         partial.delete()
         throw error
@@ -136,32 +158,26 @@ internal suspend fun installJava21(
         connection.disconnect()
     }
 
-    onProgress(0.48f, "下载完成，正在解压并校验 Java 21")
+    onProgress(0.48f, "Java $major 下载完成，正在解压")
     staging.deleteRecursively()
     if (!staging.mkdirs()) throw IOException("无法创建 Java 解压目录")
-
     try {
         TarArchiveInputStream(
             XZCompressorInputStream(BufferedInputStream(FileInputStream(archive)))
         ).use { tar ->
             while (true) {
                 val entry = tar.nextTarEntry ?: break
-                val name = entry.name.replace('\\', '/')
+                val name = entry.name.replace('\\\\', '/')
                 if (name.isBlank() || name.startsWith("/") || name.split('/').any { it == ".." }) {
                     throw IOException("Java 压缩包包含不安全的文件路径")
                 }
                 val output = File(staging, name)
                 val rootPath = staging.canonicalFile.toPath()
                 val outputPath = output.canonicalFile.toPath()
-                if (!outputPath.startsWith(rootPath)) {
-                    throw IOException("Java 压缩包文件超出安装目录")
-                }
-
+                if (!outputPath.startsWith(rootPath)) throw IOException("Java 压缩包文件超出安装目录")
                 when {
                     entry.isDirectory -> {
-                        if (!output.exists() && !output.mkdirs()) {
-                            throw IOException("无法创建 Java 目录：${name}")
-                        }
+                        if (!output.exists() && !output.mkdirs()) throw IOException("无法创建 Java 目录：$name")
                     }
                     entry.isSymbolicLink -> {
                         val linkName = entry.linkName
@@ -185,48 +201,53 @@ internal suspend fun installJava21(
                             tar.copyTo(stream, 64 * 1024)
                         }
                     }
-                    else -> throw IOException("Java 压缩包包含不支持的文件类型：${name}")
+                    else -> throw IOException("Java 压缩包包含不支持的文件类型：$name")
                 }
             }
         }
 
-        val extractedRuntime = File(staging, "jre-21")
-        val java = File(extractedRuntime, "bin/java")
-        val vm = File(extractedRuntime, "lib/server/libjvm.so")
-        if (!java.isFile || !vm.isFile) {
-            throw IOException("Java 安装包结构不完整，缺少 JVM 文件")
+        val releaseFile = staging.walkTopDown().firstOrNull { it.isFile && it.name == "release" }
+            ?: throw IOException("Java $major 安装包缺少 release 版本文件")
+        val extractedRuntime = releaseFile.parentFile
+        val extractedJava = File(extractedRuntime, "bin/java")
+        val extractedVm = extractedRuntime.walkTopDown().firstOrNull { it.isFile && it.name == "libjvm.so" }
+        val versionLine = releaseFile.readLines().firstOrNull { it.startsWith("JAVA_VERSION=") }
+            ?: throw IOException("Java $major 安装包缺少版本信息")
+        val extractedVersion = versionLine.substringAfter('=').trim().trim('"')
+        if (javaMajor(extractedVersion) != major) throw IOException("Java 安装包版本不符：期望 $major，实际 $extractedVersion")
+        if (!extractedJava.isFile || extractedVm == null) throw IOException("Java $major 安装包结构不完整")
+        if (!isArm64Elf(extractedJava) || !isArm64Elf(extractedVm)) {
+            throw IOException("Java $major 安装包不是 Android ARM64 架构")
         }
-        if (!java.canExecute() && !java.setExecutable(true, false)) {
-            throw IOException("无法设置 Java 启动文件权限")
+        if (!extractedJava.canExecute() && !extractedJava.setExecutable(true, false)) {
+            throw IOException("无法设置 Java $major 启动文件权限")
         }
 
-        val backup = File(runtimeParent, "jre-21-backup")
+        val backup = File(runtimeParent, "jre-$major-backup")
         backup.deleteRecursively()
-        if (installed.exists() && !installed.renameTo(backup)) {
-            throw IOException("无法备份现有 Java 运行环境")
-        }
+        if (installed.exists() && !installed.renameTo(backup)) throw IOException("无法备份现有 Java $major")
         if (!extractedRuntime.renameTo(installed)) {
             if (backup.exists()) backup.renameTo(installed)
-            throw IOException("无法将 Java 运行环境安装到应用目录")
+            throw IOException("无法安装 Java $major 到应用目录")
         }
-
-        onProgress(0.92f, "正在检查 Java 21 的版本和 ARM64 文件结构")
         try {
-            if (verifyInstalledJava(context) == null) {
-                throw IOException("Java 21 安装后未检测到完整运行环境")
-            }
+            if (verifyInstalledJava(context, major) == null) throw IOException("Java $major 安装后未检测到完整运行环境")
         } catch (error: Exception) {
             installed.deleteRecursively()
             if (backup.exists()) backup.renameTo(installed)
             throw error
         }
-
         backup.deleteRecursively()
         archive.delete()
-        onProgress(1f, "Java 21 已安装，ARM64 文件完整性检查通过")
+        onProgress(1f, "Java $major 已安装，ARM64 完整性检查通过")
     } catch (error: Exception) {
         staging.deleteRecursively()
         archive.delete()
         throw error
     }
 }
+
+internal suspend fun installJava21(
+    context: Context,
+    onProgress: (Float, String) -> Unit
+) = installJavaRuntime(context, 21, onProgress)
