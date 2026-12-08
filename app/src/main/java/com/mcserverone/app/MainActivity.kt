@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -75,6 +79,59 @@ private fun MCServerOneHome() {
     var core by remember { mutableStateOf("Vanilla") }
     var isDownloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
+    val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
+    var availableVersions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var isLoadingVersions by remember { mutableStateOf(false) }
+    var selectedVersion by remember { mutableStateOf("") }
+    var versionSearch by remember { mutableStateOf("") }
+    var versionMenuExpanded by remember { mutableStateOf(false) }
+    var paperBuilds by remember { mutableStateOf<List<PaperBuild>>(emptyList()) }
+    var isLoadingBuilds by remember { mutableStateOf(false) }
+    var selectedBuildId by remember { mutableStateOf(-1) }
+    var buildMenuExpanded by remember { mutableStateOf(false) }
+    var downloadSource by remember { mutableStateOf(preferences.getString("source", "official") ?: "official") }
+    var customDownloadTemplate by remember { mutableStateOf(preferences.getString("custom_template", "") ?: "") }
+
+    LaunchedEffect(core) {
+        isLoadingVersions = true
+        availableVersions = emptyList()
+        paperBuilds = emptyList()
+        selectedBuildId = -1
+        try {
+            val versions = withContext(Dispatchers.IO) {
+                if (core == "Vanilla") getVanillaVersions() else getPaperVersions()
+            }
+            availableVersions = versions
+            selectedVersion = versions.firstOrNull().orEmpty()
+            versionSearch = ""
+            if (versions.isEmpty()) status = "暂时无法获取 " + core + " 版本列表。"
+        } catch (error: Exception) {
+            status = "获取版本列表失败：" + (error.message ?: "网络错误")
+        } finally {
+            isLoadingVersions = false
+        }
+    }
+
+    LaunchedEffect(core, selectedVersion) {
+        if (core != "Paper" || selectedVersion.isBlank()) {
+            paperBuilds = emptyList()
+            selectedBuildId = -1
+        } else {
+            isLoadingBuilds = true
+            paperBuilds = emptyList()
+            selectedBuildId = -1
+            try {
+                val builds = withContext(Dispatchers.IO) { getPaperBuilds(selectedVersion) }
+                paperBuilds = builds
+                selectedBuildId = builds.firstOrNull()?.id ?: -1
+                if (builds.isEmpty()) status = "Paper " + selectedVersion + " 暂无稳定 Build。"
+            } catch (error: Exception) {
+                status = "获取 Paper Build 失败：" + (error.message ?: "网络错误")
+            } finally {
+                isLoadingBuilds = false
+            }
+        }
+    }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -144,7 +201,7 @@ private fun MCServerOneHome() {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("第二阶段：下载服务端核心", fontWeight = FontWeight.SemiBold)
-                Text("选择核心后，应用会从官方服务获取最新稳定版本，并下载到 server-001。")
+                Text("选择核心、Minecraft 版本和下载源后，将对应服务端 JAR 下载到 server-001。")
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     RadioButton(selected = core == "Vanilla", onClick = { core = "Vanilla" }, enabled = !isDownloading)
                     Text("Vanilla（Mojang 官方）")
@@ -152,6 +209,146 @@ private fun MCServerOneHome() {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     RadioButton(selected = core == "Paper", onClick = { core = "Paper" }, enabled = !isDownloading)
                     Text("Paper（PaperMC 官方）")
+                }
+
+                Text("Minecraft 版本", fontWeight = FontWeight.Medium)
+                OutlinedTextField(
+                    value = versionSearch,
+                    onValueChange = { versionSearch = it },
+                    label = { Text("搜索版本号") },
+                    placeholder = { Text("例如 1.21.11") },
+                    singleLine = true,
+                    enabled = !isLoadingVersions && !isDownloading,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    onClick = { versionMenuExpanded = true },
+                    enabled = availableVersions.isNotEmpty() && !isDownloading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isLoadingVersions) "正在加载版本列表…" else "选择版本：" + selectedVersion.ifBlank { "尚未选择" })
+                }
+                DropdownMenu(
+                    expanded = versionMenuExpanded,
+                    onDismissRequest = { versionMenuExpanded = false }
+                ) {
+                    availableVersions.filter { it.contains(versionSearch, ignoreCase = true) }.take(80).forEach { version ->
+                        DropdownMenuItem(
+                            text = { Text(version) },
+                            onClick = {
+                                selectedVersion = version
+                                versionSearch = ""
+                                versionMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+                if (core == "Paper") {
+                    OutlinedButton(
+                        onClick = { buildMenuExpanded = true },
+                        enabled = paperBuilds.isNotEmpty() && !isDownloading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val selectedBuild = paperBuilds.firstOrNull { it.id == selectedBuildId }
+                        Text(
+                            when {
+                                isLoadingBuilds -> "正在加载 Build…"
+                                selectedBuild != null -> "Paper Build：" + selectedBuild.id + "（稳定版）"
+                                else -> "没有可用的稳定 Build"
+                            }
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = buildMenuExpanded,
+                        onDismissRequest = { buildMenuExpanded = false }
+                    ) {
+                        paperBuilds.forEach { build ->
+                            DropdownMenuItem(
+                                text = { Text("Build " + build.id + "（" + build.channel + "）") },
+                                onClick = {
+                                    selectedBuildId = build.id
+                                    buildMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Text("下载源", fontWeight = FontWeight.Medium)
+                var sourceMenuExpanded by remember { mutableStateOf(false) }
+                OutlinedButton(
+                    onClick = { sourceMenuExpanded = true },
+                    enabled = !isDownloading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        when (downloadSource) {
+                            "bmclapi" -> "BMCLAPI 镜像（仅 Vanilla）"
+                            "custom" -> "自定义下载地址模板"
+                            else -> "官方源（推荐）"
+                        }
+                    )
+                }
+                DropdownMenu(
+                    expanded = sourceMenuExpanded,
+                    onDismissRequest = { sourceMenuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("官方源（推荐）") },
+                        onClick = {
+                            downloadSource = "official"
+                            preferences.edit().putString("source", "official").apply()
+                            sourceMenuExpanded = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("BMCLAPI 镜像（仅 Vanilla）") },
+                        enabled = core == "Vanilla",
+                        onClick = {
+                            downloadSource = "bmclapi"
+                            preferences.edit().putString("source", "bmclapi").apply()
+                            sourceMenuExpanded = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("自定义下载地址模板") },
+                        onClick = {
+                            downloadSource = "custom"
+                            preferences.edit().putString("source", "custom").apply()
+                            sourceMenuExpanded = false
+                        }
+                    )
+                }
+                if (downloadSource == "custom") {
+                    OutlinedTextField(
+                        value = customDownloadTemplate,
+                        onValueChange = {
+                            customDownloadTemplate = it
+                            preferences.edit().putString("custom_template", it).apply()
+                        },
+                        label = { Text("自定义 URL 模板") },
+                        placeholder = { Text("https://mirror.example/{file}") },
+                        supportingText = {
+                            Text("支持 {file}、{version}、{build}。版本清单仍从官方 API 获取。")
+                        },
+                        singleLine = true,
+                        enabled = !isDownloading,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (downloadSource == "bmclapi" && core == "Vanilla") {
+                    Text(
+                        "版本信息仍由 Mojang 提供，服务端文件通过 BMCLAPI 获取。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (core == "Paper" && downloadSource == "bmclapi") {
+                    Text(
+                        "BMCLAPI 预设源目前仅用于 Vanilla；请为 Paper 选择官方源或自定义模板。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
                 Button(
                     onClick = {
@@ -164,7 +361,10 @@ private fun MCServerOneHome() {
                                 progress = 0f
                                 status = "正在查询 ${core} 最新稳定版本……"
                                 try {
-                                    val result = downloadLatestServer(context, uri, core) { value, message ->
+                                    val result = downloadSelectedServer(
+                                        context, uri, core, selectedVersion, selectedBuildId,
+                                        downloadSource, customDownloadTemplate
+                                    ) { value, message ->
                                         progress = value
                                         status = message
                                     }
@@ -178,10 +378,12 @@ private fun MCServerOneHome() {
                             }
                         }
                     },
-                    enabled = isReady && !isDownloading,
+                    enabled = isReady && !isDownloading && selectedVersion.isNotBlank() &&
+                        !isLoadingVersions && (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
+                        (downloadSource != "custom" || customDownloadTemplate.contains("{file}")),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (isDownloading) "正在下载…" else "下载所选核心的最新稳定版")
+                    Text(if (isDownloading) "正在下载…" else "下载所选版本")
                 }
                 if (isDownloading) {
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
