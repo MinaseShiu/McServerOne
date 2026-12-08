@@ -160,9 +160,11 @@ private fun MCServerOneHome() {
                 val serversFolder = appFolder?.findFile("servers")
                 val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
                 val serverFolder = serversFolder?.findFile(folderName)
-                val jarName = serverFolder?.listFiles()?.firstOrNull {
-                    it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true
-                }?.name
+                val jarNames = serverFolder?.listFiles()
+                    ?.filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
+                    ?.mapNotNull { it.name }
+                    .orEmpty()
+                val jarName = jarNames.firstOrNull { parseServerJarName(it) != null } ?: jarNames.firstOrNull()
                 val metadata = serverFolder?.findFile("server-info.json")?.let { file ->
                     try {
                         context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use {
@@ -170,24 +172,20 @@ private fun MCServerOneHome() {
                         }
                     } catch (_: Exception) { null }
                 }
-                Triple(Triple(serverFolder != null && serverFolder.isDirectory, jarName != null, jarName), metadata, serverFolder != null)
+                Triple(Triple(serverFolder != null && serverFolder.isDirectory, jarName != null, jarName), metadata)
             }
             val basicState = folderState.first
             hasServerFolder = basicState.first
             hasServerJar = basicState.second
             detectedJarName = basicState.third
             val metadata = folderState.second
-            installedCore = metadata?.optString("core")?.takeIf { it.isNotBlank() }
-            installedVersion = metadata?.optString("minecraftVersion")?.takeIf { it.isNotBlank() }
-            installedBuild = metadata?.optInt("build", -1)?.takeIf { it >= 0 }
-            if (installedVersion == null && basicState.third != null) {
-                val paperMatch = Regex("paper[-_](\\d+\\.\\d+(?:\\.\\d+)?)[-_](\\d+)", RegexOption.IGNORE_CASE).find(basicState.third)
-                if (paperMatch != null) {
-                    installedCore = "Paper"
-                    installedVersion = paperMatch.groupValues[1]
-                    installedBuild = paperMatch.groupValues[2].toIntOrNull()
-                }
-            }
+            val recordedCore = metadata?.optString("core")?.takeIf { it.isNotBlank() }
+            val recordedVersion = metadata?.optString("minecraftVersion")?.takeIf { it.isNotBlank() }
+            val recordedBuild = metadata?.optInt("build", -1)?.takeIf { it >= 0 }
+            val detectedInfo = basicState.third?.let { parseServerJarName(it) }
+            installedCore = recordedCore ?: detectedInfo?.core
+            installedVersion = recordedVersion ?: detectedInfo?.version
+            installedBuild = recordedBuild ?: detectedInfo?.build
         }
     }
 
