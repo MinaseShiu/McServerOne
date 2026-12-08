@@ -67,6 +67,10 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -148,6 +152,10 @@ private fun MCServerOneHome() {
         }.orEmpty())
     }
     var showInstanceSheet by remember { mutableStateOf(false) }
+    var showServerActionsMenu by remember { mutableStateOf(false) }
+    var isDeleteSelectionMode by remember { mutableStateOf(false) }
+    var selectedDeleteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var isCheckingDirectory by remember { mutableStateOf(false) }
     var createInstanceDialog by remember { mutableStateOf(false) }
     var deleteInstanceDialog by remember { mutableStateOf(false) }
@@ -610,9 +618,8 @@ private fun MCServerOneHome() {
     Scaffold(
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = selectedTab == "home", onClick = { selectedTab = "home" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("首页") })
-                NavigationBarItem(selected = selectedTab == "instances", onClick = { selectedTab = "instances" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) }, label = { Text("实例") })
-                NavigationBarItem(selected = selectedTab == "downloads", onClick = { selectedTab = "downloads" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Download, contentDescription = null) }, label = { Text("下载") })
+                NavigationBarItem(selected = selectedTab == "home", onClick = { selectedTab = "home" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("主页") })
+                NavigationBarItem(selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads", onClick = { selectedTab = "instances" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) }, label = { Text("服务器") })
                 NavigationBarItem(selected = selectedTab == "settings", onClick = { selectedTab = "settings" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("设置") })
             }
         }
@@ -657,7 +664,7 @@ private fun MCServerOneHome() {
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        OutlinedButton(onClick = { selectedTab = "instances" }, enabled = isReady && instanceIds.isNotEmpty()) { Text("切换") }
+                        OutlinedButton(onClick = { showInstanceSheet = true }, enabled = isReady && instanceIds.isNotEmpty()) { Text("›", style = MaterialTheme.typography.titleLarge) }
                     }
                     Text(
                         if (hasServerJar) {
@@ -719,29 +726,28 @@ private fun MCServerOneHome() {
                             ) {
                                 Text(if (ServerRuntimeState.running || ServerRuntimeState.starting) "停止服务器" else "启动服务器")
                             }
-                            if (ServerRuntimeState.logs.isNotEmpty()) {
-                                Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                ServerRuntimeState.logs.takeLast(8).forEach { line ->
-                                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    OutlinedTextField(
-                                        value = consoleCommand,
-                                        onValueChange = { consoleCommand = it },
-                                        modifier = Modifier.weight(1f),
-                                        singleLine = true,
-                                        label = { Text("服务器指令") }
-                                    )
-                                    Button(onClick = {
-                                        val command = consoleCommand.trim()
-                                        if (command.isNotEmpty()) {
-                                            context.startService(Intent(context, ServerRuntimeService::class.java)
-                                                .setAction(ServerRuntimeService.ACTION_INPUT)
-                                                .putExtra(ServerRuntimeService.EXTRA_COMMAND, command))
-                                            consoleCommand = ""
-                                        }
-                                    }, enabled = ServerRuntimeState.running) { Text("发送") }
-                                }
+                            Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            ServerRuntimeState.logs.takeLast(12).forEach { line ->
+                                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = consoleCommand,
+                                    onValueChange = { consoleCommand = it },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    label = { Text("输入服务器命令…") },
+                                    enabled = ServerRuntimeState.running
+                                )
+                                Button(onClick = {
+                                    val command = consoleCommand.trim()
+                                    if (command.isNotEmpty()) {
+                                        context.startService(Intent(context, ServerRuntimeService::class.java)
+                                            .setAction(ServerRuntimeService.ACTION_INPUT)
+                                            .putExtra(ServerRuntimeService.EXTRA_COMMAND, command))
+                                        consoleCommand = ""
+                                    }
+                                }, enabled = ServerRuntimeState.running && consoleCommand.isNotBlank()) { Text("发送") }
                             }
                             OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
                                 Text("管理当前实例")
@@ -794,110 +800,104 @@ private fun MCServerOneHome() {
             OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text("返回实例管理") }
         }
         if (tab == "instances") {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("服务器存储位置", fontWeight = FontWeight.SemiBold)
-                Text("选择一个公共文件夹，应用会在其中创建服务器目录。")
-                OutlinedButton(onClick = { openStoragePicker() }) {
-                    Text(if (isReady) "重新选择位置" else "选择保存位置")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("服务器", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("管理你的 Minecraft 实例", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(if (isReady) "已选择保存位置" else "尚未选择保存位置")
-                Text("服务器实例", fontWeight = FontWeight.Medium)
-                OutlinedButton(
-                    onClick = { isManualRefreshPending = true; manualRefreshToken++ },
-                    enabled = isReady && !isManualRefreshPending && !isCheckingDirectory && !isDownloading,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (isManualRefreshPending) "正在检测实例文件夹…" else "立即检测实例文件夹")
+                Box {
+                    IconButton(onClick = { showServerActionsMenu = true }, enabled = isReady && !isCheckingDirectory && !isDownloading) {
+                        androidx.compose.material3.Icon(Icons.Filled.Add, contentDescription = "创建或删除实例")
+                    }
+                    DropdownMenu(expanded = showServerActionsMenu, onDismissRequest = { showServerActionsMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("创建实例") },
+                            onClick = { showServerActionsMenu = false; newInstanceName = ""; createInstanceDialog = true },
+                            enabled = instanceIds.size < MAX_SERVER_INSTANCES
+                        )
+                        DropdownMenuItem(
+                            text = { Text("删除实例") },
+                            onClick = {
+                                showServerActionsMenu = false
+                                isDeleteSelectionMode = true
+                                selectedDeleteIds = emptySet()
+                            },
+                            enabled = instanceIds.isNotEmpty()
+                        )
+                    }
                 }
-                OutlinedButton(
-                    onClick = { showInstanceSheet = true },
-                    enabled = isReady && !isRestoringStorage,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        if (!isReady) "正在恢复存储位置…" else if (instanceIds.isEmpty()) "当前没有实例" else "当前实例：" + (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
-                        modifier = Modifier.weight(1f)
-                    )
-                    androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "展开实例列表")
+            }
+            OutlinedButton(
+                onClick = { if (!isReady) openStoragePicker() else { isManualRefreshPending = true; manualRefreshToken++ } },
+                enabled = !isCheckingDirectory && !isDownloading,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (!isReady) "选择服务器存储位置" else if (isManualRefreshPending) "正在同步…" else "刷新服务器列表")
+            }
+            if (isDeleteSelectionMode) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("已选择 ${selectedDeleteIds.size} 项", fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() }) { Text("取消") }
                 }
-                OutlinedButton(onClick = { selectedTab = "detail" }, enabled = isReady && instanceIds.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("打开当前实例详情") }
-                OutlinedButton(onClick = { newInstanceName = ""; createInstanceDialog = true }, enabled = isReady && instanceIds.size < 5 && !isCheckingDirectory, modifier = Modifier.fillMaxWidth()) { Text(if (instanceIds.size >= 5) "已达到 5 个实例上限" else "＋ 创建新实例（" + instanceIds.size + "/5）") }
-                OutlinedTextField(value = renameInstanceDraft, onValueChange = { renameInstanceDraft = it }, label = { Text("实例显示名称（仅用于应用内识别，不会修改 MOTD）") }, singleLine = true, enabled = isReady && instanceIds.isNotEmpty(), modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = {
-                        val cleanName = renameInstanceDraft.trim()
-                        val invalidName = cleanName.isBlank() || cleanName == "." || cleanName == ".." || cleanName.contains("/") || cleanName.contains("\\")
-                        if (invalidName) {
-                            Toast.makeText(context, "名称不能为空，也不能包含 / 或 \\", Toast.LENGTH_LONG).show()
-                        } else if (selectedTreeUri == null) {
-                            Toast.makeText(context, "请先选择服务器保存位置", Toast.LENGTH_SHORT).show()
-                        } else if (instanceIds.any { it != selectedInstanceId && (preferences.getString("instance_name_$it", it) ?: it).equals(cleanName, true) }) {
-                            Toast.makeText(context, "实例名称不能与其他实例重复", Toast.LENGTH_SHORT).show()
-                        } else {
-                            scope.launch {
-                                isCheckingDirectory = true
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        renameServerInstance(
-                                            context, selectedTreeUri!!, selectedInstanceId,
-                                            preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId,
-                                            cleanName
-                                        )
-                                    }
-                                    instanceName = cleanName
-                                    preferences.edit()
-                                        .putString("instance_name_$selectedInstanceId", cleanName)
-                                        .putString("instance_folder_$selectedInstanceId", cleanName)
-                                        .apply()
-                                    status = "实例已重命名，外部文件夹也已同步为：$cleanName"
-                                    Toast.makeText(context, "实例及文件夹已重命名", Toast.LENGTH_SHORT).show()
-                                } catch (error: Exception) {
-                                    status = "重命名失败：" + (error.message ?: "无法重命名文件夹")
-                                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
-                                } finally {
-                                    isCheckingDirectory = false
-                                }
+            }
+            if (instanceIds.isEmpty()) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (isReady) "还没有服务器实例" else "尚未连接存储位置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(if (isReady) "点击右上角 + 创建你的第一个 Minecraft 服务器。" else "选择一个公共文件夹，用于保存服务器实例、世界和配置。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                instanceIds.forEach { id ->
+                    val displayName = preferences.getString("instance_name_$id", id) ?: id
+                    val isCurrent = id == selectedInstanceId
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = !isDeleteSelectionMode) {
+                            selectedInstanceId = id
+                            instanceName = displayName
+                            renameInstanceDraft = displayName
+                            preferences.edit().putString("selected_instance", id).apply()
+                            selectedTab = "detail"
+                        },
+                        colors = CardDefaults.cardColors(containerColor = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(if (isCurrent) (installedCore ?: "Minecraft 服务端") + " · " + (installedVersion ?: "版本待安装") else "点击进入实例管理", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (isCurrent && (ServerRuntimeState.running || ServerRuntimeState.starting)) "运行中" else "已停止", style = MaterialTheme.typography.labelMedium, color = if (isCurrent && (ServerRuntimeState.running || ServerRuntimeState.starting)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (isDeleteSelectionMode) {
+                                Checkbox(checked = id in selectedDeleteIds, onCheckedChange = { checked ->
+                                    selectedDeleteIds = if (checked) selectedDeleteIds + id else selectedDeleteIds - id
+                                })
+                            } else if (isCurrent) {
+                                androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前实例", tint = MaterialTheme.colorScheme.primary)
+                            } else {
+                                Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                    }, enabled = isReady && instanceIds.isNotEmpty() && !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("保存重命名") }
-                    OutlinedButton(onClick = { deleteInstanceDialog = true }, enabled = isReady && instanceIds.size > 1 && !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("删除当前实例") }
+                    }
                 }
-                Button(
-                    onClick = {
-                        val uri = selectedTreeUri
-                        if (uri == null) {
-                            status = "请先选择保存位置。"
-                            Toast.makeText(context, "请先选择服务器保存位置", Toast.LENGTH_SHORT).show()
-                        } else {
-                            scope.launch {
-                                isCheckingDirectory = true
-                                status = "正在检查 $selectedInstanceId 目录……"
-                                try {
-                                    withContext(Dispatchers.IO) {
-                                        val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
-                                        createServerSkeleton(context, uri, selectedInstanceId, instanceName, folderName)
-                                    }
-                                    status = "$selectedInstanceId 目录检查完成，已准备就绪。"
-                                    hasServerFolder = true
-                                    Toast.makeText(context, "$selectedInstanceId 目录检查完成", Toast.LENGTH_SHORT).show()
-                                } catch (error: Exception) {
-                                    val message = "创建失败：${error.message ?: "未知错误"}"
-                                    status = message
-                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                                } finally { isCheckingDirectory = false }
-                            }
-                        }
-                    },
-                    enabled = isReady && instanceIds.isNotEmpty() && !isCheckingDirectory,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (isCheckingDirectory) "正在检查目录…" else "创建 / 检查 $selectedInstanceId")
+            }
+            if (isDeleteSelectionMode) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Button(
+                        onClick = { showBatchDeleteDialog = true },
+                        enabled = selectedDeleteIds.isNotEmpty() && !isCheckingDirectory && !isDownloading,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = null)
+                        Text("删除所选")
+                    }
                 }
             }
         }
 
-        }
         fun beginCoreDownload() {
             val uri = selectedTreeUri
             if (uri == null) {
@@ -1245,6 +1245,7 @@ private fun MCServerOneHome() {
                                     preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("selected_instance", newId).putString("instance_name_$newId", cleanName).putString("instance_folder_$newId", cleanName).apply()
                                     status = "实例 " + cleanName + "（" + newId + "）已创建。"
                                     hasServerFolder = true
+                                    selectedTab = "downloads"
                                     hasServerJar = false
                                     Toast.makeText(context, "已创建实例：" + cleanName, Toast.LENGTH_SHORT).show()
                                 } catch (error: Exception) { status = "创建实例失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
@@ -1254,6 +1255,54 @@ private fun MCServerOneHome() {
                     }
                 }) { Text("创建") } },
                 dismissButton = { OutlinedButton(onClick = { createInstanceDialog = false }) { Text("取消") } }
+            )
+        }
+
+        if (showBatchDeleteDialog) {
+            AlertDialog(
+                onDismissRequest = { showBatchDeleteDialog = false },
+                title = { Text("删除所选服务器？") },
+                text = { Text("将永久删除所选 ${selectedDeleteIds.size} 个实例目录及其中的世界、模组和配置文件。此操作无法撤销。") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showBatchDeleteDialog = false
+                            val tree = selectedTreeUri
+                            val targets = selectedDeleteIds.toList()
+                            if (tree == null) {
+                                Toast.makeText(context, "请先选择保存位置", Toast.LENGTH_SHORT).show()
+                            } else if (selectedInstanceId in selectedDeleteIds && (ServerRuntimeState.running || ServerRuntimeState.starting)) {
+                                Toast.makeText(context, "请先停止当前运行中的服务器，再删除实例", Toast.LENGTH_LONG).show()
+                            } else {
+                                scope.launch {
+                                    isCheckingDirectory = true
+                                    try {
+                                        withContext(Dispatchers.IO) { targets.forEach { id -> deleteServerInstance(context, tree, id) } }
+                                        val remaining = instanceIds.filterNot { it in targets }
+                                        val nextId = if (selectedInstanceId in targets) remaining.firstOrNull().orEmpty() else selectedInstanceId
+                                        targets.forEach { id -> preferences.edit().remove("instance_name_$id").remove("instance_folder_$id").apply() }
+                                        instanceIds = remaining
+                                        selectedInstanceId = nextId
+                                        instanceName = if (nextId.isBlank()) "" else (preferences.getString("instance_name_$nextId", nextId) ?: nextId)
+                                        renameInstanceDraft = instanceName
+                                        val editor = preferences.edit().putStringSet("instance_ids", remaining.toSet())
+                                        if (nextId.isBlank()) editor.remove("selected_instance") else editor.putString("selected_instance", nextId)
+                                        editor.apply()
+                                        selectedDeleteIds = emptySet()
+                                        isDeleteSelectionMode = false
+                                        status = "已删除 ${targets.size} 个服务器实例。"
+                                        Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                                    } catch (error: Exception) {
+                                        status = "批量删除失败：${error.message ?: "存储错误"}"
+                                        Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                                    } finally { isCheckingDirectory = false }
+                                }
+                            }
+                        },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) { Text("确认删除") }
+                },
+                dismissButton = { OutlinedButton(onClick = { showBatchDeleteDialog = false }) { Text("取消") } }
             )
         }
         if (deleteInstanceDialog) {
