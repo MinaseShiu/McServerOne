@@ -15,6 +15,7 @@ import java.net.URL
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 internal val SUPPORTED_JAVA_VERSIONS = listOf(8, 17, 21)
 
@@ -70,6 +71,57 @@ private fun javaMajor(version: String): Int? {
     val normalized = version.trim().trim('"')
     if (normalized.startsWith("1.8")) return 8
     return Regex("^(\\d+)").find(normalized)?.groupValues?.get(1)?.toIntOrNull()
+}
+
+private fun smokeTestJavaRuntime(context: Context, runtime: File, major: Int) {
+    val java = File(runtime, "bin/java")
+    if (!java.isFile) throw IOException("Java $major 缺少 bin/java，无法执行启动自检")
+    val output = File(context.cacheDir, "java-$major-smoke-test.log")
+    output.delete()
+    val command = buildList {
+        add(java.absolutePath)
+        // Match the Java 8 collector workaround used by the server launcher.
+        if (major == 8) add("-XX:+UseG1GC")
+        add("-version")
+    }
+    val builder = ProcessBuilder(command)
+        .directory(runtime)
+        .redirectErrorStream(true)
+        .redirectOutput(output)
+    builder.environment().apply {
+        put("JAVA_HOME", runtime.absolutePath)
+        put("HOME", context.filesDir.absolutePath)
+        put("TMPDIR", context.cacheDir.absolutePath)
+        val libraryPath = runtime.walkTopDown().maxDepth(4)
+            .filter { directory ->
+                directory.isDirectory && directory.listFiles()?.any { file ->
+                    file.isFile && file.name.endsWith(".so")
+                } == true
+            }
+            .map { it.absolutePath }
+            .distinct()
+            .joinToString(File.pathSeparator)
+        put("LD_LIBRARY_PATH", libraryPath + (get("LD_LIBRARY_PATH")?.let { File.pathSeparator + it } ?: ""))
+    }
+    val process = try {
+        builder.start()
+    } catch (error: Exception) {
+        output.delete()
+        throw IOException("Java $major JVM 启动自检无法启动：${error.message ?: error.javaClass.simpleName}", error)
+    }
+    try {
+        if (!process.waitFor(20, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            throw IOException("Java $major JVM 启动自检超时（20 秒），已拒绝安装")
+        }
+        val log = output.takeIf { it.isFile }?.readText(Charsets.UTF_8).orEmpty().trim()
+        if (process.exitValue() != 0) {
+            throw IOException("Java $major JVM 启动自检失败（退出码 ${process.exitValue()}）：${log.takeLast(1600)}")
+        }
+        if (log.isBlank()) throw IOException("Java $major JVM 启动自检没有返回版本信息")
+    } finally {
+        output.delete()
+    }
 }
 
 internal fun verifyInstalledJava(context: Context, major: Int = 21): String? {
@@ -233,6 +285,8 @@ internal suspend fun installJavaRuntime(
         }
         try {
             if (verifyInstalledJava(context, major) == null) throw IOException("Java $major 安装后未检测到完整运行环境")
+            onProgress(0.92f, "正在执行 Java $major JVM 启动自检")
+            smokeTestJavaRuntime(context, installed, major)
         } catch (error: Exception) {
             installed.deleteRecursively()
             if (backup.exists()) backup.renameTo(installed)
@@ -240,7 +294,7 @@ internal suspend fun installJavaRuntime(
         }
         backup.deleteRecursively()
         archive.delete()
-        onProgress(1f, "Java $major 已安装，ARM64 完整性检查通过")
+        onProgress(1f, "Java $major 已安装，ARM64 文件与 JVM 启动自检通过")
     } catch (error: Exception) {
         staging.deleteRecursively()
         archive.delete()
