@@ -172,7 +172,7 @@ private fun MCServerOneHome() {
                         }
                     } catch (_: Exception) { null }
                 }
-                Triple(Triple(serverFolder != null && serverFolder.isDirectory, jarName != null, jarName), metadata)
+                Pair(Triple(serverFolder != null && serverFolder.isDirectory, jarName != null, jarName), metadata)
             }
             val basicState = folderState.first
             hasServerFolder = basicState.first
