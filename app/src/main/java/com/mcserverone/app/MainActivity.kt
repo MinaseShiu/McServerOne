@@ -81,8 +81,14 @@ private fun MCServerOneHome() {
     var isDownloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
-    var instanceIds by remember { mutableStateOf((preferences.getStringSet("instance_ids", setOf("server-001")) ?: setOf("server-001")).toList().sorted()) }
-    var selectedInstanceId by remember { mutableStateOf(preferences.getString("selected_instance", "server-001") ?: "server-001") }
+    var instanceIds by remember {
+        mutableStateOf((preferences.getStringSet("instance_ids", setOf("server-001")) ?: setOf("server-001")).toList().sorted().take(5).also {
+            preferences.edit().putStringSet("instance_ids", it.toSet()).apply()
+        })
+    }
+    var selectedInstanceId by remember {
+        mutableStateOf((preferences.getString("selected_instance", "server-001") ?: "server-001").takeIf { it in instanceIds } ?: instanceIds.first())
+    }
     var instanceName by remember { mutableStateOf(preferences.getString("instance_name_server-001", "server-001") ?: "server-001") }
     var instanceMenuExpanded by remember { mutableStateOf(false) }
     var isCheckingDirectory by remember { mutableStateOf(false) }
@@ -185,7 +191,7 @@ private fun MCServerOneHome() {
                 Text("服务器实例", fontWeight = FontWeight.Medium)
                 OutlinedButton(onClick = { instanceMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("当前实例：" + (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)) }
                 DropdownMenu(expanded = instanceMenuExpanded, onDismissRequest = { instanceMenuExpanded = false }) {
-                    instanceIds.forEach { id -> DropdownMenuItem(text = { Text(id) }, onClick = {
+                    instanceIds.forEach { id -> DropdownMenuItem(text = { Text(preferences.getString("instance_name_$id", id) ?: id) }, onClick = {
                         selectedInstanceId = id
                         instanceName = preferences.getString("instance_name_$id", id) ?: id
                         renameInstanceDraft = instanceName
@@ -194,7 +200,7 @@ private fun MCServerOneHome() {
                     }) }
                 }
                 OutlinedButton(onClick = { newInstanceName = ""; createInstanceDialog = true }, enabled = instanceIds.size < 5 && !isCheckingDirectory, modifier = Modifier.fillMaxWidth()) { Text(if (instanceIds.size >= 5) "已达到 5 个实例上限" else "＋ 创建新实例（" + instanceIds.size + "/5）") }
-                OutlinedTextField(value = renameInstanceDraft, onValueChange = { renameInstanceDraft = it }, label = { Text("实例显示名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = renameInstanceDraft, onValueChange = { renameInstanceDraft = it }, label = { Text("实例显示名称（仅用于应用内识别，不会修改 MOTD）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = {
                         val cleanName = renameInstanceDraft.trim()
