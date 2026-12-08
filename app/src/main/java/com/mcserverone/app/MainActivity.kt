@@ -562,6 +562,17 @@ private fun MCServerOneHome() {
         } else {
             scope.launch {
                 try {
+                    val requiredPermissions = listOf(
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    )
+                    if (requiredPermissions.any {
+                        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                    }) {
+                        status = "需要文件访问权限才能让 Java 直接使用外部服务器目录，请先授权。"
+                        openStoragePicker()
+                        return@launch
+                    }
                     val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
                     val directory = withContext(Dispatchers.IO) {
                         resolveServerDirectory(context, tree, folderName)
@@ -949,10 +960,13 @@ private fun MCServerOneHome() {
                         onClick = {
                             try {
                                 val directory = pendingServerDirectory!!
-                                File(directory, "eula.txt").writeText(
-                                    "# Accepted by the user in MC Server One\neula=true\n",
-                                    Charsets.UTF_8
-                                )
+                                val eulaFile = File(directory, "eula.txt")
+                                val eulaLines = if (eulaFile.isFile) eulaFile.readLines().toMutableList()
+                                    else mutableListOf("# Minecraft EULA")
+                                val eulaIndex = eulaLines.indexOfFirst { it.trim().startsWith("eula=", ignoreCase = true) }
+                                if (eulaIndex >= 0) eulaLines[eulaIndex] = "eula=true"
+                                else eulaLines.add("eula=true")
+                                eulaFile.writeText(eulaLines.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
                                 val runtime = javaRuntimeDirectory(context)
                                 val intent = Intent(context, ServerRuntimeService::class.java).apply {
                                     action = ServerRuntimeService.ACTION_START
