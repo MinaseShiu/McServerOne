@@ -651,17 +651,18 @@ private fun MCServerOneHome() {
                 }
                 OutlinedButton(
                     onClick = { showInstanceSheet = true },
+                    enabled = isReady && !isRestoringStorage,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        if (instanceIds.isEmpty()) "当前没有实例" else "当前实例：" + (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
+                        if (!isReady) "正在恢复存储位置…" else if (instanceIds.isEmpty()) "当前没有实例" else "当前实例：" + (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
                         modifier = Modifier.weight(1f)
                     )
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "展开实例列表")
                 }
-                OutlinedButton(onClick = { selectedTab = "detail" }, enabled = instanceIds.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("打开当前实例详情") }
-                OutlinedButton(onClick = { newInstanceName = ""; createInstanceDialog = true }, enabled = instanceIds.size < 5 && !isCheckingDirectory, modifier = Modifier.fillMaxWidth()) { Text(if (instanceIds.size >= 5) "已达到 5 个实例上限" else "＋ 创建新实例（" + instanceIds.size + "/5）") }
-                OutlinedTextField(value = renameInstanceDraft, onValueChange = { renameInstanceDraft = it }, label = { Text("实例显示名称（仅用于应用内识别，不会修改 MOTD）") }, singleLine = true, enabled = instanceIds.isNotEmpty(), modifier = Modifier.fillMaxWidth())
+                OutlinedButton(onClick = { selectedTab = "detail" }, enabled = isReady && instanceIds.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("打开当前实例详情") }
+                OutlinedButton(onClick = { newInstanceName = ""; createInstanceDialog = true }, enabled = isReady && instanceIds.size < 5 && !isCheckingDirectory, modifier = Modifier.fillMaxWidth()) { Text(if (instanceIds.size >= 5) "已达到 5 个实例上限" else "＋ 创建新实例（" + instanceIds.size + "/5）") }
+                OutlinedTextField(value = renameInstanceDraft, onValueChange = { renameInstanceDraft = it }, label = { Text("实例显示名称（仅用于应用内识别，不会修改 MOTD）") }, singleLine = true, enabled = isReady && instanceIds.isNotEmpty(), modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = {
                         val cleanName = renameInstanceDraft.trim()
@@ -698,8 +699,8 @@ private fun MCServerOneHome() {
                                 }
                             }
                         }
-                    }, enabled = instanceIds.isNotEmpty() && !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("保存重命名") }
-                    OutlinedButton(onClick = { deleteInstanceDialog = true }, enabled = instanceIds.size > 1 && !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("删除当前实例") }
+                    }, enabled = isReady && instanceIds.isNotEmpty() && !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("保存重命名") }
+                    OutlinedButton(onClick = { deleteInstanceDialog = true }, enabled = isReady && instanceIds.size > 1 && !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("删除当前实例") }
                 }
                 Button(
                     onClick = {
