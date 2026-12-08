@@ -1,6 +1,8 @@
 package com.mcserverone.app
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -34,6 +36,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -184,6 +189,7 @@ private fun MCServerOneHome(
     onThemeColorChange: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val clipboardManager = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     val scope = rememberCoroutineScope()
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
     var selectedTab by remember { mutableStateOf("home") }
@@ -732,10 +738,9 @@ private fun MCServerOneHome(
                         onClick = { selectedTab = "home" },
                         icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) },
                         label = { Text("主页") },
-                        modifier = Modifier.combinedClickable(
-                            onClick = { selectedTab = "home" },
-                            onLongClick = { selectedTab = "terminal" }
-                        )
+                        modifier = Modifier.pointerInput(Unit) {
+                            detectTapGestures(onLongPress = { selectedTab = "terminal" })
+                        }
                     )
                     NavigationBarItem(
                         selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads",
@@ -786,7 +791,9 @@ private fun MCServerOneHome(
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(modifier = Modifier.weight(1f).fillMaxWidth(), color = Color.Black, shape = MaterialTheme.shapes.small) {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-                            Text(terminalOutput, color = Color(0xFF39E75F), style = MaterialTheme.typography.bodySmall)
+                            SelectionContainer {
+                                Text(terminalOutput, color = Color(0xFF39E75F), style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                     OutlinedTextField(
@@ -799,6 +806,10 @@ private fun MCServerOneHome(
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { terminalOutput = "" }, enabled = !isTerminalRunning) { Text("清屏") }
+                        OutlinedButton(onClick = {
+                            clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One terminal", terminalOutput))
+                            Toast.makeText(context, "终端内容已复制", Toast.LENGTH_SHORT).show()
+                        }) { Text("复制") }
                         Button(
                             onClick = {
                                 val command = terminalCommand.trim()
@@ -955,7 +966,9 @@ private fun MCServerOneHome(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     ServerRuntimeState.logs.takeLast(500).forEach { line ->
-                                        Text(line, style = MaterialTheme.typography.bodySmall, color = Color(0xFF39E75F))
+                                        SelectionContainer {
+                                                Text(line, style = MaterialTheme.typography.bodySmall, color = Color(0xFF39E75F))
+                                            }
                                     }
                                 }
                             }
@@ -1821,6 +1834,10 @@ private fun MCServerOneHome(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text("控制台", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
+                        TextButton(onClick = {
+                            clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One logs", ServerRuntimeState.logs.joinToString("\n")))
+                            Toast.makeText(context, "全部日志已复制", Toast.LENGTH_SHORT).show()
+                        }) { Text("复制全部") }
                         TextButton(onClick = { ServerRuntimeState.logs = emptyList() }) { Text("清空") }
                         IconButton(onClick = { showConsoleFullscreen = false }) {
                             androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "返回", tint = Color.White)
@@ -1836,7 +1853,9 @@ private fun MCServerOneHome(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             ServerRuntimeState.logs.takeLast(500).forEach { line ->
-                                Text(line, style = MaterialTheme.typography.bodySmall, color = Color(0xFF39E75F))
+                                SelectionContainer {
+                                                Text(line, style = MaterialTheme.typography.bodySmall, color = Color(0xFF39E75F))
+                                            }
                             }
                         }
                     }
