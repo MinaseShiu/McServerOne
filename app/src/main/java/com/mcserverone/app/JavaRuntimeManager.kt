@@ -124,6 +124,12 @@ private fun smokeTestJavaRuntime(context: Context, runtime: File, major: Int) {
     }
 }
 
+internal fun describeJavaRuntime(context: Context, major: Int): String {
+    val result = runCatching { verifyInstalledJava(context, major) }
+    val status = result.getOrNull() ?: result.exceptionOrNull()?.message ?: "尚未安装"
+    return "Java $major：$status"
+}
+
 internal fun verifyInstalledJava(context: Context, major: Int = 21): String? {
     require(major in SUPPORTED_JAVA_VERSIONS) { "不支持的 Java 版本：$major" }
     val runtime = javaRuntimeDirectory(context, major)
