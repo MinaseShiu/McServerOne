@@ -70,6 +70,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -100,13 +102,45 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            val useDarkTheme = isSystemInDarkTheme()
-            MaterialTheme(colorScheme = if (useDarkTheme) darkColorScheme() else lightColorScheme()) {
+            val preferences = remember { getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
+            var themeMode by remember { mutableStateOf(preferences.getString("theme_mode", "dark") ?: "dark") }
+            var themeColor by remember { mutableStateOf(preferences.getString("theme_color", "green") ?: "green") }
+            val systemDark = isSystemInDarkTheme()
+            val useDarkTheme = when (themeMode) {
+                "light" -> false
+                "system" -> systemDark
+                else -> true
+            }
+            val accent = when (themeColor) {
+                "blue" -> Color(0xFF3569B8)
+                "purple" -> Color(0xFF7656A8)
+                "red" -> Color(0xFFBA3B42)
+                "orange" -> Color(0xFFB66A22)
+                "teal" -> Color(0xFF168477)
+                else -> Color(0xFF24B86B)
+            }
+            val scheme = if (useDarkTheme) {
+                darkColorScheme(primary = accent, secondary = accent, tertiary = accent)
+            } else {
+                lightColorScheme(primary = accent, secondary = accent, tertiary = accent)
+            }
+            MaterialTheme(colorScheme = scheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MCServerOneHome()
+                    MCServerOneHome(
+                        themeMode = themeMode,
+                        themeColor = themeColor,
+                        onThemeModeChange = { value ->
+                            themeMode = value
+                            preferences.edit().putString("theme_mode", value).apply()
+                        },
+                        onThemeColorChange = { value ->
+                            themeColor = value
+                            preferences.edit().putString("theme_color", value).apply()
+                        }
+                    )
                 }
             }
         }
@@ -115,7 +149,12 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MCServerOneHome() {
+private fun MCServerOneHome(
+    themeMode: String,
+    themeColor: String,
+    onThemeModeChange: (String) -> Unit,
+    onThemeColorChange: (String) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
@@ -153,6 +192,7 @@ private fun MCServerOneHome() {
         }.orEmpty())
     }
     var showInstanceSheet by remember { mutableStateOf(false) }
+    var showHomeMenu by remember { mutableStateOf(false) }
     var showServerActionsMenu by remember { mutableStateOf(false) }
     var isDeleteSelectionMode by remember { mutableStateOf(false) }
     var selectedDeleteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -637,14 +677,31 @@ private fun MCServerOneHome() {
         modifier = Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            androidx.compose.material3.Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
-                androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.padding(10.dp))
+        if (tab == "home") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box {
+                    IconButton(onClick = { showHomeMenu = true }) {
+                        androidx.compose.material3.Icon(Icons.Filled.Menu, contentDescription = "打开菜单")
+                    }
+                    DropdownMenu(expanded = showHomeMenu, onDismissRequest = { showHomeMenu = false }) {
+                        DropdownMenuItem(text = { Text("服务器") }, onClick = { showHomeMenu = false; selectedTab = "instances" })
+                        DropdownMenuItem(text = { Text("设置") }, onClick = { showHomeMenu = false; selectedTab = "settings" })
+                    }
+                }
+                Text("MC Server One", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                androidx.compose.material3.IconButton(
+                    onClick = { showInstanceSheet = true },
+                    enabled = isReady && instanceIds.isNotEmpty()
+                ) {
+                    androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择服务器")
+                }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("MC Server One", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("SERVER MANAGEMENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+        } else if (tab == "settings") {
+            Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
         if (tab == "home") {
             Card(
@@ -1141,8 +1198,45 @@ private fun MCServerOneHome() {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("应用设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text("外观", style = MaterialTheme.typography.titleSmall)
-                    Text("主题跟随 Android 系统设置，自动切换浅色和深色模式。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("外观", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("主题颜色", style = MaterialTheme.typography.bodyMedium)
+                    val colorOptions = listOf(
+                        "green" to ("绿色" to Color(0xFF24B86B)),
+                        "blue" to ("蓝色" to Color(0xFF3569B8)),
+                        "purple" to ("紫色" to Color(0xFF7656A8)),
+                        "red" to ("红色" to Color(0xFFBA3B42)),
+                        "orange" to ("橙色" to Color(0xFFB66A22)),
+                        "teal" to ("青色" to Color(0xFF168477))
+                    )
+                    colorOptions.chunked(3).forEach { rowOptions ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            rowOptions.forEach { (key, option) ->
+                                Row(
+                                    modifier = Modifier.weight(1f).clickable { onThemeColorChange(key) }.padding(vertical = 6.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                ) {
+                                    RadioButton(selected = themeColor == key, onClick = { onThemeColorChange(key) })
+                                    androidx.compose.material3.Surface(
+                                        modifier = Modifier.height(18.dp).weight(1f),
+                                        color = option.second,
+                                        shape = MaterialTheme.shapes.small
+                                    ) {}
+                                    Text(option.first, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp))
+                                }
+                            }
+                            repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    Text("显示模式", style = MaterialTheme.typography.bodyMedium)
+                    listOf("light" to "浅色模式", "dark" to "深色模式", "system" to "跟随系统").forEach { (key, label) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { onThemeModeChange(key) }.padding(vertical = 2.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = themeMode == key, onClick = { onThemeModeChange(key) })
+                            Text(label)
+                        }
+                    }
                     androidx.compose.material3.HorizontalDivider()
                     Text("存储位置", style = MaterialTheme.typography.titleSmall)
                     Text(if (isReady) "已选择服务器数据目录" else "尚未选择服务器数据目录", color = MaterialTheme.colorScheme.onSurfaceVariant)
