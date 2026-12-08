@@ -35,12 +35,16 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
       - name: Restore private APK signing key
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mcserverone-release.p12"
-          chmod 600 "$RUNNER_TEMP/mcserverone-release.p12"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mcserverone-release.p12"
+            chmod 600 "$RUNNER_TEMP/mcserverone-release.p12"
+            echo "Persistent APK signing key restored."
+          else
+            echo "No persistent signing key secret found; using the default debug key."
+          fi
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
       - name: Unit tests
