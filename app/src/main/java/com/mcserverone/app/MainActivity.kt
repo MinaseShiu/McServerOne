@@ -1302,7 +1302,6 @@ private suspend fun downloadSelectedServer(
     }
     try {
         downloadFileToDocument(context, serverFolder, info, onProgress)
-        if (!backupExisting) backups.forEach { (temporaryName, _) -> serverFolder.findFile(temporaryName)?.delete() }
         val metadata = JSONObject().apply {
             put("schemaVersion", 1)
             put("core", selectedCore)
@@ -1316,6 +1315,7 @@ private suspend fun downloadSelectedServer(
             put("checksum", info.checksum)
         }
         writeServerInfo(context, serverFolder, metadata.toString(2))
+        if (!backupExisting) backups.forEach { (temporaryName, _) -> serverFolder.findFile(temporaryName)?.delete() }
     } catch (error: Exception) {
         serverFolder.findFile(info.fileName)?.delete()
         var restoreFailed = false
