@@ -60,7 +60,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Settings\nimport androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
@@ -530,7 +530,7 @@ private fun MCServerOneHome() {
                 NavigationBarItem(selected = selectedTab == "home", onClick = { selectedTab = "home" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("首页") })
                 NavigationBarItem(selected = selectedTab == "instances", onClick = { selectedTab = "instances" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) }, label = { Text("实例") })
                 NavigationBarItem(selected = selectedTab == "downloads", onClick = { selectedTab = "downloads" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Download, contentDescription = null) }, label = { Text("下载") })
-                NavigationBarItem(selected = selectedTab == "settings", onClick = { selectedTab = "settings" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("设置") })
+                NavigationBarItem(selected = selectedTab == "shell", onClick = { selectedTab = "shell" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Code, contentDescription = null) }, label = { Text("终端") })\n                NavigationBarItem(selected = selectedTab == "settings", onClick = { selectedTab = "settings" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("设置") })
             }
         }
     ) { contentPadding ->
@@ -555,7 +555,7 @@ private fun MCServerOneHome() {
                 Text("SERVER MANAGEMENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (tab == "home") {
+        if (tab == "shell") {\n            ShellScreen()\n        }\n        if (tab == "home") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
