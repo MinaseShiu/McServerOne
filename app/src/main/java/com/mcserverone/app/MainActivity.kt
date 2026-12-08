@@ -286,6 +286,7 @@ private fun MCServerOneHome(
             isDeleteSelectionMode = false
             selectedDeleteIds = emptySet()
             showServerActionsMenu = false
+            showBatchDeleteDialog = false
         }
     }
 
@@ -346,7 +347,7 @@ private fun MCServerOneHome(
                             }
 
                             val updatedIds = sync.instances.map { it.id }
-                            val activeId = sync.selectedId.orEmpty()
+                            val activeId = selectedInstanceId.takeIf { it in updatedIds } ?: sync.selectedId.orEmpty()
                             val activeName = if (activeId.isBlank()) "" else
                                 (preferences.getString("instance_name_$activeId", activeId) ?: activeId)
                             instanceIds = updatedIds
@@ -580,7 +581,7 @@ private fun MCServerOneHome(
                                 .putString("instance_name_${item.id}", item.folderName).apply()
                         }
                         val finalIds = sync.instances.map { it.id }
-                        val activeId = sync.selectedId.orEmpty()
+                        val activeId = previousSelected?.takeIf { it in finalIds } ?: sync.selectedId.orEmpty()
                         if (finalIds.isNotEmpty()) {
                             instanceIds = finalIds
                             selectedInstanceId = activeId
