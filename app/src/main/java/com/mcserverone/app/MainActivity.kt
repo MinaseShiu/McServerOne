@@ -2233,3 +2233,17 @@ private fun writeTextFile(context: Context, parent: DocumentFile, name: String, 
         it.write(content.toByteArray(Charsets.UTF_8))
     } ?: throw IOException("无法写入文件：${name}")
 }
+
+
+private fun coreIconFor(core: String?): String = when (core?.lowercase()?.replace("-", "")?.replace("_", "")) {
+    "vanilla" -> "🟩"
+    "paper" -> "📄"
+    "purpur" -> "🟪"
+    "spigot" -> "🪣"
+    "bukkit" -> "🧱"
+    "fabric" -> "🧵"
+    "forge" -> "⚒️"
+    "neoforge" -> "🛠️"
+    "quilt" -> "🧶"
+    else -> "🟩"
+}
