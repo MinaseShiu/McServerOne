@@ -952,12 +952,18 @@ private fun MCServerOneHome() {
                         try {
                             withContext(Dispatchers.IO) { deleteServerInstance(context, tree, selectedInstanceId) }
                             val removedId = selectedInstanceId
+                            val oldIndex = instanceIds.indexOf(removedId)
                             val remaining = instanceIds.filterNot { it == removedId }
+                            val nextId = remaining.getOrNull(oldIndex - 1) ?: remaining.firstOrNull().orEmpty()
                             instanceIds = remaining
-                            selectedInstanceId = remaining.first()
-                            instanceName = preferences.getString("instance_name_" + remaining.first(), remaining.first()) ?: remaining.first()
+                            selectedInstanceId = nextId
+                            instanceName = if (nextId.isBlank()) "" else
+                                (preferences.getString("instance_name_$nextId", nextId) ?: nextId)
                             renameInstanceDraft = instanceName
-                            preferences.edit().putStringSet("instance_ids", remaining.toSet()).putString("selected_instance", selectedInstanceId).remove("instance_name_" + removedId).remove("instance_folder_" + removedId).apply()
+                            val editor = preferences.edit().putStringSet("instance_ids", remaining.toSet())
+                                .remove("instance_name_$removedId").remove("instance_folder_$removedId")
+                            if (nextId.isBlank()) editor.remove("selected_instance") else editor.putString("selected_instance", nextId)
+                            editor.apply()
                             status = "实例 " + removedId + " 已删除。"
                             Toast.makeText(context, "实例已删除", Toast.LENGTH_SHORT).show()
                         } catch (error: Exception) { status = "删除失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
