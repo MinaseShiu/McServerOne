@@ -724,28 +724,31 @@ private fun MCServerOneHome(
 
     Scaffold(
         bottomBar = {
-            NavigationBar {
-                Column(
-                    modifier = Modifier.weight(1f).combinedClickable(
+            if (selectedTab != "terminal") {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = selectedTab == "home",
                         onClick = { selectedTab = "home" },
-                        onLongClick = { selectedTab = "terminal" }
-                    ).padding(vertical = 8.dp),
-                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    androidx.compose.material3.Icon(
-                        Icons.Filled.Home,
-                        contentDescription = null,
-                        tint = if (selectedTab == "home" || selectedTab == "terminal") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) },
+                        label = { Text("主页") },
+                        modifier = Modifier.combinedClickable(
+                            onClick = { selectedTab = "home" },
+                            onLongClick = { selectedTab = "terminal" }
+                        )
                     )
-                    Text(
-                        "主页",
-                        color = if (selectedTab == "home" || selectedTab == "terminal") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelSmall
+                    NavigationBarItem(
+                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads",
+                        onClick = { selectedTab = "instances" },
+                        icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) },
+                        label = { Text("服务器") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == "settings",
+                        onClick = { selectedTab = "settings" },
+                        icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) },
+                        label = { Text("设置") }
                     )
                 }
-                NavigationBarItem(selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads", onClick = { selectedTab = "instances" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) }, label = { Text("服务器") })
-                NavigationBarItem(selected = selectedTab == "settings", onClick = { selectedTab = "settings" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("设置") })
             }
         }
     ) { contentPadding ->
@@ -758,8 +761,12 @@ private fun MCServerOneHome(
         label = "bottom-navigation-content"
     ) { tab ->
     Column(
-        modifier = Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = if (tab == "terminal") {
+            Modifier.fillMaxSize().background(Color.Black).padding(12.dp)
+        } else {
+            Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)
+        },
+        verticalArrangement = Arrangement.spacedBy(if (tab == "terminal") 8.dp else 16.dp)
     ) {
         if (tab == "home") {
             Row(
@@ -773,19 +780,10 @@ private fun MCServerOneHome(
             }
         } else if (tab == "settings") {
             Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        } else if (tab == "terminal") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("内部终端", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { selectedTab = "home" }) { Text("返回主页") }
-            }
         }
         if (tab == "terminal") {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("设备本地 Shell", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("命令在应用私有目录中执行，权限受 Android 系统和应用自身限制。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Surface(modifier = Modifier.fillMaxWidth().height(360.dp), color = Color.Black, shape = MaterialTheme.shapes.medium) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(modifier = Modifier.weight(1f).fillMaxWidth(), color = Color.Black, shape = MaterialTheme.shapes.small) {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
                             Text(terminalOutput, color = Color(0xFF39E75F), style = MaterialTheme.typography.bodySmall)
                         }
@@ -833,7 +831,6 @@ private fun MCServerOneHome(
                             enabled = !isTerminalRunning && terminalCommand.isNotBlank()
                         ) { Text(if (isTerminalRunning) "执行中…" else "执行") }
                     }
-                }
             }
         }
         if (tab == "home") {
