@@ -35,6 +35,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
+import com.mcserverone.app.ui.BottomSelectionSheet
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.Button
@@ -46,8 +47,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -145,7 +144,6 @@ private fun MCServerOneHome() {
         }.orEmpty())
     }
     var showInstanceSheet by remember { mutableStateOf(false) }
-    val instanceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var isCheckingDirectory by remember { mutableStateOf(false) }
     var createInstanceDialog by remember { mutableStateOf(false) }
     var deleteInstanceDialog by remember { mutableStateOf(false) }
@@ -1132,46 +1130,53 @@ private fun MCServerOneHome() {
     }
     }
     if (selectionSheet.isNotEmpty()) {
-        ModalBottomSheet(
-            onDismissRequest = { selectionSheet = "" },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            sheetGesturesEnabled = false
-        ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
-                    Text(
-                        when (selectionSheet) {
-                            "core" -> "选择服务端核心"
-                            "version" -> "选择 Minecraft 版本"
-                            "loader" -> "选择加载器版本"
-                            "build" -> "选择 Paper Build"
-                            else -> "选择下载源"
+        BottomSelectionSheet(
+            title = when (selectionSheet) {
+                "core" -> "选择服务端核心"
+                "version" -> "选择 Minecraft 版本"
+                "loader" -> "选择加载器版本"
+                "build" -> "选择 Paper Build"
+                else -> "选择下载源"
+            },
+            onDismiss = { selectionSheet = "" },
+            pinnedContent = {
+                when (selectionSheet) {
+                    "version" -> OutlinedTextField(
+                        value = versionSearch,
+                        onValueChange = { versionSearch = it },
+                        label = { Text("搜索 Minecraft 版本") },
+                        placeholder = { Text("例如 1.12") },
+                        supportingText = {
+                            val count = availableVersions.count {
+                                versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
+                            }
+                            Text("已加载 ${availableVersions.size} 个版本 · 匹配 $count 个")
                         },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                    )
+                    "loader" -> OutlinedTextField(
+                        value = loaderSearch,
+                        onValueChange = { loaderSearch = it },
+                        label = { Text("搜索加载器版本") },
+                        placeholder = { Text("输入版本号或关键词") },
+                        supportingText = { Text("共 ${loaderVersions.size} 个版本") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                    )
+                    "build" -> OutlinedTextField(
+                        value = buildSearch,
+                        onValueChange = { buildSearch = it },
+                        label = { Text("搜索 Paper Build") },
+                        placeholder = { Text("输入 Build 编号或渠道") },
+                        supportingText = { Text("共 ${paperBuilds.size} 个 Build") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
                     )
                 }
-                if (selectionSheet == "version") {
-                    item {
-                        OutlinedTextField(
-                            value = versionSearch,
-                            onValueChange = { versionSearch = it },
-                            label = { Text("搜索 Minecraft 版本") },
-                            placeholder = { Text("例如 1.12") },
-                            supportingText = {
-                                val count = availableVersions.count {
-                                    versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
-                                }
-                                Text("已加载 ${availableVersions.size} 个版本 · 匹配 $count 个")
-                            },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+            }
+        ) {
+            if (selectionSheet == "version") {
                     val matches = availableVersions.filter {
                         versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
                     }.take(160)
@@ -1195,33 +1200,7 @@ private fun MCServerOneHome() {
                             }
                         }
                     }
-                } else {
-                    if (selectionSheet == "loader") {
-                        item {
-                            OutlinedTextField(
-                                value = loaderSearch,
-                                onValueChange = { loaderSearch = it },
-                                label = { Text("搜索加载器版本") },
-                                placeholder = { Text("输入版本号或关键词") },
-                                supportingText = { Text("共 ${loaderVersions.size} 个版本") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                    if (selectionSheet == "build") {
-                        item {
-                            OutlinedTextField(
-                                value = buildSearch,
-                                onValueChange = { buildSearch = it },
-                                label = { Text("搜索 Paper Build") },
-                                placeholder = { Text("输入 Build 编号或渠道") },
-                                supportingText = { Text("共 ${paperBuilds.size} 个 Build") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
+            } else {
                     val choices = when (selectionSheet) {
                         "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt")
                         "loader" -> loaderVersions.filter { loaderSearch.isBlank() || it.contains(loaderSearch.trim(), ignoreCase = true) }
@@ -1262,36 +1241,15 @@ private fun MCServerOneHome() {
                             }
                         }
                     }
-                }
-                item { Spacer(Modifier.height(16.dp)) }
             }
         }
     }
     if (showInstanceSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showInstanceSheet = false },
-            sheetState = instanceSheetState
+        BottomSelectionSheet(
+            title = "选择实例",
+            subtitle = "选择要管理的 Minecraft 服务器",
+            onDismiss = { showInstanceSheet = false }
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("选择实例", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("选择要管理的 Minecraft 服务器", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(onClick = { showInstanceSheet = false }) {
-                            androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "收起实例列表")
-                        }
-                    }
-                }
                 if (instanceIds.isEmpty()) {
                     item { Text("当前存储位置没有实例文件夹。返回实例页即可创建新实例。", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
@@ -1322,8 +1280,6 @@ private fun MCServerOneHome() {
                         }
                     }
                 }
-                item { Spacer(Modifier.height(12.dp)) }
-            }
         }
     }
 }
