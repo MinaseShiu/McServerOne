@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -453,12 +454,10 @@ private fun MCServerOneHome(
     }
 
     LaunchedEffect(Unit) {
-        javaRuntimeStatus = try {
-            withContext(Dispatchers.IO) {
-                verifyInstalledJava(context) ?: "尚未安装 Java 21"
+        javaRuntimeStatus = withContext(Dispatchers.IO) {
+            SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major ->
+                "Java $major：${runCatching { verifyInstalledJava(context, major) }.getOrNull() ?: "尚未安装"}"
             }
-        } catch (error: Exception) {
-            "Java 环境检测失败：${error.message ?: "未知错误"}"
         }
     }
 
@@ -700,7 +699,7 @@ private fun MCServerOneHome(
         bottomBar = {
             NavigationBar {
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxSize().combinedClickable(
+                    modifier = Modifier.weight(1f).fillMaxHeight().combinedClickable(
                         onClick = { selectedTab = "home" },
                         onLongClick = { selectedTab = "terminal" }
                     ).padding(vertical = 8.dp),
@@ -1410,68 +1409,46 @@ private fun MCServerOneHome(
                     Text(if (isReady) "已选择服务器数据目录" else "尚未选择服务器数据目录", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
                     androidx.compose.material3.HorizontalDivider()
-                    Text("Java 运行环境", style = MaterialTheme.typography.titleSmall)
-                    Text(javaRuntimeStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (isInstallingJava) {
-                        LinearProgressIndicator(progress = { javaInstallProgress }, modifier = Modifier.fillMaxWidth())
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    javaRuntimeStatus = "正在检测 Java 21…"
-                                    javaRuntimeStatus = try {
-                                        withContext(Dispatchers.IO) {
-                                            verifyInstalledJava(context) ?: "尚未安装 Java 21"
-                                        }
-                                    } catch (error: Exception) {
-                                        "Java 检测失败：${error.message ?: "未知错误"}"
-                                    }
-                                }
-                            },
-                            enabled = !isInstallingJava,
-                            modifier = Modifier.weight(1f)
-                        ) { Text("检测 Java") }
-                        Button(
-                            onClick = {
+                    Text("Java 运行环境（Android ARM64）", style = MaterialTheme.typography.titleSmall)
+                    Text(javaRuntimeStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    if (isInstallingJava) LinearProgressIndicator(progress = { javaInstallProgress }, modifier = Modifier.fillMaxWidth())
+                    SUPPORTED_JAVA_VERSIONS.forEach { major ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("Java $major")
+                            Button(onClick = {
                                 scope.launch {
                                     isInstallingJava = true
                                     javaInstallProgress = 0f
-                                    javaRuntimeStatus = "准备安装 Java 21…"
+                                    javaRuntimeStatus = "准备安装 Java $major…"
                                     try {
                                         withContext(Dispatchers.IO) {
-                                            installJava21(context) { value, message ->
-                                                scope.launch {
-                                                    javaInstallProgress = value
-                                                    javaRuntimeStatus = message
-                                                }
+                                            installJavaRuntime(context, major) { value, message ->
+                                                scope.launch { javaInstallProgress = value; javaRuntimeStatus = message }
                                             }
                                         }
                                         javaRuntimeStatus = withContext(Dispatchers.IO) {
-                                            verifyInstalledJava(context) ?: "安装完成，但未检测到 Java"
+                                            SUPPORTED_JAVA_VERSIONS.joinToString("\n") { v -> "Java $v：${runCatching { verifyInstalledJava(context, v) }.getOrNull() ?: "尚未安装"}" }
                                         }
-                                        status = "Java 21 运行环境安装完成。"
+                                        status = "Java $major 运行环境安装完成。"
                                     } catch (error: Exception) {
-                                        javaRuntimeStatus = "Java 安装失败：${error.message ?: "未知错误"}"
+                                        javaRuntimeStatus = "Java $major 安装失败：${error.message ?: "未知错误"}"
                                     } finally {
                                         isInstallingJava = false
                                     }
                                 }
-                            },
-                            enabled = !isInstallingJava && Build.VERSION.SDK_INT >= 29,
-                            modifier = Modifier.weight(1f)
-                        ) { Text(if (isInstallingJava) "安装中…" else if (javaRuntimeStatus.contains("21.")) "重新安装 Java 21" else "下载安装 Java 21") }
+                            }, enabled = !isInstallingJava && Build.VERSION.SDK_INT >= 29) { Text("下载 / 重装") }
+                        }
                     }
-                    Text(
-                        "当前提供 Android ARM64 原生 Java 21（约 25 MB 下载），安装在应用私有运行目录，不会混入服务器文件夹。要求 Android 10 或更新版本，适用于 Minecraft 1.20.5 及以上版本；更早版本所需的 Java 17 / Java 8 将在后续扩展。本阶段检查文件和 ARM64 架构，实际启动验证留待后续运行引擎接入。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        "运行时来源：NLauncher Android OpenJDK 21（GPL-2.0，实验性构建）。源代码与许可：https://github.com/Unxkki/nlauncher-jre-android",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            javaRuntimeStatus = withContext(Dispatchers.IO) {
+                                SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major ->
+                                    "Java $major：${runCatching { verifyInstalledJava(context, major) }.getOrNull() ?: "尚未安装或校验失败"}"
+                                }
+                            }
+                        }
+                    }, enabled = !isInstallingJava, modifier = Modifier.fillMaxWidth()) { Text("重新检测全部 Java") }
+                    Text("Java 8 适用于 Minecraft 1.16.5 及更早版本；Java 17 适用于 1.18–1.20.4；Java 21 适用于 1.20.5–1.21.x。26.1 及更新版本需要 Java 25，当前版本暂不支持。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     androidx.compose.material3.HorizontalDivider()
                     Text("关于 MC Server One", style = MaterialTheme.typography.titleSmall)
                     Text("面向 Android ARM64 的 Minecraft Java 服务端管理工具。", color = MaterialTheme.colorScheme.onSurfaceVariant)
