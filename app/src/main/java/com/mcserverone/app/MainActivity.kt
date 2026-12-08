@@ -864,7 +864,12 @@ private fun MCServerOneHome(
                     DetailInfoRow("Minecraft 版本", if (hasServerJar) installedVersion ?: "未知（旧版本未记录安装信息）" else "未安装")
                     if (installedBuild != null) DetailInfoRow("Paper Build", installedBuild.toString())
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)
-                    DetailInfoRow("运行状态", ServerRuntimeState.status)
+                    DetailInfoRow(
+                        "运行状态",
+                        if (ServerRuntimeState.activeInstanceId == selectedInstanceId) ServerRuntimeState.status
+                        else if (ServerRuntimeState.activeInstanceId != null) "其他实例运行中：" + (preferences.getString("instance_name_${ServerRuntimeState.activeInstanceId}", ServerRuntimeState.activeInstanceId) ?: ServerRuntimeState.activeInstanceId)
+                        else "当前实例未运行"
+                    )
                     OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (hasServerJar) "更换服务端核心" else "前往下载服务端核心") }
                 }
             }
@@ -949,7 +954,8 @@ private fun MCServerOneHome(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                 Text(if (isCurrent) (installedCore ?: "Minecraft 服务端") + " · " + (installedVersion ?: "版本待安装") else "点击进入实例管理", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(if (isCurrent && (ServerRuntimeState.running || ServerRuntimeState.starting)) "运行中" else "已停止", style = MaterialTheme.typography.labelMedium, color = if (isCurrent && (ServerRuntimeState.running || ServerRuntimeState.starting)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                val isActuallyRunning = id == ServerRuntimeState.activeInstanceId && (ServerRuntimeState.running || ServerRuntimeState.starting)
+                                Text(if (isActuallyRunning) "运行中" else "已停止", style = MaterialTheme.typography.labelMedium, color = if (isActuallyRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (isDeleteSelectionMode) {
                                 Checkbox(checked = id in selectedDeleteIds, onCheckedChange = { checked ->
