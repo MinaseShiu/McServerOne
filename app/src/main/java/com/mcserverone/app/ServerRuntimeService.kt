@@ -23,6 +23,7 @@ internal object ServerRuntimeState {
     var running by mutableStateOf(false)
     var starting by mutableStateOf(false)
     var status by mutableStateOf("服务器尚未启动")
+    var activeInstanceId by mutableStateOf<String?>(null)
     var logs by mutableStateOf<List<String>>(emptyList())
     @Volatile var process: Process? = null
     @Volatile var input: BufferedWriter? = null
@@ -48,10 +49,12 @@ class ServerRuntimeService : Service() {
                 val runtime = intent.getStringExtra(EXTRA_RUNTIME)?.let(::File)
                 val working = intent.getStringExtra(EXTRA_WORKING)?.let(::File)
                 val jar = intent.getStringExtra(EXTRA_JAR)
+                val instanceId = intent.getStringExtra(EXTRA_INSTANCE_ID)
                 if (java == null || runtime == null || working == null || jar.isNullOrBlank()) {
                     updateStatus("启动参数不完整")
                     stopSelf(startId)
                 } else {
+                    ServerRuntimeState.activeInstanceId = instanceId
                     worker.execute { launch(java, runtime, working, jar) }
                 }
             }
@@ -149,6 +152,7 @@ class ServerRuntimeService : Service() {
             main.post {
                 ServerRuntimeState.running = false
                 ServerRuntimeState.starting = false
+                ServerRuntimeState.activeInstanceId = null
             }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -235,6 +239,7 @@ class ServerRuntimeService : Service() {
         const val EXTRA_WORKING = "working"
         const val EXTRA_JAR = "jar"
         const val EXTRA_COMMAND = "command"
+        const val EXTRA_INSTANCE_ID = "instance_id"
         private const val NOTIFICATION_ID = 4101
     }
 }
