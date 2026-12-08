@@ -987,7 +987,7 @@ private fun MCServerOneHome() {
                         ) { Text(if (isInstallingJava) "安装中…" else if (javaRuntimeStatus.contains("21.")) "重新安装 Java 21" else "下载安装 Java 21") }
                     }
                     Text(
-                        "当前提供 Android ARM64 原生 Java 21（约 25 MB 下载），安装在应用私有运行目录，不会混入服务器文件夹。要求 Android 10 或更新版本，适用于 Minecraft 1.20.5 及以上版本；更早版本所需的 Java 17 / Java 8 将在后续扩展。",
+                        "当前提供 Android ARM64 原生 Java 21（约 25 MB 下载），安装在应用私有运行目录，不会混入服务器文件夹。要求 Android 10 或更新版本，适用于 Minecraft 1.20.5 及以上版本；更早版本所需的 Java 17 / Java 8 将在后续扩展。本阶段检查文件和 ARM64 架构，实际启动验证留待后续运行引擎接入。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
