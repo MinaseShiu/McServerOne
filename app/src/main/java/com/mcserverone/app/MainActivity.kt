@@ -2,7 +2,6 @@ package com.mcserverone.app
 
 import android.Manifest
 import android.content.ClipData
-import android.os.SystemClock
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -12,7 +11,6 @@ import android.os.Build
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,8 +36,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -116,7 +112,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.io.File
-import java.util.concurrent.TimeUnit
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -272,9 +267,6 @@ private fun MCServerOneHome(
     var pendingServerJar by remember { mutableStateOf<String?>(null) }
     var consoleCommand by remember { mutableStateOf("") }
     var showConsoleFullscreen by remember { mutableStateOf(false) }
-    var terminalCommand by remember { mutableStateOf("") }
-    var terminalOutput by remember { mutableStateOf("MC Server One 内部终端\n当前目录：应用私有目录\n注意：命令以应用自身权限执行，不提供 root 权限。\n") }
-    var isTerminalRunning by remember { mutableStateOf(false) }
     val consoleScrollGuard = remember {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -305,8 +297,6 @@ private fun MCServerOneHome(
             }
         }
     }
-
-    BackHandler(enabled = selectedTab == "terminal") { selectedTab = "home" }
 
     LaunchedEffect(selectedTab) {
         if (selectedTab != "instances") {
@@ -731,30 +721,12 @@ private fun MCServerOneHome(
         }
     }
 
-    var homeTapCount by remember { mutableStateOf(0) }
-    var lastHomeTapTime by remember { mutableStateOf(0L) }
-
     Scaffold(
         bottomBar = {
-            if (selectedTab != "terminal") {
-                NavigationBar {
+            NavigationBar {
                     NavigationBarItem(
                         selected = selectedTab == "home",
-                        onClick = {
-                            // Tapping Home 5 times within 1.5 s each opens the shell terminal.
-                            val now = SystemClock.elapsedRealtime()
-                            homeTapCount = if (now - lastHomeTapTime <= 1500L) homeTapCount + 1 else 1
-                            lastHomeTapTime = now
-                            if (homeTapCount >= 5) {
-                                homeTapCount = 0
-                                selectedTab = "terminal"
-                            } else {
-                                selectedTab = "home"
-                                if (homeTapCount >= 3) {
-                                    Toast.makeText(context, "再点 ${5 - homeTapCount} 次进入终端", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
+                        onClick = { selectedTab = "home" },
                         icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) },
                         label = { Text("主页") }
                     )
@@ -770,7 +742,6 @@ private fun MCServerOneHome(
                         icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) },
                         label = { Text("设置") }
                     )
-                }
             }
         }
     ) { contentPadding ->
@@ -783,12 +754,8 @@ private fun MCServerOneHome(
         label = "bottom-navigation-content"
     ) { tab ->
     Column(
-        modifier = if (tab == "terminal") {
-            Modifier.fillMaxSize().background(Color.Black).padding(12.dp)
-        } else {
-            Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp)
-        },
-        verticalArrangement = Arrangement.spacedBy(if (tab == "terminal") 8.dp else 16.dp)
+        modifier = Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (tab == "home") {
             Row(
@@ -802,71 +769,6 @@ private fun MCServerOneHome(
             }
         } else if (tab == "settings") {
             Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        }
-        if (tab == "terminal") {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(modifier = Modifier.weight(1f).fillMaxWidth(), color = Color.Black, shape = MaterialTheme.shapes.small) {
-                        val terminalScroll = rememberScrollState()
-                        LaunchedEffect(terminalOutput) {
-                            // Wait for the new text to be laid out, then jump to the bottom.
-                            withFrameNanos { }
-                            withFrameNanos { }
-                            terminalScroll.scrollTo(terminalScroll.maxValue)
-                        }
-                        Column(Modifier.fillMaxSize().verticalScroll(terminalScroll).padding(12.dp)) {
-                            SelectionContainer {
-                                Text(terminalOutput, color = Color(0xFF39E75F), style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        value = terminalCommand,
-                        onValueChange = { terminalCommand = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("输入 Shell 命令") },
-                        enabled = !isTerminalRunning
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { terminalOutput = "" }, enabled = !isTerminalRunning) { Text("清屏") }
-                        OutlinedButton(onClick = {
-                            clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One terminal", terminalOutput))
-                            Toast.makeText(context, "终端内容已复制", Toast.LENGTH_SHORT).show()
-                        }) { Text("复制") }
-                        Button(
-                            onClick = {
-                                val command = terminalCommand.trim()
-                                if (command.isNotEmpty()) {
-                                    terminalCommand = ""
-                                    scope.launch {
-                                        isTerminalRunning = true
-                                        terminalOutput = (terminalOutput + "\n$ " + command + "\n").takeLast(12000)
-                                        try {
-                                            val result = withContext(Dispatchers.IO) {
-                                                val outputFile = File(context.cacheDir, "terminal-output.txt")
-                                                val process = ProcessBuilder("/system/bin/sh", "-c", "(\n$command\n) 2>&1 | head -c 262144")
-                                                    .directory(context.filesDir)
-                                                    .redirectErrorStream(true)
-                                                    .redirectOutput(outputFile)
-                                                    .start()
-                                                val completed = process.waitFor(15, TimeUnit.SECONDS)
-                                                if (!completed) process.destroyForcibly()
-                                                val output = readFileTail(outputFile)
-                                                if (completed) output else output + "\n[命令执行超时，已结束进程]"
-                                            }
-                                            terminalOutput = (terminalOutput + result + "\n").takeLast(12000)
-                                        } catch (error: Exception) {
-                                            terminalOutput = (terminalOutput + "[执行失败] " + (error.message ?: error.javaClass.simpleName) + "\n").takeLast(12000)
-                                        } finally {
-                                            isTerminalRunning = false
-                                        }
-                                    }
-                                }
-                            },
-                            enabled = !isTerminalRunning && terminalCommand.isNotBlank()
-                        ) { Text(if (isTerminalRunning) "执行中…" else "执行") }
-                    }
-            }
         }
         if (tab == "home") {
             Row(
