@@ -171,8 +171,9 @@ private fun MCServerOneHome() {
             installedCore = preferences.getString("installed_core_$selectedInstanceId", null)
             installedVersion = preferences.getString("installed_version_$selectedInstanceId", null)
             installedBuild = if (preferences.contains("installed_build_$selectedInstanceId")) preferences.getInt("installed_build_$selectedInstanceId", -1).takeIf { it >= 0 } else null
-            if (installedVersion == null && folderState.third != null) {
-                val paperMatch = Regex("paper[-_](\\d+\\.\\d+(?:\\.\\d+)?)[-_](\\d+)", RegexOption.IGNORE_CASE).find(folderState.third)
+            val jarNameForMatch = folderState.third
+            if (installedVersion == null && jarNameForMatch != null) {
+                val paperMatch = Regex("paper[-_](\\d+\\.\\d+(?:\\.\\d+)?)[-_](\\d+)", RegexOption.IGNORE_CASE).find(jarNameForMatch)
                 if (paperMatch != null) {
                     installedCore = "Paper"
                     installedVersion = paperMatch.groupValues[1]
