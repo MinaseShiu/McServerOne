@@ -116,6 +116,7 @@ private fun MCServerOneHome() {
     var selectedTreeUri by remember { mutableStateOf<Uri?>(null) }
     var status by remember { mutableStateOf("欢迎使用 MC Server One。先选择服务器文件的保存位置。") }
     var isReady by remember { mutableStateOf(false) }
+    var isRestoringStorage by remember { mutableStateOf(false) }
     var hasServerFolder by remember { mutableStateOf(false) }
     var hasServerJar by remember { mutableStateOf(false) }
     var detectedJarName by remember { mutableStateOf<String?>(null) }
@@ -173,7 +174,8 @@ private fun MCServerOneHome() {
             }
             if (hasPersistedAccess) {
                 selectedTreeUri = savedUri
-                isReady = true
+                isRestoringStorage = true
+                isReady = false
                 status = "已恢复服务器存储位置，正在同步实例文件夹…"
             } else {
                 preferences.edit().remove("selected_tree_uri").apply()
@@ -209,6 +211,13 @@ private fun MCServerOneHome() {
                                 ?: return@withContext null
                             servers.listFiles().filter { it.isDirectory }
                                 .mapNotNull { it.name }.toSet()
+                        }
+                        if (actualFolders == null && isRestoringStorage) {
+                            isRestoringStorage = false
+                            selectedTreeUri = null
+                            preferences.edit().remove("selected_tree_uri").apply()
+                            status = "无法读取上次的服务器存储位置，请重新选择文件夹。"
+                            isReady = false
                         }
                         if (actualFolders == null && isManualRefreshPending) {
                             status = "无法读取 MC Server One/servers 目录，未修改实例记录。"
@@ -257,6 +266,10 @@ private fun MCServerOneHome() {
                                     if (sync.ignoredFolderCount > 0) append("；超出 5 个上限的文件夹未导入")
                                 }
                             }
+                            if (isRestoringStorage) {
+                                isRestoringStorage = false
+                                isReady = true
+                            }
                             if (updatedIds.isEmpty() && selectedTab == "detail") selectedTab = "home"
                             if (isManualRefreshPending) {
                                 val message = if (sync.removedIds.isNotEmpty() || sync.addedIds.isNotEmpty())
@@ -268,6 +281,13 @@ private fun MCServerOneHome() {
                             }
                         }
                     } catch (error: Exception) {
+                        if (isRestoringStorage) {
+                            isRestoringStorage = false
+                            selectedTreeUri = null
+                            preferences.edit().remove("selected_tree_uri").apply()
+                            isReady = false
+                            status = "恢复存储位置失败，请重新选择文件夹。"
+                        }
                         if (isManualRefreshPending) {
                             status = "检测实例文件夹失败：${error.message ?: "无法读取存储目录"}"
                             Toast.makeText(context, status, Toast.LENGTH_LONG).show()
@@ -387,6 +407,7 @@ private fun MCServerOneHome() {
                 )
                 preferences.edit().putString("selected_tree_uri", uri.toString()).apply()
                 isCheckingDirectory = true
+                isRestoringStorage = false
                 selectedTreeUri = uri
                 isReady = true
                 scope.launch {
@@ -504,7 +525,7 @@ private fun MCServerOneHome() {
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
                         Text(
-                            if (instanceIds.isEmpty()) "暂无实例" else
+                            if (!isReady) "未连接存储位置" else if (instanceIds.isEmpty()) "暂无实例" else
                                 (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
