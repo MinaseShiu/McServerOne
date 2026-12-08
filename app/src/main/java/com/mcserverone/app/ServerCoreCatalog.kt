@@ -59,10 +59,8 @@ internal object ServerCoreCatalog {
                     loaderVersion
                 )
             }
-            "Quilt" -> ServerCoreArtifact(
-                "https://meta.quiltmc.org/v3/versions/loader/$minecraftVersion/$loaderVersion/server/jar",
-                "quilt-server-mc$minecraftVersion-loader$loaderVersion.jar",
-                loaderVersion
+            "Quilt" -> throw IOException(
+                "Quilt 官方 Meta API 没有 /server/jar 下载接口（该地址会返回 HTTP 404）。Quilt 官方安装需要下载 Installer 并运行 Java 安装器；当前应用尚未接入安装器执行引擎，因此已阻止错误下载。"
             )
             else -> throw IOException("$core 需要专用安装器，当前 Android 安装执行引擎尚未接入")
         }
