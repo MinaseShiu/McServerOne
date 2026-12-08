@@ -211,11 +211,16 @@ private fun MCServerOneHome() {
 
                             val updatedIds = sync.instances.map { it.id }
                             val activeId = sync.selectedId.orEmpty()
-                            instanceIds = updatedIds
-                            selectedInstanceId = activeId
-                            instanceName = if (activeId.isBlank()) "" else
+                            val activeName = if (activeId.isBlank()) "" else
                                 (preferences.getString("instance_name_$activeId", activeId) ?: activeId)
-                            renameInstanceDraft = instanceName
+                            instanceIds = updatedIds
+                            if (activeId != selectedInstanceId) {
+                                selectedInstanceId = activeId
+                                instanceName = activeName
+                                renameInstanceDraft = activeName
+                            } else if (instanceName != activeName) {
+                                instanceName = activeName
+                            }
 
                             val editor = preferences.edit().putStringSet("instance_ids", updatedIds.toSet())
                             if (activeId.isBlank()) editor.remove("selected_instance")
