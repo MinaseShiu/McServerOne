@@ -248,17 +248,39 @@ private fun getLatestVanillaDownload(): ServerDownload {
 }
 
 private fun getLatestPaperDownload(): ServerDownload {
-    val project = JSONObject(httpGet("https://api.papermc.io/v2/projects/paper"))
-    val versions = project.getJSONArray("versions")
-    if (versions.length() == 0) throw IOException("Paper 暂无可用版本")
-    val version = versions.getString(versions.length() - 1)
-    val buildsJson = JSONObject(httpGet("https://api.papermc.io/v2/projects/paper/versions/${version}/builds"))
-    val builds = buildsJson.getJSONArray("builds")
-    if (builds.length() == 0) throw IOException("Paper ${version} 暂无可用构建")
-    val build = builds.getJSONObject(builds.length() - 1).getInt("build")
-    val fileName = "paper-${version}-${build}.jar"
-    val downloadUrl = "https://api.papermc.io/v2/projects/paper/versions/${version}/builds/${build}/downloads/${fileName}"
-    return ServerDownload(downloadUrl, fileName, "Paper ${version} build ${build}")
+    val project = JSONObject(
+        httpGet("https://fill.papermc.io/v3/projects/paper")
+    )
+    val versionGroups = project.getJSONObject("versions")
+    val groupNames = versionGroups.keys()
+    while (groupNames.hasNext()) {
+        val groupName = groupNames.next()
+        val versions = versionGroups.getJSONArray(groupName)
+        for (index in 0 until versions.length()) {
+            val version = versions.getString(index)
+            val builds = org.json.JSONArray(
+                httpGet("https://fill.papermc.io/v3/projects/paper/versions/${version}/builds")
+            )
+            for (buildIndex in 0 until builds.length()) {
+                val build = builds.getJSONObject(buildIndex)
+                if (build.optString("channel") != "STABLE") continue
+                val download = build.optJSONObject("downloads")
+                    ?.optJSONObject("server:default")
+                    ?: continue
+                val downloadUrl = download.optString("url")
+                val fileName = download.optString("name")
+                if (downloadUrl.isBlank() || fileName.isBlank()) continue
+                val buildNumber = build.optInt("id", build.optInt("build", -1))
+                val label = if (buildNumber >= 0) {
+                    "Paper ${version} build ${buildNumber}"
+                } else {
+                    "Paper ${version}"
+                }
+                return ServerDownload(downloadUrl, fileName, label)
+            }
+        }
+    }
+    throw IOException("Paper 暂无可用的稳定版构建")
 }
 
 private fun httpGet(address: String): String {
@@ -266,7 +288,7 @@ private fun httpGet(address: String): String {
         requestMethod = "GET"
         connectTimeout = 15000
         readTimeout = 20000
-        setRequestProperty("User-Agent", "MCServerOne/0.2")
+        setRequestProperty("User-Agent", "MCServerOne/0.3 (https://github.com/MinaseShiu/McServerOne)")
     }
     try {
         val code = connection.responseCode
@@ -291,7 +313,7 @@ private suspend fun downloadFileToDocument(
             requestMethod = "GET"
             connectTimeout = 20000
             readTimeout = 30000
-            setRequestProperty("User-Agent", "MCServerOne/0.2")
+            setRequestProperty("User-Agent", "MCServerOne/0.3 (https://github.com/MinaseShiu/McServerOne)")
         }
         try {
             val code = connection.responseCode
