@@ -1,15 +1,18 @@
 package com.mcserverone.app
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,6 +87,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -170,6 +174,11 @@ private fun MCServerOneHome() {
     var loaderMenuExpanded by remember { mutableStateOf(false) }
     var downloadSource by remember { mutableStateOf(preferences.getString("source", "official") ?: "official") }
     var customDownloadTemplate by remember { mutableStateOf(preferences.getString("custom_template", "") ?: "") }
+    var showEulaDialog by remember { mutableStateOf(false) }
+    var eulaConfirmed by remember { mutableStateOf(false) }
+    var pendingServerDirectory by remember { mutableStateOf<File?>(null) }
+    var pendingServerJar by remember { mutableStateOf<String?>(null) }
+    var consoleCommand by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         val savedTree = preferences.getString("selected_tree_uri", null)
@@ -523,6 +532,68 @@ private fun MCServerOneHome() {
         }
     }
 
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result.values.all { it }) {
+            folderPicker.launch(null)
+        } else {
+            status = "需要允许文件和媒体访问，才能直接使用外部服务器目录。"
+            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+        }
+    }
+    val openStoragePicker = {
+        val permissions = arrayOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        )
+        if (permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) {
+            folderPicker.launch(null)
+        } else {
+            storagePermissionLauncher.launch(permissions)
+        }
+    }
+    val startCurrentServer = {
+        val tree = selectedTreeUri
+        val jarName = detectedJarName
+        if (tree == null || jarName.isNullOrBlank()) {
+            status = "请先选择存储位置并安装服务端 JAR。"
+            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+        } else {
+            scope.launch {
+                try {
+                    val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
+                    val directory = withContext(Dispatchers.IO) {
+                        resolveServerDirectory(context, tree, folderName)
+                    }
+                    val eulaFile = File(directory, "eula.txt")
+                    val accepted = eulaFile.isFile && eulaFile.readLines().any {
+                        it.trim().equals("eula=true", ignoreCase = true)
+                    }
+                    if (accepted) {
+                        val runtime = javaRuntimeDirectory(context)
+                        val intent = Intent(context, ServerRuntimeService::class.java).apply {
+                            action = ServerRuntimeService.ACTION_START
+                            putExtra(ServerRuntimeService.EXTRA_JAVA, File(runtime, "bin/java").absolutePath)
+                            putExtra(ServerRuntimeService.EXTRA_RUNTIME, runtime.absolutePath)
+                            putExtra(ServerRuntimeService.EXTRA_WORKING, directory.absolutePath)
+                            putExtra(ServerRuntimeService.EXTRA_JAR, jarName)
+                        }
+                        ContextCompat.startForegroundService(context, intent)
+                    } else {
+                        pendingServerDirectory = directory
+                        pendingServerJar = jarName
+                        eulaConfirmed = false
+                        showEulaDialog = true
+                    }
+                } catch (error: Exception) {
+                    status = "准备启动失败：${error.message ?: "无法访问实例目录"}"
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -598,7 +669,7 @@ private fun MCServerOneHome() {
                         !isReady -> {
                             Text("首先连接服务器存储位置", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text("选择一个手机文件夹，用于保存实例、世界、模组和服务端文件。", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Button(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) {
+                            Button(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) {
                                 Text("选择存储位置")
                             }
                         }
@@ -623,7 +694,42 @@ private fun MCServerOneHome() {
                         }
                         else -> {
                             Text("服务端核心已下载", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text("已检测到服务端 JAR。启动与运行控制功能将在后续阶段接入。", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(ServerRuntimeState.status, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Button(
+                                onClick = {
+                                    if (ServerRuntimeState.running || ServerRuntimeState.starting) {
+                                        context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
+                                    } else startCurrentServer()
+                                },
+                                enabled = !isDownloading && !isCheckingDirectory,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (ServerRuntimeState.running || ServerRuntimeState.starting) "停止服务器" else "启动服务器")
+                            }
+                            if (ServerRuntimeState.logs.isNotEmpty()) {
+                                Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                ServerRuntimeState.logs.takeLast(8).forEach { line ->
+                                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedTextField(
+                                        value = consoleCommand,
+                                        onValueChange = { consoleCommand = it },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true,
+                                        label = { Text("服务器指令") }
+                                    )
+                                    Button(onClick = {
+                                        val command = consoleCommand.trim()
+                                        if (command.isNotEmpty()) {
+                                            context.startService(Intent(context, ServerRuntimeService::class.java)
+                                                .setAction(ServerRuntimeService.ACTION_INPUT)
+                                                .putExtra(ServerRuntimeService.EXTRA_COMMAND, command))
+                                            consoleCommand = ""
+                                        }
+                                    }, enabled = ServerRuntimeState.running) { Text("发送") }
+                                }
+                            }
                             OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
                                 Text("管理当前实例")
                             }
@@ -679,7 +785,7 @@ private fun MCServerOneHome() {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("服务器存储位置", fontWeight = FontWeight.SemiBold)
                 Text("选择一个公共文件夹，应用会在其中创建服务器目录。")
-                OutlinedButton(onClick = { folderPicker.launch(null) }) {
+                OutlinedButton(onClick = { openStoragePicker() }) {
                     Text(if (isReady) "重新选择位置" else "选择保存位置")
                 }
                 Text(if (isReady) "已选择保存位置" else "尚未选择保存位置")
@@ -812,6 +918,62 @@ private fun MCServerOneHome() {
                     isDownloading = false
                 }
             }
+        }
+
+        if (showEulaDialog) {
+            AlertDialog(
+                onDismissRequest = { showEulaDialog = false },
+                title = { Text("Minecraft 最终用户许可协议") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("首次启动服务器前，请阅读 Minecraft EULA。只有你主动确认后，应用才会在当前实例的 eula.txt 中写入 eula=true。")
+                        Text(
+                            "https://aka.ms/MinecraftEULA",
+                            modifier = Modifier.clickable {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aka.ms/MinecraftEULA")))
+                            },
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            androidx.compose.material3.Switch(
+                                checked = eulaConfirmed,
+                                onCheckedChange = { eulaConfirmed = it }
+                            )
+                            Text("我已阅读并同意 Minecraft EULA")
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = eulaConfirmed && pendingServerDirectory != null && pendingServerJar != null,
+                        onClick = {
+                            try {
+                                val directory = pendingServerDirectory!!
+                                File(directory, "eula.txt").writeText(
+                                    "# Accepted by the user in MC Server One\neula=true\n",
+                                    Charsets.UTF_8
+                                )
+                                val runtime = javaRuntimeDirectory(context)
+                                val intent = Intent(context, ServerRuntimeService::class.java).apply {
+                                    action = ServerRuntimeService.ACTION_START
+                                    putExtra(ServerRuntimeService.EXTRA_JAVA, File(runtime, "bin/java").absolutePath)
+                                    putExtra(ServerRuntimeService.EXTRA_RUNTIME, runtime.absolutePath)
+                                    putExtra(ServerRuntimeService.EXTRA_WORKING, directory.absolutePath)
+                                    putExtra(ServerRuntimeService.EXTRA_JAR, pendingServerJar)
+                                }
+                                ContextCompat.startForegroundService(context, intent)
+                                showEulaDialog = false
+                            } catch (error: Exception) {
+                                status = "保存 EULA 确认失败：${error.message}"
+                                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    ) { Text("同意并启动") }
+                },
+                dismissButton = {
+                    OutlinedButton(onClick = { showEulaDialog = false }) { Text("暂不启动") }
+                }
+            )
         }
 
         if (showReplaceCoreDialog) {
@@ -967,7 +1129,7 @@ private fun MCServerOneHome() {
                     androidx.compose.material3.HorizontalDivider()
                     Text("存储位置", style = MaterialTheme.typography.titleSmall)
                     Text(if (isReady) "已选择服务器数据目录" else "尚未选择服务器数据目录", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
+                    OutlinedButton(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
                     androidx.compose.material3.HorizontalDivider()
                     Text("Java 运行环境", style = MaterialTheme.typography.titleSmall)
                     Text(javaRuntimeStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
