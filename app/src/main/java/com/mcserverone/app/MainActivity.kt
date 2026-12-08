@@ -33,6 +33,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -72,6 +73,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,6 +107,7 @@ private fun MCServerOneHome() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableStateOf("home") }
+    var resumeRefreshToken by remember { mutableStateOf(0) }
     var selectedTreeUri by remember { mutableStateOf<Uri?>(null) }
     var status by remember { mutableStateOf("欢迎使用 MC Server One。先选择服务器文件的保存位置。") }
     var isReady by remember { mutableStateOf(false) }
@@ -143,6 +148,45 @@ private fun MCServerOneHome() {
     var buildMenuExpanded by remember { mutableStateOf(false) }
     var downloadSource by remember { mutableStateOf(preferences.getString("source", "official") ?: "official") }
     var customDownloadTemplate by remember { mutableStateOf(preferences.getString("custom_template", "") ?: "") }
+
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeRefreshToken++
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
+
+    LaunchedEffect(selectedTreeUri, selectedTab, resumeRefreshToken) {
+        val tree = selectedTreeUri
+        if (tree != null) {
+            val actualFolders = withContext(Dispatchers.IO) {
+                val root = DocumentFile.fromTreeUri(context, tree) ?: return@withContext null
+                val servers = root.findFile("MC Server One")?.findFile("servers")
+                    ?: return@withContext null
+                servers.listFiles().filter { it.isDirectory }.mapNotNull { it.name }.toSet()
+            }
+            if (actualFolders != null) {
+                val currentIds = instanceIds
+                val surviving = currentIds.filter { id ->
+                    val folder = preferences.getString("instance_folder_$id", id) ?: id
+                    folder in actualFolders
+                }.sorted()
+                val removed = currentIds - surviving.toSet()
+                removed.forEach { id ->
+                    preferences.edit().remove("instance_name_$id").remove("instance_folder_$id").apply()
+                }
+                instanceIds = surviving
+                val activeId = selectedInstanceId.takeIf { it in surviving } ?: surviving.firstOrNull() ?: "server-001"
+                selectedInstanceId = activeId
+                instanceName = preferences.getString("instance_name_$activeId", activeId) ?: activeId
+                renameInstanceDraft = instanceName
+                preferences.edit().putStringSet("instance_ids", surviving.toSet()).putString("selected_instance", activeId).apply()
+                if (removed.isNotEmpty()) status = "已同步存储目录：清理了 ${removed.size} 个已不存在的实例记录。"
+            }
+        }
+    }
 
     LaunchedEffect(selectedTreeUri, selectedInstanceId) {
         val tree = selectedTreeUri
@@ -392,6 +436,11 @@ private fun MCServerOneHome() {
                                 Text("选择存储位置")
                             }
                         }
+                        instanceIds.isEmpty() -> {
+                            Text("当前没有可用实例", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("实例文件夹可能已被移除。你可以创建一个新的服务器实例。", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Button(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text("创建服务器实例") }
+                        }
                         !hasServerFolder -> {
                             Text("实例目录尚未创建", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text("先准备当前实例的文件夹和基础配置，再选择服务端版本。", color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -474,14 +523,14 @@ private fun MCServerOneHome() {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "当前实例：" + (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
+                        if (instanceIds.isEmpty()) "当前没有实例" else "当前实例：" + (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
                         modifier = Modifier.weight(1f)
                     )
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "展开实例列表")
                 }
                 OutlinedButton(onClick = { selectedTab = "detail" }, enabled = instanceIds.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("打开当前实例详情") }
                 OutlinedButton(onClick = { newInstanceName = ""; createInstanceDialog = true }, enabled = instanceIds.size < 5 && !isCheckingDirectory, modifier = Modifier.fillMaxWidth()) { Text(if (instanceIds.size >= 5) "已达到 5 个实例上限" else "＋ 创建新实例（" + instanceIds.size + "/5）") }
-                OutlinedTextField(value = renameInstanceDraft, onValueChange = { renameInstanceDraft = it }, label = { Text("实例显示名称（仅用于应用内识别，不会修改 MOTD）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = renameInstanceDraft, onValueChange = { renameInstanceDraft = it }, label = { Text("实例显示名称（仅用于应用内识别，不会修改 MOTD）") }, singleLine = true, enabled = instanceIds.isNotEmpty(), modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = {
                         val cleanName = renameInstanceDraft.trim()
@@ -518,7 +567,7 @@ private fun MCServerOneHome() {
                                 }
                             }
                         }
-                    }, enabled = !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("保存重命名") }
+                    }, enabled = instanceIds.isNotEmpty() && !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("保存重命名") }
                     OutlinedButton(onClick = { deleteInstanceDialog = true }, enabled = instanceIds.size > 1 && !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("删除当前实例") }
                 }
                 Button(
@@ -547,7 +596,7 @@ private fun MCServerOneHome() {
                             }
                         }
                     },
-                    enabled = isReady && !isCheckingDirectory,
+                    enabled = isReady && instanceIds.isNotEmpty() && !isCheckingDirectory,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (isCheckingDirectory) "正在检查目录…" else "创建 / 检查 $selectedInstanceId")
@@ -886,6 +935,9 @@ private fun MCServerOneHome() {
                     IconButton(onClick = { showInstanceSheet = false }) {
                         androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "收起实例列表")
                     }
+                }
+                if (instanceIds.isEmpty()) {
+                    Text("当前存储位置没有实例文件夹。返回实例页即可创建新实例。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 instanceIds.forEach { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
