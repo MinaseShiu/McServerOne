@@ -154,6 +154,8 @@ private fun MCServerOneHome() {
     var selectedVersion by remember { mutableStateOf("") }
     var versionSearch by remember { mutableStateOf("") }
     var versionMenuExpanded by remember { mutableStateOf(false) }
+    var versionLoadMessage by remember { mutableStateOf("正在准备版本列表…") }
+    var showReplaceCoreDialog by remember { mutableStateOf(false) }
     var paperBuilds by remember { mutableStateOf<List<PaperBuild>>(emptyList()) }
     var isLoadingBuilds by remember { mutableStateOf(false) }
     var selectedBuildId by remember { mutableStateOf(-1) }
@@ -361,6 +363,7 @@ private fun MCServerOneHome() {
 
     LaunchedEffect(core) {
         isLoadingVersions = true
+        versionLoadMessage = "正在从 $core 官方版本服务获取列表…"
         availableVersions = emptyList()
         paperBuilds = emptyList()
         selectedBuildId = -1
@@ -376,11 +379,14 @@ private fun MCServerOneHome() {
             availableVersions = versions
             selectedVersion = versions.firstOrNull().orEmpty()
             versionSearch = ""
-            if (versions.isEmpty()) status = if (core == "Forge" || core == "NeoForge")
-                "$core 安装器需要 Java 安装执行引擎，当前版本暂未开放安装。"
-            else "暂时无法获取 " + core + " 版本列表。"
+            versionLoadMessage = if (versions.isEmpty()) {
+                if (core == "Forge" || core == "NeoForge") "$core 安装器需要 Java 安装执行引擎，当前版本暂未开放安装。"
+                else "$core 暂无可用版本，或官方接口未返回数据。"
+            } else "已加载 ${versions.size} 个 $core 游戏版本，可输入关键词筛选。"
+            if (versions.isEmpty()) status = versionLoadMessage
         } catch (error: Exception) {
-            status = "获取版本列表失败：" + (error.message ?: "网络错误")
+            versionLoadMessage = "获取 $core 版本列表失败：${error.message ?: "网络错误"}"
+            status = versionLoadMessage
         } finally {
             isLoadingVersions = false
         }
@@ -769,11 +775,64 @@ private fun MCServerOneHome() {
         }
 
         }
+        fun beginCoreDownload() {
+            val uri = selectedTreeUri
+            if (uri == null) {
+                status = "请先选择保存位置。"
+                return
+            }
+            scope.launch {
+                isDownloading = true
+                progress = 0f
+                status = if (hasServerJar) "正在备份旧核心并安装 $core……" else "正在查询 $core 版本并下载……"
+                try {
+                    val result = downloadSelectedServer(
+                        context, uri, selectedInstanceId, core, selectedVersion, selectedBuildId,
+                        selectedLoaderVersion, hasServerJar, downloadSource, customDownloadTemplate
+                    ) { value, message ->
+                        progress = value
+                        status = message
+                    }
+                    progress = 1f
+                    status = "核心安装完成：$result。旧核心备份保留在实例目录中。"
+                    hasServerFolder = true
+                    hasServerJar = true
+                    installedCore = core
+                    installedVersion = selectedVersion
+                    installedBuild = if (core == "Paper") selectedBuildId else null
+                    detectedJarName = result.substringBefore("（")
+                    showReplaceCoreDialog = false
+                } catch (error: Exception) {
+                    status = "安装失败：${error.message ?: "网络或存储错误"}"
+                } finally {
+                    isDownloading = false
+                }
+            }
+        }
+
+        if (showReplaceCoreDialog) {
+            AlertDialog(
+                onDismissRequest = { if (!isDownloading) showReplaceCoreDialog = false },
+                title = { Text("更换服务端核心？") },
+                text = {
+                    Text("将先把当前核心 JAR 重命名为备份文件，再安装 $core $selectedVersion。世界存档、模组、插件、配置和其他实例文件不会被删除。如果安装失败，应用会尝试恢复旧核心。")
+                },
+                confirmButton = {
+                    Button(onClick = { beginCoreDownload() }, enabled = !isDownloading && selectedVersion.isNotBlank()) {
+                        Text(if (isDownloading) "正在替换…" else "备份并替换")
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(onClick = { showReplaceCoreDialog = false }, enabled = !isDownloading) { Text("取消") }
+                }
+            )
+        }
+
         if (tab == "downloads") {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("选择核心、Minecraft 版本和下载源后，将对应服务端 JAR 下载到 $selectedInstanceId。每个实例只允许一个服务端核心 JAR。")
+                Text(if (hasServerJar) "替换实例服务端核心" else "下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(if (hasServerJar) "将为当前实例备份现有核心，再安装所选核心。世界、模组、插件和配置文件不会主动删除。" else "选择核心、Minecraft 版本和下载源后，将对应服务端文件安装到 $selectedInstanceId。")
                 val coreOptions = listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt")
                 coreOptions.forEach { option ->
                     val installerPending = option == "Forge" || option == "NeoForge"
@@ -804,9 +863,16 @@ private fun MCServerOneHome() {
                 Text("Minecraft 版本", fontWeight = FontWeight.Medium)
                 OutlinedTextField(
                     value = versionSearch,
-                    onValueChange = { versionSearch = it },
+                    onValueChange = {
+                        versionSearch = it
+                        versionMenuExpanded = true
+                    },
                     label = { Text("搜索版本号") },
                     placeholder = { Text("例如 1.21.11") },
+                    supportingText = {
+                        val matches = availableVersions.count { it.contains(versionSearch, ignoreCase = true) }
+                        Text(if (isLoadingVersions) versionLoadMessage else if (versionSearch.isBlank()) versionLoadMessage else "匹配到 $matches 个版本")
+                    },
                     singleLine = true,
                     enabled = !isLoadingVersions && !isDownloading,
                     modifier = Modifier.fillMaxWidth()
@@ -818,11 +884,15 @@ private fun MCServerOneHome() {
                 ) {
                     Text(if (isLoadingVersions) "正在加载版本列表…" else "选择版本：" + selectedVersion.ifBlank { "尚未选择" })
                 }
+                val filteredVersions = availableVersions.filter { it.contains(versionSearch, ignoreCase = true) }
+                if (versionSearch.isNotBlank() && filteredVersions.isEmpty() && !isLoadingVersions) {
+                    Text("没有找到匹配的 Minecraft 版本，请检查输入内容。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
                 DropdownMenu(
                     expanded = versionMenuExpanded,
                     onDismissRequest = { versionMenuExpanded = false }
                 ) {
-                    availableVersions.filter { it.contains(versionSearch, ignoreCase = true) }.take(80).forEach { version ->
+                    filteredVersions.take(80).forEach { version ->
                         DropdownMenuItem(
                             text = { Text(version) },
                             onClick = {
@@ -832,6 +902,13 @@ private fun MCServerOneHome() {
                             }
                         )
                     }
+                }
+                if (core == "Quilt") {
+                    Text(
+                        "Quilt 官方安装需要运行 Installer。当前版本尚未接入 Java 安装器执行引擎，因此暂不能完成 Quilt 核心安装；版本列表和加载器版本仍可查询。",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
                 if (core == "Fabric" || core == "Quilt") {
                     Text("$core 加载器版本", fontWeight = FontWeight.Medium)
@@ -972,43 +1049,14 @@ private fun MCServerOneHome() {
                 }
                 Button(
                     onClick = {
-                        val uri = selectedTreeUri
-                        if (uri == null) {
-                            status = "请先选择保存位置。"
-                        } else {
-                            scope.launch {
-                                isDownloading = true
-                                progress = 0f
-                                status = "正在查询 ${core} 最新稳定版本……"
-                                try {
-                                    val result = downloadSelectedServer(
-                                        context, uri, selectedInstanceId, core, selectedVersion, selectedBuildId,
-                                        selectedLoaderVersion, downloadSource, customDownloadTemplate
-                                    ) { value, message ->
-                                        progress = value
-                                        status = message
-                                    }
-                                    progress = 1f
-                                    status = "下载完成：${result}。文件已保存到 $selectedInstanceId。"
-                                    hasServerFolder = true
-                                    hasServerJar = true
-                                    installedCore = core
-                                    installedVersion = selectedVersion
-                                    installedBuild = if (core == "Paper") selectedBuildId else null
-                                    detectedJarName = result.substringBefore("（")
-                                } catch (error: Exception) {
-                                    status = "下载失败：${error.message ?: "网络或存储错误"}"
-                                } finally {
-                                    isDownloading = false
-                                }
-                            }
-                        }
+                        if (hasServerJar) showReplaceCoreDialog = true
+                        else beginCoreDownload()
                     },
                     enabled = isReady && instanceIds.isNotEmpty() && !isDownloading && selectedVersion.isNotBlank() &&
                         !isLoadingVersions &&
                         (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
-                        ((core != "Fabric" && core != "Quilt") || (!isLoadingLoaderVersions && selectedLoaderVersion.isNotBlank())) &&
-                        core != "Forge" && core != "NeoForge" &&
+                        (core != "Fabric" || (!isLoadingLoaderVersions && selectedLoaderVersion.isNotBlank())) &&
+                        core != "Quilt" && core != "Forge" && core != "NeoForge" &&
                         (downloadSource != "custom" || customDownloadTemplate.contains("{file}")) &&
                         (core != "Paper" || downloadSource != "bmclapi") &&
                         (core == "Vanilla" || downloadSource != "bmclapi"),
@@ -1301,6 +1349,7 @@ private suspend fun downloadSelectedServer(
     version: String,
     buildId: Int,
     loaderVersion: String,
+    replaceExisting: Boolean,
     source: String,
     customTemplate: String,
     onProgress: suspend (Float, String) -> Unit
@@ -1327,21 +1376,46 @@ private suspend fun downloadSelectedServer(
     val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
     val serverFolder = getOrCreateDirectory(serversFolder, folderName)
     val existingJars = serverFolder.listFiles().filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
-    if (existingJars.isNotEmpty()) throw IOException("实例 $instanceId 已有服务端 JAR：${existingJars.first().name}。请先备份并删除旧核心，再下载新版本。")
-    downloadFileToDocument(context, serverFolder, info, onProgress)
-    val metadata = JSONObject().apply {
-        put("schemaVersion", 1)
-        put("core", selectedCore)
-        put("minecraftVersion", version)
-        if (selectedCore == "Paper") put("build", buildId)
-        if (selectedCore == "Fabric" || selectedCore == "Quilt") put("loaderVersion", loaderVersion)
-        put("jarFile", info.fileName)
-        put("downloadedAt", System.currentTimeMillis())
-        put("source", source)
-        put("checksumAlgorithm", info.checksumAlgorithm)
-        put("checksum", info.checksum)
+    if (existingJars.isNotEmpty() && !replaceExisting) {
+        throw IOException("实例 $instanceId 已有服务端核心。请使用“更换服务端核心”入口。")
     }
-    writeServerInfo(context, serverFolder, metadata.toString(2))
+    val backups = mutableListOf<Pair<String, String>>()
+    if (replaceExisting) {
+        existingJars.forEach { oldFile ->
+            val originalName = oldFile.name ?: throw IOException("无法读取旧核心文件名")
+            val backupName = "$originalName.backup-${System.currentTimeMillis()}"
+            if (!oldFile.renameTo(backupName)) {
+                backups.asReversed().forEach { (backup, original) -> serverFolder.findFile(backup)?.renameTo(original) }
+                throw IOException("无法备份旧核心文件：$originalName；原核心保持不变")
+            }
+            backups.add(backupName to originalName)
+        }
+    }
+    try {
+        downloadFileToDocument(context, serverFolder, info, onProgress)
+        val metadata = JSONObject().apply {
+            put("schemaVersion", 1)
+            put("core", selectedCore)
+            put("minecraftVersion", version)
+            if (selectedCore == "Paper") put("build", buildId)
+            if (selectedCore == "Fabric" || selectedCore == "Quilt") put("loaderVersion", loaderVersion)
+            put("jarFile", info.fileName)
+            put("downloadedAt", System.currentTimeMillis())
+            put("source", source)
+            put("checksumAlgorithm", info.checksumAlgorithm)
+            put("checksum", info.checksum)
+        }
+        writeServerInfo(context, serverFolder, metadata.toString(2))
+    } catch (error: Exception) {
+        serverFolder.findFile(info.fileName)?.delete()
+        var restoreFailed = false
+        backups.asReversed().forEach { (backup, original) ->
+            val saved = serverFolder.findFile(backup)
+            if (saved != null && !saved.renameTo(original)) restoreFailed = true
+        }
+        if (restoreFailed) throw IOException("核心替换失败，旧核心备份仍保存在实例目录中，请勿删除 .backup 文件。原始错误：${error.message}", error)
+        throw error
+    }
     return info.fileName + "（" + info.versionLabel + "）"
 }
 
