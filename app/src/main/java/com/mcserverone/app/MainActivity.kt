@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -126,7 +124,7 @@ private fun MCServerOneHome() {
                                 createServerSkeleton(context, uri)
                                 "服务器目录已准备好。eula.txt 默认是 false，不会自动同意 EULA。"
                             } catch (error: Exception) {
-                                "创建失败：\${error.message ?: "未知错误"}"
+                                "创建失败：${error.message ?: "未知错误"}"
                             }
                         }
                     },
@@ -159,16 +157,16 @@ private fun MCServerOneHome() {
                             scope.launch {
                                 isDownloading = true
                                 progress = 0f
-                                status = "正在查询 \${core} 最新稳定版本……"
+                                status = "正在查询 ${core} 最新稳定版本……"
                                 try {
                                     val result = downloadLatestServer(context, uri, core) { value, message ->
                                         progress = value
                                         status = message
                                     }
                                     progress = 1f
-                                    status = "下载完成：\${result}。文件已保存到 server-001。"
+                                    status = "下载完成：${result}。文件已保存到 server-001。"
                                 } catch (error: Exception) {
-                                    status = "下载失败：\${error.message ?: "网络或存储错误"}"
+                                    status = "下载失败：${error.message ?: "网络或存储错误"}"
                                 } finally {
                                     isDownloading = false
                                 }
@@ -182,7 +180,7 @@ private fun MCServerOneHome() {
                 }
                 if (isDownloading) {
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    Text("\${(progress * 100).toInt()}%")
+                    Text("${(progress * 100).toInt()}%")
                 }
                 Text(
                     "提示：下载需要网络连接和足够的存储空间。此功能只下载服务端 JAR，不会启动服务器，也不会自动同意 EULA。",
@@ -222,13 +220,13 @@ private suspend fun downloadLatestServer(
     val info = withContext(Dispatchers.IO) {
         if (selectedCore == "Vanilla") getLatestVanillaDownload() else getLatestPaperDownload()
     }
-    onProgress(0f, "已找到 \${info.versionLabel}，正在下载……")
+    onProgress(0f, "已找到 ${info.versionLabel}，正在下载……")
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
     val appFolder = getOrCreateDirectory(root, "MC Server One")
     val serversFolder = getOrCreateDirectory(appFolder, "servers")
     val serverFolder = getOrCreateDirectory(serversFolder, "server-001")
     downloadFileToDocument(context, serverFolder, info, onProgress)
-    return "\${info.fileName}（\${info.versionLabel}）"
+    return "${info.fileName}（${info.versionLabel}）"
 }
 
 private fun getLatestVanillaDownload(): ServerDownload {
@@ -243,10 +241,10 @@ private fun getLatestVanillaDownload(): ServerDownload {
             break
         }
     }
-    val metadataUrl = versionUrl ?: throw IOException("版本清单中找不到 \${latestId}")
+    val metadataUrl = versionUrl ?: throw IOException("版本清单中找不到 ${latestId}")
     val metadata = JSONObject(httpGet(metadataUrl))
     val downloadUrl = metadata.getJSONObject("downloads").getJSONObject("server").getString("url")
-    return ServerDownload(downloadUrl, "server-\${latestId}.jar", "Vanilla \${latestId}")
+    return ServerDownload(downloadUrl, "server-${latestId}.jar", "Vanilla ${latestId}")
 }
 
 private fun getLatestPaperDownload(): ServerDownload {
@@ -254,13 +252,13 @@ private fun getLatestPaperDownload(): ServerDownload {
     val versions = project.getJSONArray("versions")
     if (versions.length() == 0) throw IOException("Paper 暂无可用版本")
     val version = versions.getString(versions.length() - 1)
-    val buildsJson = JSONObject(httpGet("https://api.papermc.io/v2/projects/paper/versions/\${version}/builds"))
+    val buildsJson = JSONObject(httpGet("https://api.papermc.io/v2/projects/paper/versions/${version}/builds"))
     val builds = buildsJson.getJSONArray("builds")
-    if (builds.length() == 0) throw IOException("Paper \${version} 暂无可用构建")
+    if (builds.length() == 0) throw IOException("Paper ${version} 暂无可用构建")
     val build = builds.getJSONObject(builds.length() - 1).getInt("build")
-    val fileName = "paper-\${version}-\${build}.jar"
-    val downloadUrl = "https://api.papermc.io/v2/projects/paper/versions/\${version}/builds/\${build}/downloads/\${fileName}"
-    return ServerDownload(downloadUrl, fileName, "Paper \${version} build \${build}")
+    val fileName = "paper-${version}-${build}.jar"
+    val downloadUrl = "https://api.papermc.io/v2/projects/paper/versions/${version}/builds/${build}/downloads/${fileName}"
+    return ServerDownload(downloadUrl, fileName, "Paper ${version} build ${build}")
 }
 
 private fun httpGet(address: String): String {
@@ -272,7 +270,7 @@ private fun httpGet(address: String): String {
     }
     try {
         val code = connection.responseCode
-        if (code !in 200..299) throw IOException("服务器返回 HTTP \${code}")
+        if (code !in 200..299) throw IOException("服务器返回 HTTP ${code}")
         return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
     } finally {
         connection.disconnect()
@@ -297,7 +295,7 @@ private suspend fun downloadFileToDocument(
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IOException("下载服务器返回 HTTP \${code}")
+            if (code !in 200..299) throw IOException("下载服务器返回 HTTP ${code}")
             val total = connection.contentLengthLong
             var downloaded = 0L
             context.contentResolver.openOutputStream(target.uri, "w")?.use { output ->
@@ -310,7 +308,7 @@ private suspend fun downloadFileToDocument(
                         downloaded += count
                         if (total > 0L) {
                             val value = (downloaded.toFloat() / total).coerceIn(0f, 1f)
-                            onProgress(value, "正在下载 \${info.fileName}……")
+                            onProgress(value, "正在下载 ${info.fileName}……")
                         }
                     }
                     output.flush()
@@ -342,14 +340,14 @@ private fun createServerSkeleton(context: Context, treeUri: Uri) {
 private fun getOrCreateDirectory(parent: DocumentFile, name: String): DocumentFile {
     val existing = parent.findFile(name)
     if (existing != null && existing.isDirectory) return existing
-    return parent.createDirectory(name) ?: throw IOException("无法创建文件夹：\${name}")
+    return parent.createDirectory(name) ?: throw IOException("无法创建文件夹：${name}")
 }
 
 @Throws(IOException::class)
 private fun writeTextFile(context: Context, parent: DocumentFile, name: String, content: String) {
     val file = parent.findFile(name) ?: parent.createFile("text/plain", name)
-        ?: throw IOException("无法创建文件：\${name}")
+        ?: throw IOException("无法创建文件：${name}")
     context.contentResolver.openOutputStream(file.uri, "wt")?.use {
         it.write(content.toByteArray(Charsets.UTF_8))
-    } ?: throw IOException("无法写入文件：\${name}")
+    } ?: throw IOException("无法写入文件：${name}")
 }
