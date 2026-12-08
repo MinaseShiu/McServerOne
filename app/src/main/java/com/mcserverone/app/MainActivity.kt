@@ -35,6 +35,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -702,7 +703,9 @@ private fun MCServerOneHome(
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Spacer(Modifier.weight(1f))
                 Text("MC Server One", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
             }
         } else if (tab == "settings") {
             Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -794,27 +797,12 @@ private fun MCServerOneHome(
                         else -> {
                             Text("服务端核心已下载", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text(ServerRuntimeState.status, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Button(
-                                onClick = {
-                                    if (ServerRuntimeState.running || ServerRuntimeState.starting) {
-                                        context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
-                                    } else startCurrentServer()
-                                },
-                                enabled = !isDownloading && !isCheckingDirectory,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                    containerColor = if (ServerRuntimeState.running || ServerRuntimeState.starting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                    contentColor = if (ServerRuntimeState.running || ServerRuntimeState.starting) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
-                                )
-                            ) {
-                                Text(if (ServerRuntimeState.running || ServerRuntimeState.starting) "停止服务器" else "启动服务器")
-                            }
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     TextButton(onClick = { ServerRuntimeState.logs = emptyList() }) { Text("清空") }
                                     IconButton(onClick = { showConsoleFullscreen = true }) {
-                                        androidx.compose.material3.Icon(Icons.Filled.OpenInFull, contentDescription = "放大控制台")
+                                        Text("⛶", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
                             }
@@ -850,6 +838,21 @@ private fun MCServerOneHome(
                                         consoleCommand = ""
                                     }
                                 }, enabled = ServerRuntimeState.running && consoleCommand.isNotBlank()) { Text("发送") }
+                            }
+                            Button(
+                                onClick = {
+                                    if (ServerRuntimeState.running || ServerRuntimeState.starting) {
+                                        context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
+                                    } else startCurrentServer()
+                                },
+                                enabled = !isDownloading && !isCheckingDirectory,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = if (ServerRuntimeState.running || ServerRuntimeState.starting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    contentColor = if (ServerRuntimeState.running || ServerRuntimeState.starting) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Text(if (ServerRuntimeState.running || ServerRuntimeState.starting) "停止服务器" else "启动服务器")
                             }
                             OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
                                 Text("管理当前实例")
@@ -1672,7 +1675,7 @@ private fun MCServerOneHome(
         }
     }
     if (showConsoleFullscreen) {
-        Dialog(onDismissRequest = { showConsoleFullscreen = false }) {
+        Dialog(onDismissRequest = { showConsoleFullscreen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = Color(0xFF10141C),
