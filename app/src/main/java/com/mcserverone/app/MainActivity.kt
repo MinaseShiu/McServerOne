@@ -1790,8 +1790,19 @@ private fun MCServerOneHome(
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             shape = MaterialTheme.shapes.medium
                         ) {
-                            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(choice, color = if (disabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                            Row(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (selectionSheet == "core") {
+                                    Text(coreIconFor(choice), style = MaterialTheme.typography.titleLarge)
+                                }
+                                Text(
+                                    choice,
+                                    modifier = Modifier.weight(1f),
+                                    color = if (disabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                                )
                             }
                         }
                     }
