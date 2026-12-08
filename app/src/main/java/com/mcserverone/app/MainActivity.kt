@@ -994,7 +994,7 @@ private fun getPaperDownload(
     )
 }
 
-private fun applyCustomTemplate(template: String, fileName: String, version: String, build: String): String {
+internal fun applyCustomTemplate(template: String, fileName: String, version: String, build: String): String {
     if (!template.startsWith("https://", ignoreCase = true)) {
         throw IOException("自定义下载地址必须以 https:// 开头")
     }
