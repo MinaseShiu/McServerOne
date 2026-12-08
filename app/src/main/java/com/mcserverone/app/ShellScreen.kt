@@ -75,8 +75,18 @@ internal fun ShellScreen(
                 if (!folder.isDirectory || !folder.canRead()) throw IllegalStateException("所选位置不是可读取的文件夹")
                 if (uri == defaultTreeUri) throw IllegalStateException("不能把存储总目录绑定为服务器目录，请选择具体的实例文件夹")
                 val children = folder.listFiles()
-                if (children.any { it.name == "MC Server One" || it.name == "servers" }) {
+                val knownInstanceFolders = preferences.getStringSet("instance_ids", emptySet()).orEmpty()
+                    .filter { it != instanceId }
+                    .map { preferences.getString("instance_folder_$it", it) ?: it }
+                    .toSet()
+                if (children.any { it.name == "MC Server One" || it.name == "servers" || it.name in knownInstanceFolders }) {
                     throw IllegalStateException("请选择具体的服务器实例文件夹，不要选择包含多个实例的上级目录")
+                }
+                val alreadyBoundElsewhere = preferences.getStringSet("instance_ids", emptySet()).orEmpty()
+                    .filter { it != instanceId }
+                    .any { preferences.getString("instance_workspace_uri_$it", null) == uri.toString() }
+                if (alreadyBoundElsewhere) {
+                    throw IllegalStateException("这个文件夹已经绑定给其他实例，请为每个实例选择独立目录")
                 }
                 customTreeUri = uri
                 customTreeName = folder.name ?: "已选择的服务器文件夹"
