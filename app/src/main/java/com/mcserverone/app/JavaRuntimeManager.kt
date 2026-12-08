@@ -68,6 +68,11 @@ internal fun verifyInstalledJava(context: Context): String? {
     return "Java $version（Android ARM64，文件完整性检查通过）"
 }
 
+/**
+ * Downloads and installs the runtime only. Android 10+ restricts executing binaries from app data
+ * directories, so this stage verifies the ELF files without launching bin/java. The later server
+ * engine must integrate the JVM using an Android-compatible native/in-process approach.
+ */
 internal suspend fun installJava21(
     context: Context,
     onProgress: (Float, String) -> Unit
