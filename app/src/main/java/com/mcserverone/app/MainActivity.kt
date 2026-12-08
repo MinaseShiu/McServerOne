@@ -89,6 +89,8 @@ private fun MCServerOneHome() {
     var selectedTreeUri by remember { mutableStateOf<Uri?>(null) }
     var status by remember { mutableStateOf("欢迎使用 MC Server One。先选择服务器文件的保存位置。") }
     var isReady by remember { mutableStateOf(false) }
+    var hasServerFolder by remember { mutableStateOf(false) }
+    var hasServerJar by remember { mutableStateOf(false) }
     var core by remember { mutableStateOf("Vanilla") }
     var isDownloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -119,6 +121,28 @@ private fun MCServerOneHome() {
     var buildMenuExpanded by remember { mutableStateOf(false) }
     var downloadSource by remember { mutableStateOf(preferences.getString("source", "official") ?: "official") }
     var customDownloadTemplate by remember { mutableStateOf(preferences.getString("custom_template", "") ?: "") }
+
+    LaunchedEffect(selectedTreeUri, selectedInstanceId) {
+        val tree = selectedTreeUri
+        if (tree == null) {
+            hasServerFolder = false
+            hasServerJar = false
+        } else {
+            val folderState = withContext(Dispatchers.IO) {
+                val root = DocumentFile.fromTreeUri(context, tree)
+                val appFolder = root?.findFile("MC Server One")
+                val serversFolder = appFolder?.findFile("servers")
+                val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
+                val serverFolder = serversFolder?.findFile(folderName)
+                val containsJar = serverFolder?.listFiles()?.any {
+                    it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true
+                } == true
+                Pair(serverFolder != null && serverFolder.isDirectory, containsJar)
+            }
+            hasServerFolder = folderState.first
+            hasServerJar = folderState.second
+        }
+    }
 
     LaunchedEffect(core) {
         isLoadingVersions = true
@@ -205,16 +229,84 @@ private fun MCServerOneHome() {
             }
         }
         if (selectedTab == "home") {
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("服务器管理面板", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text("$selectedInstanceId · $core · ${selectedVersion.ifBlank { "尚未选择版本" }}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(if (isReady) "存储位置已连接" else "尚未连接存储位置", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("当前实例", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Text(
+                            preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        OutlinedButton(onClick = { selectedTab = "instances" }) { Text("切换") }
+                    }
+                    Text(
+                        "$core · ${selectedVersion.ifBlank { "尚未选择版本" }}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f))
+                    when {
+                        isCheckingDirectory -> {
+                            Text("正在准备实例目录…", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        isDownloading -> {
+                            Text("正在下载服务器核心", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                            Text("${(progress * 100).toInt()}%", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                        !isReady -> {
+                            Text("首先连接服务器存储位置", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("选择一个手机文件夹，用于保存实例、世界、模组和服务端文件。", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Button(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) {
+                                Text("选择存储位置")
+                            }
+                        }
+                        !hasServerFolder -> {
+                            Text("实例目录尚未创建", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("先准备当前实例的文件夹和基础配置，再选择服务端版本。", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Button(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
+                                Text("准备实例")
+                            }
+                        }
+                        !hasServerJar -> {
+                            Text("等待安装服务端核心", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("实例目录已就绪。选择 Minecraft 版本和核心类型后即可下载。", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Button(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth()) {
+                                Text("选择版本并下载核心")
+                            }
+                        }
+                        else -> {
+                            Text("服务端核心已下载", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("已检测到服务端 JAR。启动与运行控制功能将在后续阶段接入。", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
+                                Text("管理当前实例")
+                            }
+                        }
+                    }
+                }
+            }
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("快捷管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.weight(1f)) { Text("实例管理") }
+                        OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.weight(1f)) { Text("下载中心") }
+                    }
+                    Text("文件、模组、插件和世界管理入口将在后续 UI 阶段逐步完善。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        if (selectedTab == "home" || selectedTab == "instances") {
+        if (selectedTab == "instances") {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("服务器存储位置", fontWeight = FontWeight.SemiBold)
@@ -291,6 +383,7 @@ private fun MCServerOneHome() {
                                         createServerSkeleton(context, uri, selectedInstanceId, instanceName, folderName)
                                     }
                                     status = "$selectedInstanceId 目录检查完成，已准备就绪。"
+                                    hasServerFolder = true
                                     Toast.makeText(context, "$selectedInstanceId 目录检查完成", Toast.LENGTH_SHORT).show()
                                 } catch (error: Exception) {
                                     val message = "创建失败：${error.message ?: "未知错误"}"
@@ -309,7 +402,7 @@ private fun MCServerOneHome() {
         }
 
         }
-        if (selectedTab == "home" || selectedTab == "downloads") {
+        if (selectedTab == "downloads") {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -482,6 +575,8 @@ private fun MCServerOneHome() {
                                     }
                                     progress = 1f
                                     status = "下载完成：${result}。文件已保存到 $selectedInstanceId。"
+                                    hasServerFolder = true
+                                    hasServerJar = true
                                 } catch (error: Exception) {
                                     status = "下载失败：${error.message ?: "网络或存储错误"}"
                                 } finally {
@@ -555,6 +650,8 @@ private fun MCServerOneHome() {
                                     renameInstanceDraft = cleanName
                                     preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("selected_instance", newId).putString("instance_name_$newId", cleanName).putString("instance_folder_$newId", cleanName).apply()
                                     status = "实例 " + cleanName + "（" + newId + "）已创建。"
+                                    hasServerFolder = true
+                                    hasServerJar = false
                                     Toast.makeText(context, "已创建实例：" + cleanName, Toast.LENGTH_SHORT).show()
                                 } catch (error: Exception) { status = "创建实例失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
                                 finally { isCheckingDirectory = false }
