@@ -163,16 +163,25 @@ private fun MCServerOneHome() {
                 val jarName = serverFolder?.listFiles()?.firstOrNull {
                     it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true
                 }?.name
-                Triple(serverFolder != null && serverFolder.isDirectory, jarName != null, jarName)
+                val metadata = serverFolder?.findFile("server-info.json")?.let { file ->
+                    try {
+                        context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                            JSONObject(it.readText())
+                        }
+                    } catch (_: Exception) { null }
+                }
+                Triple(Triple(serverFolder != null && serverFolder.isDirectory, jarName != null, jarName), metadata, serverFolder != null)
             }
-            hasServerFolder = folderState.first
-            hasServerJar = folderState.second
-            detectedJarName = folderState.third
-            installedCore = preferences.getString("installed_core_$selectedInstanceId", null)
-            installedVersion = preferences.getString("installed_version_$selectedInstanceId", null)
-            installedBuild = if (preferences.contains("installed_build_$selectedInstanceId")) preferences.getInt("installed_build_$selectedInstanceId", -1).takeIf { it >= 0 } else null
-            if (installedVersion == null && folderState.third != null) {
-                val paperMatch = Regex("paper[-_](\\d+\\.\\d+(?:\\.\\d+)?)[-_](\\d+)", RegexOption.IGNORE_CASE).find(folderState.third)
+            val basicState = folderState.first
+            hasServerFolder = basicState.first
+            hasServerJar = basicState.second
+            detectedJarName = basicState.third
+            val metadata = folderState.second
+            installedCore = metadata?.optString("core")?.takeIf { it.isNotBlank() }
+            installedVersion = metadata?.optString("minecraftVersion")?.takeIf { it.isNotBlank() }
+            installedBuild = metadata?.optInt("build", -1)?.takeIf { it >= 0 }
+            if (installedVersion == null && basicState.third != null) {
+                val paperMatch = Regex("paper[-_](\\d+\\.\\d+(?:\\.\\d+)?)[-_](\\d+)", RegexOption.IGNORE_CASE).find(basicState.third)
                 if (paperMatch != null) {
                     installedCore = "Paper"
                     installedVersion = paperMatch.groupValues[1]
@@ -728,13 +737,6 @@ private fun MCServerOneHome() {
                                     installedVersion = selectedVersion
                                     installedBuild = if (core == "Paper") selectedBuildId else null
                                     detectedJarName = result.substringBefore("（")
-                                    preferences.edit()
-                                        .putString("installed_core_$selectedInstanceId", core)
-                                        .putString("installed_version_$selectedInstanceId", selectedVersion)
-                                        .apply {
-                                            if (core == "Paper") putInt("installed_build_$selectedInstanceId", selectedBuildId)
-                                            else remove("installed_build_$selectedInstanceId")
-                                        }.apply()
                                 } catch (error: Exception) {
                                     status = "下载失败：${error.message ?: "网络或存储错误"}"
                                 } finally {
@@ -983,6 +985,18 @@ private suspend fun downloadSelectedServer(
     val existingJars = serverFolder.listFiles().filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
     if (existingJars.isNotEmpty()) throw IOException("实例 $instanceId 已有服务端 JAR：${existingJars.first().name}。请先备份并删除旧核心，再下载新版本。")
     downloadFileToDocument(context, serverFolder, info, onProgress)
+    val metadata = JSONObject().apply {
+        put("schemaVersion", 1)
+        put("core", selectedCore)
+        put("minecraftVersion", version)
+        if (selectedCore == "Paper") put("build", buildId)
+        put("jarFile", info.fileName)
+        put("downloadedAt", System.currentTimeMillis())
+        put("source", source)
+        put("checksumAlgorithm", info.checksumAlgorithm)
+        put("checksum", info.checksum)
+    }
+    writeServerInfo(context, serverFolder, metadata.toString(2))
     return info.fileName + "（" + info.versionLabel + "）"
 }
 
@@ -1205,6 +1219,21 @@ private fun deleteServerInstance(context: Context, treeUri: Uri, instanceId: Str
     val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
     val instanceFolder = serversFolder.findFile(folderName) ?: return
     if (!instanceFolder.delete()) throw IOException("无法删除实例文件夹，请检查存储权限")
+}
+
+@Throws(IOException::class)
+private fun writeServerInfo(context: Context, parent: DocumentFile, content: String) {
+    val existing = parent.findFile("server-info.json")
+    val target = existing ?: parent.createFile("application/json", "server-info.json")
+        ?: throw IOException("无法创建 server-info.json")
+    try {
+        context.contentResolver.openOutputStream(target.uri, "wt")?.use { output ->
+            output.write(content.toByteArray(Charsets.UTF_8))
+            output.flush()
+        } ?: throw IOException("无法写入 server-info.json")
+    } catch (error: Exception) {
+        throw IOException("服务端已下载，但写入安装信息失败：${error.message ?: "存储错误"}", error)
+    }
 }
 
 private fun getOrCreateDirectory(parent: DocumentFile, name: String): DocumentFile {
