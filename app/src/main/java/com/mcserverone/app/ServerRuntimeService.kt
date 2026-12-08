@@ -34,6 +34,12 @@ internal object ServerRuntimeState {
 }
 
 class ServerRuntimeService : Service() {
+    private fun memoryToMb(value: String): Int? {
+        val match = Regex("^(\\d+)([mMgG])$").matchEntire(value.trim()) ?: return null
+        val amount = match.groupValues[1].toIntOrNull() ?: return null
+        val multiplier = if (match.groupValues[2].equals("G", true)) 1024 else 1
+        return (amount.toLong() * multiplier).takeIf { it <= Int.MAX_VALUE }?.toInt()
+    }
     private val worker = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
     private var stopping = false
@@ -50,12 +56,16 @@ class ServerRuntimeService : Service() {
                 val working = intent.getStringExtra(EXTRA_WORKING)?.let(::File)
                 val jar = intent.getStringExtra(EXTRA_JAR)
                 val instanceId = intent.getStringExtra(EXTRA_INSTANCE_ID)
+                val xms = intent.getStringExtra(EXTRA_XMS) ?: "512M"
+                val xmx = intent.getStringExtra(EXTRA_XMX) ?: "1G"
+                val jvmArgs = intent.getStringExtra(EXTRA_JVM_ARGS).orEmpty()
+                val serverArgs = intent.getStringExtra(EXTRA_SERVER_ARGS) ?: "nogui"
                 if (java == null || runtime == null || working == null || jar.isNullOrBlank()) {
                     updateStatus("启动参数不完整")
                     stopSelf(startId)
                 } else {
                     ServerRuntimeState.activeInstanceId = instanceId
-                    worker.execute { launch(java, runtime, working, jar) }
+                    worker.execute { launch(java, runtime, working, jar, xms, xmx, jvmArgs, serverArgs) }
                 }
             }
             ACTION_INPUT -> {
@@ -67,7 +77,16 @@ class ServerRuntimeService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun launch(java: File, runtime: File, working: File, jarName: String) {
+    private fun launch(
+        java: File,
+        runtime: File,
+        working: File,
+        jarName: String,
+        xms: String,
+        xmx: String,
+        jvmArgsText: String,
+        serverArgsText: String
+    ) {
         if (launched || ServerRuntimeState.process?.isAlive == true) return
         launched = true
         if (!java.isFile || !java.canExecute()) {
@@ -94,19 +113,44 @@ class ServerRuntimeService : Service() {
             return
         }
 
-        updateStatus("正在启动 Java 21…", starting = true)
+        val xmsMb = memoryToMb(xms)
+        val xmxMb = memoryToMb(xmx)
+        if (xmsMb == null || xmxMb == null || xmsMb > xmxMb || xmsMb < 128 || xmxMb > 16384) {
+            updateStatus("内存参数无效：请使用 128M–16G，且 Xms 不得大于 Xmx")
+            launched = false
+            stopSelf()
+            return
+        }
+        val jvmArgs = jvmArgsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        val blockedJvmArgs = listOf("-jar", "-cp", "-classpath", "-javaagent", "-agentlib", "-agentpath", "-xbootclasspath")
+        if (jvmArgs.any { arg -> blockedJvmArgs.any { arg.startsWith(it, ignoreCase = true) } }) {
+            updateStatus("自定义 JVM 参数包含受保护或高风险参数，已取消启动")
+            launched = false
+            stopSelf()
+            return
+        }
+        val serverArgs = serverArgsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        if (serverArgs.any { it.length > 512 } || jvmArgs.any { it.length > 512 }) {
+            updateStatus("启动参数单项过长（最多 512 个字符）")
+            launched = false
+            stopSelf()
+            return
+        }
+
+        updateStatus("正在启动 Java 运行环境…", starting = true)
         try {
-            val command = listOf(
-                java.absolutePath,
-                "-Xms512M",
-                "-Xmx1G",
-                "-Djava.io.tmpdir=${temp.absolutePath}",
-                "-Duser.home=${home.absolutePath}",
-                "-Djava.awt.headless=true",
-                "-jar",
-                jar.absolutePath,
-                "nogui"
-            )
+            val command = buildList {
+                add(java.absolutePath)
+                add("-Xms$xms")
+                add("-Xmx$xmx")
+                addAll(jvmArgs)
+                add("-Djava.io.tmpdir=${temp.absolutePath}")
+                add("-Duser.home=${home.absolutePath}")
+                add("-Djava.awt.headless=true")
+                add("-jar")
+                add(jar.absolutePath)
+                addAll(serverArgs)
+            }
             val builder = ProcessBuilder(command)
                 .directory(working)
                 .redirectErrorStream(true)
@@ -240,6 +284,10 @@ class ServerRuntimeService : Service() {
         const val EXTRA_JAR = "jar"
         const val EXTRA_COMMAND = "command"
         const val EXTRA_INSTANCE_ID = "instance_id"
+        const val EXTRA_XMS = "xms"
+        const val EXTRA_XMX = "xmx"
+        const val EXTRA_JVM_ARGS = "jvm_args"
+        const val EXTRA_SERVER_ARGS = "server_args"
         private const val NOTIFICATION_ID = 4101
     }
 }
