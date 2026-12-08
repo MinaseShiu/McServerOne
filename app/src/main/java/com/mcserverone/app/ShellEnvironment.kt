@@ -100,7 +100,7 @@ internal class ShellSession(
                         }
                         output.toByteArray()
                     }
-                    ShellCommandResult(bytes.toString(Charsets.UTF_8.name()))
+                    ShellCommandResult(String(bytes, Charsets.UTF_8))
                 }
                 "clear" -> {
                     requireArgs(args, 1, "用法：clear")
