@@ -726,7 +726,7 @@ private fun MCServerOneHome(
         bottomBar = {
             NavigationBar {
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight().combinedClickable(
+                    modifier = Modifier.weight(1f).combinedClickable(
                         onClick = { selectedTab = "home" },
                         onLongClick = { selectedTab = "terminal" }
                     ).padding(vertical = 8.dp),
