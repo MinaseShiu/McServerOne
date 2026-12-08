@@ -50,6 +50,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.DropdownMenu
+import coil.compose.AsyncImage
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
@@ -786,7 +787,7 @@ private fun MCServerOneHome(
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(coreIconFor(installedCore), style = MaterialTheme.typography.titleLarge)
+                        CoreIcon(installedCore, size = 32)
                         Text(
                             if (!isReady) "未连接存储位置" else if (instanceIds.isEmpty()) "暂无实例"
                             else preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId,
@@ -1742,7 +1743,7 @@ private fun MCServerOneHome(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 if (selectionSheet == "core") {
-                                    Text(coreIconFor(choice), style = MaterialTheme.typography.titleLarge)
+                                    CoreIcon(choice, size = 36)
                                 }
                                 Text(
                                     choice,
@@ -2233,15 +2234,29 @@ private fun writeTextFile(context: Context, parent: DocumentFile, name: String, 
 }
 
 
-private fun coreIconFor(core: String?): String = when (core?.lowercase()?.replace("-", "")?.replace("_", "")) {
-    "vanilla" -> "🟩"
-    "paper" -> "📄"
-    "purpur" -> "🟪"
-    "spigot" -> "🪣"
-    "bukkit" -> "🧱"
-    "fabric" -> "🧵"
-    "forge" -> "⚒️"
-    "neoforge" -> "🛠️"
-    "quilt" -> "🧶"
-    else -> "🟩"
+private fun coreIconUrlFor(core: String?): String? = when (core?.lowercase()?.replace("-", "")?.replace("_", "")) {
+    "vanilla" -> "https://avatars.githubusercontent.com/u/1162641?v=4"
+    "paper" -> "https://avatars.githubusercontent.com/u/7608950?v=4"
+    "purpur" -> "https://avatars.githubusercontent.com/u/94729614?v=4"
+    "spigot" -> "https://avatars.githubusercontent.com/u/4350249?v=4"
+    "bukkit" -> "https://avatars.githubusercontent.com/u/544609?v=4"
+    "fabric" -> "https://avatars.githubusercontent.com/u/21025855?v=4"
+    "forge" -> "https://avatars.githubusercontent.com/u/1390178?v=4"
+    "neoforge" -> "https://avatars.githubusercontent.com/u/138629134?v=4"
+    "quilt" -> "https://avatars.githubusercontent.com/u/78571508?v=4"
+    else -> null
+}
+
+@Composable
+private fun CoreIcon(core: String?, size: Int) {
+    val imageUrl = coreIconUrlFor(core)
+    if (imageUrl != null) {
+        AsyncImage(
+            model = imageUrl,
+            contentDescription = core?.let { "$it 官方项目图标" },
+            modifier = Modifier.size(size.dp)
+        )
+    } else {
+        Text("◇", modifier = Modifier.size(size.dp), style = MaterialTheme.typography.titleLarge)
+    }
 }
