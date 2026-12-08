@@ -188,6 +188,11 @@ private fun MCServerOneHome() {
                             servers.listFiles().filter { it.isDirectory }
                                 .mapNotNull { it.name }.toSet()
                         }
+                        if (actualFolders == null && isManualRefreshPending) {
+                            status = "无法读取 MC Server One/servers 目录，未修改实例记录。"
+                            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                            isManualRefreshPending = false
+                        }
                         if (actualFolders != null) {
                             val sync = reconcileInstances(
                                 currentIds = instanceIds,
@@ -571,7 +576,7 @@ private fun MCServerOneHome() {
                     if (installedBuild != null) DetailInfoRow("Paper Build", installedBuild.toString())
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)
                     DetailInfoRow("运行状态", "未启动（启动引擎尚未接入）")
-                    OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && !isDownloading) { Text(if (hasServerJar) "核心已存在（暂不支持替换）" else "前往下载服务端核心") }
+                    OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (hasServerJar) "核心已存在（暂不支持替换）" else "前往下载服务端核心") }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -876,7 +881,7 @@ private fun MCServerOneHome() {
                             }
                         }
                     },
-                    enabled = isReady && !isDownloading && selectedVersion.isNotBlank() &&
+                    enabled = isReady && instanceIds.isNotEmpty() && !isDownloading && selectedVersion.isNotBlank() &&
                         !isLoadingVersions && (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
                         (downloadSource != "custom" || customDownloadTemplate.contains("{file}")) &&
                         (core != "Paper" || downloadSource != "bmclapi"),
