@@ -106,7 +106,7 @@ internal suspend fun installJava21(
         ).use { tar ->
             while (true) {
                 val entry = tar.nextTarEntry ?: break
-                val name = entry.name.replace('\\\\', '/')
+                val name = entry.name.replace('\\', '/')
                 if (name.isBlank() || name.startsWith("/") || name.split('/').any { it == ".." }) {
                     throw IOException("Java 压缩包包含不安全的文件路径")
                 }
