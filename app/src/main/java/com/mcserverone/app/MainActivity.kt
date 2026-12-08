@@ -80,6 +80,11 @@ private fun MCServerOneHome() {
     var isDownloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
+    var instanceIds by remember { mutableStateOf((preferences.getStringSet("instance_ids", setOf("server-001")) ?: setOf("server-001")).toList().sorted()) }
+    var selectedInstanceId by remember { mutableStateOf(preferences.getString("selected_instance", "server-001") ?: "server-001") }
+    var instanceName by remember { mutableStateOf(preferences.getString("instance_name_server-001", "server-001") ?: "server-001") }
+    var instanceMenuExpanded by remember { mutableStateOf(false) }
+    var isCheckingDirectory by remember { mutableStateOf(false) }
     var availableVersions by remember { mutableStateOf<List<String>>(emptyList()) }
     var isLoadingVersions by remember { mutableStateOf(false) }
     var selectedVersion by remember { mutableStateOf("") }
@@ -172,6 +177,28 @@ private fun MCServerOneHome() {
                     Text(if (isReady) "重新选择位置" else "选择保存位置")
                 }
                 Text(if (isReady) "已选择保存位置" else "尚未选择保存位置")
+                Text("服务器实例", fontWeight = FontWeight.Medium)
+                OutlinedButton(onClick = { instanceMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("当前实例：$selectedInstanceId") }
+                DropdownMenu(expanded = instanceMenuExpanded, onDismissRequest = { instanceMenuExpanded = false }) {
+                    instanceIds.forEach { id -> DropdownMenuItem(text = { Text(id) }, onClick = {
+                        selectedInstanceId = id
+                        instanceName = preferences.getString("instance_name_$id", id) ?: id
+                        preferences.edit().putString("selected_instance", id).apply()
+                        instanceMenuExpanded = false
+                    }) }
+                }
+                OutlinedButton(onClick = {
+                    val nextNumber = (instanceIds.mapNotNull { it.substringAfterLast('-').toIntOrNull() }.maxOrNull() ?: 0) + 1
+                    val newId = "server-" + nextNumber.toString().padStart(3, '0')
+                    instanceIds = (instanceIds + newId).sorted()
+                    selectedInstanceId = newId
+                    instanceName = newId
+                    preferences.edit().putStringSet("instance_ids", instanceIds.toSet()).putString("selected_instance", newId).putString("instance_name_$newId", newId).apply()
+                }, modifier = Modifier.fillMaxWidth()) { Text("＋ 创建新实例") }
+                OutlinedTextField(value = instanceName, onValueChange = {
+                    instanceName = it
+                    preferences.edit().putString("instance_name_$selectedInstanceId", it).apply()
+                }, label = { Text("实例显示名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Button(
                     onClick = {
                         val uri = selectedTreeUri
@@ -179,21 +206,25 @@ private fun MCServerOneHome() {
                             status = "请先选择保存位置。"
                             Toast.makeText(context, "请先选择服务器保存位置", Toast.LENGTH_SHORT).show()
                         } else {
-                            status = try {
-                                createServerSkeleton(context, uri)
-                                Toast.makeText(context, "服务器目录检查完成，已准备就绪", Toast.LENGTH_SHORT).show()
-                                "服务器目录已准备好。eula.txt 默认是 false，不会自动同意 EULA。"
-                            } catch (error: Exception) {
-                                val message = "创建失败：${error.message ?: "未知错误"}"
-                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                                message
+                            scope.launch {
+                                isCheckingDirectory = true
+                                status = "正在检查 $selectedInstanceId 目录……"
+                                try {
+                                    withContext(Dispatchers.IO) { createServerSkeleton(context, uri, selectedInstanceId, instanceName) }
+                                    status = "$selectedInstanceId 目录检查完成，已准备就绪。"
+                                    Toast.makeText(context, "$selectedInstanceId 目录检查完成", Toast.LENGTH_SHORT).show()
+                                } catch (error: Exception) {
+                                    val message = "创建失败：${error.message ?: "未知错误"}"
+                                    status = message
+                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                } finally { isCheckingDirectory = false }
                             }
                         }
                     },
-                    enabled = isReady,
+                    enabled = isReady && !isCheckingDirectory,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("创建 / 检查 server-001")
+                    Text(if (isCheckingDirectory) "正在检查目录…" else "创建 / 检查 $selectedInstanceId")
                 }
             }
         }
@@ -201,7 +232,7 @@ private fun MCServerOneHome() {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("第二阶段：下载服务端核心", fontWeight = FontWeight.SemiBold)
-                Text("选择核心、Minecraft 版本和下载源后，将对应服务端 JAR 下载到 server-001。")
+                Text("选择核心、Minecraft 版本和下载源后，将对应服务端 JAR 下载到 $selectedInstanceId。每个实例只允许一个服务端核心 JAR。")
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     RadioButton(selected = core == "Vanilla", onClick = { core = "Vanilla" }, enabled = !isDownloading)
                     Text("Vanilla（Mojang 官方）")
@@ -362,14 +393,14 @@ private fun MCServerOneHome() {
                                 status = "正在查询 ${core} 最新稳定版本……"
                                 try {
                                     val result = downloadSelectedServer(
-                                        context, uri, core, selectedVersion, selectedBuildId,
+                                        context, uri, selectedInstanceId, core, selectedVersion, selectedBuildId,
                                         downloadSource, customDownloadTemplate
                                     ) { value, message ->
                                         progress = value
                                         status = message
                                     }
                                     progress = 1f
-                                    status = "下载完成：${result}。文件已保存到 server-001。"
+                                    status = "下载完成：${result}。文件已保存到 $selectedInstanceId。"
                                 } catch (error: Exception) {
                                     status = "下载失败：${error.message ?: "网络或存储错误"}"
                                 } finally {
@@ -436,6 +467,7 @@ private data class PaperBuild(
 private suspend fun downloadSelectedServer(
     context: Context,
     treeUri: Uri,
+    instanceId: String,
     selectedCore: String,
     version: String,
     buildId: Int,
@@ -454,7 +486,9 @@ private suspend fun downloadSelectedServer(
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
     val appFolder = getOrCreateDirectory(root, "MC Server One")
     val serversFolder = getOrCreateDirectory(appFolder, "servers")
-    val serverFolder = getOrCreateDirectory(serversFolder, "server-001")
+    val serverFolder = getOrCreateDirectory(serversFolder, instanceId)
+    val existingJars = serverFolder.listFiles().filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
+    if (existingJars.isNotEmpty()) throw IOException("实例 $instanceId 已有服务端 JAR：${existingJars.first().name}。请先备份并删除旧核心，再下载新版本。")
     downloadFileToDocument(context, serverFolder, info, onProgress)
     return info.fileName + "（" + info.versionLabel + "）"
 }
@@ -590,9 +624,9 @@ private suspend fun downloadFileToDocument(
     onProgress: suspend (Float, String) -> Unit
 ) {
     withContext(Dispatchers.IO) {
-        parent.findFile(info.fileName)?.delete()
+        if (parent.findFile(info.fileName) != null) throw IOException("目标文件已存在，已阻止覆盖：${info.fileName}")
         val target = parent.createFile("application/java-archive", info.fileName)
-            ?: throw IOException("无法在 server-001 创建文件")
+            ?: throw IOException("无法创建服务端 JAR 文件")
         val connection = (URL(info.url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 20000
@@ -644,16 +678,16 @@ private suspend fun downloadFileToDocument(
 }
 
 @Throws(IOException::class)
-private fun createServerSkeleton(context: Context, treeUri: Uri) {
+private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: String, displayName: String) {
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
     val appFolder = getOrCreateDirectory(root, "MC Server One")
     val serversFolder = getOrCreateDirectory(appFolder, "servers")
-    val serverFolder = getOrCreateDirectory(serversFolder, "server-001")
-    listOf("plugins", "mods", "logs", "world").forEach { getOrCreateDirectory(serverFolder, it) }
+    val serverFolder = getOrCreateDirectory(serversFolder, instanceId)
+    listOf("plugins", "mods", "logs", "world", "config").forEach { getOrCreateDirectory(serverFolder, it) }
     writeTextFile(context, serverFolder, "eula.txt",
         "# 请阅读 Minecraft EULA：https://aka.ms/MinecraftEULA\neula=false\n")
     writeTextFile(context, serverFolder, "server.properties",
-        "motd=MC Server One\nserver-port=25565\nmax-players=20\nonline-mode=true\n")
+        "motd=${displayName.replace("\n", " ").replace("=", " ")}\nserver-port=25565\nmax-players=20\nonline-mode=true\n")
 }
 
 private fun getOrCreateDirectory(parent: DocumentFile, name: String): DocumentFile {
@@ -664,7 +698,9 @@ private fun getOrCreateDirectory(parent: DocumentFile, name: String): DocumentFi
 
 @Throws(IOException::class)
 private fun writeTextFile(context: Context, parent: DocumentFile, name: String, content: String) {
-    val file = parent.findFile(name) ?: parent.createFile("text/plain", name)
+    val existing = parent.findFile(name)
+    if (existing != null) return
+    val file = parent.createFile("text/plain", name)
         ?: throw IOException("无法创建文件：${name}")
     context.contentResolver.openOutputStream(file.uri, "wt")?.use {
         it.write(content.toByteArray(Charsets.UTF_8))
