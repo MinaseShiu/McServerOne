@@ -21,8 +21,10 @@ android {
         applicationId = "com.mcserverone.app"
         minSdk = 26
         targetSdk = 28
-        versionCode = 3
-        versionName = "0.1.2"
+        // CI provides GITHUB_RUN_NUMBER, so every build gets a higher versionCode and a visible build number.
+        val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        versionCode = ciRunNumber ?: 3
+        versionName = if (ciRunNumber != null) "0.2.0.$ciRunNumber" else "0.2.0-local"
 
         ndk {
             abiFilters += setOf("arm64-v8a")

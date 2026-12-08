@@ -2,6 +2,7 @@ package com.mcserverone.app
 
 import android.Manifest
 import android.content.ClipData
+import android.os.SystemClock
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -38,11 +39,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -186,22 +183,6 @@ class MainActivity : ComponentActivity() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-/**
- * Detects a long press without consuming the touch. It listens in the Initial pass, before the
- * child's own click handling, because NavigationBarItem consumes the down event in the Main pass
- * and a plain detectTapGestures on its modifier therefore never sees the long press.
- */
-private fun Modifier.longPressFirst(onLongPress: () -> Unit): Modifier = pointerInput(Unit) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val releasedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-            waitForUpOrCancellation(PointerEventPass.Initial)
-            true
-        }
-        if (releasedEarly == null) onLongPress()
-    }
-}
-
 @Composable
 private fun MCServerOneHome(
     themeMode: String,
@@ -750,16 +731,32 @@ private fun MCServerOneHome(
         }
     }
 
+    var homeTapCount by remember { mutableStateOf(0) }
+    var lastHomeTapTime by remember { mutableStateOf(0L) }
+
     Scaffold(
         bottomBar = {
             if (selectedTab != "terminal") {
                 NavigationBar {
                     NavigationBarItem(
                         selected = selectedTab == "home",
-                        onClick = { selectedTab = "home" },
+                        onClick = {
+                            // Tapping Home 5 times within 1.5 s each opens the shell terminal.
+                            val now = SystemClock.elapsedRealtime()
+                            homeTapCount = if (now - lastHomeTapTime <= 1500L) homeTapCount + 1 else 1
+                            lastHomeTapTime = now
+                            if (homeTapCount >= 5) {
+                                homeTapCount = 0
+                                selectedTab = "terminal"
+                            } else {
+                                selectedTab = "home"
+                                if (homeTapCount >= 3) {
+                                    Toast.makeText(context, "再点 ${5 - homeTapCount} 次进入终端", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
                         icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) },
-                        label = { Text("主页") },
-                        modifier = Modifier.longPressFirst { selectedTab = "terminal" }
+                        label = { Text("主页") }
                     )
                     NavigationBarItem(
                         selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads",
@@ -847,14 +844,14 @@ private fun MCServerOneHome(
                                         try {
                                             val result = withContext(Dispatchers.IO) {
                                                 val outputFile = File(context.cacheDir, "terminal-output.txt")
-                                                val process = ProcessBuilder("/system/bin/sh", "-c", command)
+                                                val process = ProcessBuilder("/system/bin/sh", "-c", "(\n$command\n) 2>&1 | head -c 262144")
                                                     .directory(context.filesDir)
                                                     .redirectErrorStream(true)
                                                     .redirectOutput(outputFile)
                                                     .start()
                                                 val completed = process.waitFor(15, TimeUnit.SECONDS)
                                                 if (!completed) process.destroyForcibly()
-                                                val output = outputFile.takeIf { it.exists() }?.readText(Charsets.UTF_8).orEmpty()
+                                                val output = readFileTail(outputFile)
                                                 if (completed) output else output + "\n[命令执行超时，已结束进程]"
                                             }
                                             terminalOutput = (terminalOutput + result + "\n").takeLast(12000)
@@ -976,7 +973,7 @@ private fun MCServerOneHome(
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    TextButton(onClick = { ServerRuntimeState.logs = emptyList() }) { Text("清空") }
+                                    TextButton(onClick = { ServerRuntimeState.clearLogs() }) { Text("清空") }
                                     IconButton(onClick = { showConsoleFullscreen = true }) {
                                         Text("⛶", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
                                     }
@@ -1622,7 +1619,7 @@ private fun MCServerOneHome(
                                         instanceName = displayName
                                         renameInstanceDraft = displayName
                                         preferences.edit().putString("selected_instance", targetId).apply()
-                                        ServerRuntimeState.logs = emptyList()
+                                        ServerRuntimeState.clearLogs()
                                         ServerRuntimeState.status = "已切换到 $displayName"
                                     }
                                     pendingInstanceId = null
@@ -1719,7 +1716,14 @@ private fun MCServerOneHome(
         }
 
         Spacer(Modifier.height(8.dp))
-        Text("MC Server One · Android Edition", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val appVersionName = remember {
+            try {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
+            } catch (error: Exception) {
+                "?"
+            }
+        }
+        Text("MC Server One · Android Edition · v$appVersionName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     }
     }
@@ -1864,7 +1868,7 @@ private fun MCServerOneHome(
                             clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One logs", ServerRuntimeState.logs.joinToString("\n")))
                             Toast.makeText(context, "全部日志已复制", Toast.LENGTH_SHORT).show()
                         }) { Text("复制全部") }
-                        TextButton(onClick = { ServerRuntimeState.logs = emptyList() }) { Text("清空") }
+                        TextButton(onClick = { ServerRuntimeState.clearLogs() }) { Text("清空") }
                         IconButton(onClick = { showConsoleFullscreen = false }) {
                             androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "返回", tint = Color.White)
                         }

@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.IBinder
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.net.wifi.WifiManager
 import androidx.core.app.NotificationCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,19 +30,42 @@ internal object ServerRuntimeState {
     @Volatile var process: Process? = null
     @Volatile var input: BufferedWriter? = null
 
+    private const val MAX_LOG_LINES = 500
+    private const val LOG_FLUSH_DELAY_MS = 120L
+    private val buffer = ArrayDeque<String>()
+    private val handler = Handler(Looper.getMainLooper())
+    private var flushScheduled = false
+    private val flushRunnable = Runnable {
+        synchronized(this@ServerRuntimeState) {
+            flushScheduled = false
+            logs = buffer.toList()
+        }
+    }
+
+    /** Adds a line to a ring buffer and publishes it to the UI at most every ~120 ms. */
     @Synchronized fun append(line: String) {
-        logs = (logs + line).takeLast(500)
+        buffer.addLast(line)
+        while (buffer.size > MAX_LOG_LINES) buffer.removeFirst()
+        if (!flushScheduled) {
+            flushScheduled = true
+            handler.postDelayed(flushRunnable, LOG_FLUSH_DELAY_MS)
+        }
+    }
+
+    @Synchronized fun clearLogs() {
+        buffer.clear()
+        logs = emptyList()
     }
 }
 
 class ServerRuntimeService : Service() {
-    private fun memoryToMb(value: String): Int? {
-        val match = Regex("^(\\d+)([mMgG])$").matchEntire(value.trim()) ?: return null
-        val amount = match.groupValues[1].toIntOrNull() ?: return null
-        val multiplier = if (match.groupValues[2].equals("G", true)) 1024 else 1
-        return (amount.toLong() * multiplier).takeIf { it <= Int.MAX_VALUE }?.toInt()
-    }
+    private fun memoryToMb(value: String): Int? = parseMemoryMb(value)
+    // The server process blocks its worker for as long as it runs, so console input and stop commands
+    // use their own single thread. That also keeps commands in the order they were sent.
     private val worker = Executors.newCachedThreadPool()
+    private val commandWorker = Executors.newSingleThreadExecutor()
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private val main = Handler(Looper.getMainLooper())
     private var stopping = false
     @Volatile private var launched = false
@@ -70,9 +95,9 @@ class ServerRuntimeService : Service() {
             }
             ACTION_INPUT -> {
                 val command = intent.getStringExtra(EXTRA_COMMAND)
-                if (!command.isNullOrBlank()) worker.execute { writeCommand(command) }
+                if (!command.isNullOrBlank()) commandWorker.execute { writeCommand(command) }
             }
-            ACTION_STOP -> worker.execute { stopServer() }
+            ACTION_STOP -> commandWorker.execute { stopServer() }
         }
         return START_NOT_STICKY
     }
@@ -139,10 +164,17 @@ class ServerRuntimeService : Service() {
 
         updateStatus("正在启动 Java 运行环境…", starting = true)
         try {
+            acquireLocks()
+            // The aarch64 OpenJDK 8 interpreter crashes on Android ("Field too big for insn") when the
+            // Parallel/Serial collector is used. G1 avoids that code path, so use it unless the user chose a GC.
+            val isJava8 = runtime.name == "jre-8" ||
+                File(runtime, "release").let { it.isFile && it.readText().contains("JAVA_VERSION=\"1.8") }
+            val userChoseGc = jvmArgs.any { it.startsWith("-XX:+Use", ignoreCase = true) && it.endsWith("GC", ignoreCase = true) }
             val command = buildList {
                 add(java.absolutePath)
                 add("-Xms$xms")
                 add("-Xmx$xmx")
+                if (isJava8 && !userChoseGc) add("-XX:+UseG1GC")
                 addAll(jvmArgs)
                 add("-Djava.io.tmpdir=${temp.absolutePath}")
                 add("-Duser.home=${home.absolutePath}")
@@ -151,6 +183,7 @@ class ServerRuntimeService : Service() {
                 add(jar.absolutePath)
                 addAll(serverArgs)
             }
+            ServerRuntimeState.append("[MC Server One] 启动命令：" + command.joinToString(" "))
             val builder = ProcessBuilder(command)
                 .directory(working)
                 .redirectErrorStream(true)
@@ -158,7 +191,7 @@ class ServerRuntimeService : Service() {
                 put("JAVA_HOME", runtime.absolutePath)
                 put("HOME", home.absolutePath)
                 put("TMPDIR", temp.absolutePath)
-                val libraryPath = runtime.walkTopDown()
+                val libraryPath = runtime.walkTopDown().maxDepth(4)
                     .filter { directory ->
                         directory.isDirectory && directory.listFiles()?.any { file ->
                             file.isFile && file.name.endsWith(".so")
@@ -180,7 +213,7 @@ class ServerRuntimeService : Service() {
             }
             updateNotification("Minecraft 服务器正在运行")
             child.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                lines.forEach { line -> main.post { ServerRuntimeState.append(line) } }
+                lines.forEach { line -> ServerRuntimeState.append(line) }
             }
             val exitCode = child.waitFor()
             launched = false
@@ -196,6 +229,7 @@ class ServerRuntimeService : Service() {
             updateStatus("启动失败：${error.message ?: error.javaClass.simpleName}")
             main.post { ServerRuntimeState.append("[启动错误] ${error.stackTraceToString()}") }
         } finally {
+            releaseLocks()
             ServerRuntimeState.process = null
             ServerRuntimeState.input = null
             main.post {
@@ -273,9 +307,65 @@ class ServerRuntimeService : Service() {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text))
     }
 
+    @Suppress("DEPRECATION")
+    private fun acquireLocks() {
+        try {
+            wakeLock = getSystemService(PowerManager::class.java)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "McServerOne:server")
+                ?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+        } catch (error: Exception) {
+            ServerRuntimeState.append("[MC Server One] 无法获取 CPU 唤醒锁：${error.message}")
+        }
+        try {
+            wifiLock = applicationContext.getSystemService(WifiManager::class.java)
+                ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "McServerOne:wifi")
+                ?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+        } catch (error: Exception) {
+            ServerRuntimeState.append("[MC Server One] 无法获取 Wi-Fi 锁：${error.message}")
+        }
+    }
+
+    private fun releaseLocks() {
+        try {
+            wakeLock?.takeIf { it.isHeld }?.release()
+        } catch (error: Exception) {
+            // Nothing useful to do if the lock was already released.
+        }
+        try {
+            wifiLock?.takeIf { it.isHeld }?.release()
+        } catch (error: Exception) {
+            // Nothing useful to do if the lock was already released.
+        }
+        wakeLock = null
+        wifiLock = null
+    }
+
     override fun onDestroy() {
-        if (ServerRuntimeState.process?.isAlive == true) ServerRuntimeState.process?.destroy()
+        val child = ServerRuntimeState.process
+        if (child?.isAlive == true) {
+            // Ask the server to save and stop before the process is torn down.
+            try {
+                synchronized(ServerRuntimeState) {
+                    ServerRuntimeState.input?.apply {
+                        write("stop")
+                        newLine()
+                        flush()
+                    }
+                }
+                if (!child.waitFor(4, TimeUnit.SECONDS)) child.destroy()
+            } catch (error: Exception) {
+                child.destroy()
+            }
+        }
+        releaseLocks()
         worker.shutdownNow()
+        commandWorker.shutdownNow()
         super.onDestroy()
     }
 
