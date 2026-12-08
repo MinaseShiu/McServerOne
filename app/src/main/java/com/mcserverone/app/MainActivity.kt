@@ -416,78 +416,154 @@ private fun MCServerOneHome() {
     }
 }
 
-private data class ServerDownload(val url: String, val fileName: String, val versionLabel: String)
+private data class ServerDownload(
+    val url: String,
+    val fileName: String,
+    val versionLabel: String,
+    val checksum: String = "",
+    val checksumAlgorithm: String = ""
+)
 
-private suspend fun downloadLatestServer(
+private data class PaperBuild(
+    val id: Int,
+    val channel: String,
+    val url: String,
+    val fileName: String,
+    val sha256: String
+)
+
+private suspend fun downloadSelectedServer(
     context: Context,
     treeUri: Uri,
     selectedCore: String,
+    version: String,
+    buildId: Int,
+    source: String,
+    customTemplate: String,
     onProgress: suspend (Float, String) -> Unit
 ): String {
     val info = withContext(Dispatchers.IO) {
-        if (selectedCore == "Vanilla") getLatestVanillaDownload() else getLatestPaperDownload()
+        when (selectedCore) {
+            "Vanilla" -> getVanillaDownload(version, source, customTemplate)
+            "Paper" -> getPaperDownload(version, buildId, source, customTemplate)
+            else -> throw IOException("不支持的服务端核心")
+        }
     }
-    onProgress(0f, "已找到 ${info.versionLabel}，正在下载……")
+    onProgress(0f, "已找到 " + info.versionLabel + "，正在下载……")
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
     val appFolder = getOrCreateDirectory(root, "MC Server One")
     val serversFolder = getOrCreateDirectory(appFolder, "servers")
     val serverFolder = getOrCreateDirectory(serversFolder, "server-001")
     downloadFileToDocument(context, serverFolder, info, onProgress)
-    return "${info.fileName}（${info.versionLabel}）"
+    return info.fileName + "（" + info.versionLabel + "）"
 }
 
-private fun getLatestVanillaDownload(): ServerDownload {
+private fun getVanillaVersions(): List<String> {
     val manifest = JSONObject(httpGet("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
-    val latestId = manifest.getJSONObject("latest").getString("release")
+    val versions = manifest.getJSONArray("versions")
+    val result = mutableListOf<String>()
+    for (i in 0 until versions.length()) {
+        val item = versions.getJSONObject(i)
+        if (item.optString("type") == "release") result.add(item.getString("id"))
+    }
+    return result
+}
+
+private fun getPaperVersions(): List<String> {
+    val project = JSONObject(httpGet("https://fill.papermc.io/v3/projects/paper"))
+    val versionGroups = project.getJSONObject("versions")
+    val result = mutableListOf<String>()
+    val groups = versionGroups.keys()
+    while (groups.hasNext()) {
+        val group = versionGroups.getJSONArray(groups.next())
+        for (i in 0 until group.length()) result.add(group.getString(i))
+    }
+    return result.distinct()
+}
+
+private fun getPaperBuilds(version: String): List<PaperBuild> {
+    val builds = org.json.JSONArray(
+        httpGet("https://fill.papermc.io/v3/projects/paper/versions/" + version + "/builds")
+    )
+    val result = mutableListOf<PaperBuild>()
+    for (i in 0 until builds.length()) {
+        val item = builds.getJSONObject(i)
+        if (item.optString("channel") != "STABLE") continue
+        val download = item.optJSONObject("downloads")?.optJSONObject("server:default") ?: continue
+        val url = download.optString("url")
+        val name = download.optString("name")
+        if (url.isBlank() || name.isBlank()) continue
+        val checksums = download.optJSONObject("checksums")
+        result.add(
+            PaperBuild(
+                id = item.optInt("id", -1),
+                channel = item.optString("channel", "STABLE"),
+                url = url,
+                fileName = name,
+                sha256 = checksums?.optString("sha256").orEmpty()
+            )
+        )
+    }
+    return result
+}
+
+private fun getVanillaDownload(version: String, source: String, customTemplate: String): ServerDownload {
+    val manifest = JSONObject(httpGet("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
     val versions = manifest.getJSONArray("versions")
     var versionUrl: String? = null
     for (i in 0 until versions.length()) {
         val item = versions.getJSONObject(i)
-        if (item.getString("id") == latestId) {
+        if (item.getString("id") == version) {
             versionUrl = item.getString("url")
             break
         }
     }
-    val metadataUrl = versionUrl ?: throw IOException("版本清单中找不到 ${latestId}")
+    val metadataUrl = versionUrl ?: throw IOException("Mojang 版本清单中找不到 " + version)
     val metadata = JSONObject(httpGet(metadataUrl))
-    val downloadUrl = metadata.getJSONObject("downloads").getJSONObject("server").getString("url")
-    return ServerDownload(downloadUrl, "server-${latestId}.jar", "Vanilla ${latestId}")
+    val server = metadata.getJSONObject("downloads").getJSONObject("server")
+    val officialUrl = server.getString("url")
+    val fileName = "server-" + version + ".jar"
+    val resolvedUrl = when (source) {
+        "bmclapi" -> "https://bmclapi2.bangbang93.com/version/" + version + "/server"
+        "custom" -> applyCustomTemplate(customTemplate, fileName, version, "")
+        else -> officialUrl
+    }
+    return ServerDownload(
+        resolvedUrl, fileName, "Vanilla " + version,
+        server.optString("sha1"), "SHA-1"
+    )
 }
 
-private fun getLatestPaperDownload(): ServerDownload {
-    val project = JSONObject(
-        httpGet("https://fill.papermc.io/v3/projects/paper")
-    )
-    val versionGroups = project.getJSONObject("versions")
-    val groupNames = versionGroups.keys()
-    while (groupNames.hasNext()) {
-        val groupName = groupNames.next()
-        val versions = versionGroups.getJSONArray(groupName)
-        for (index in 0 until versions.length()) {
-            val version = versions.getString(index)
-            val builds = org.json.JSONArray(
-                httpGet("https://fill.papermc.io/v3/projects/paper/versions/${version}/builds")
-            )
-            for (buildIndex in 0 until builds.length()) {
-                val build = builds.getJSONObject(buildIndex)
-                if (build.optString("channel") != "STABLE") continue
-                val download = build.optJSONObject("downloads")
-                    ?.optJSONObject("server:default")
-                    ?: continue
-                val downloadUrl = download.optString("url")
-                val fileName = download.optString("name")
-                if (downloadUrl.isBlank() || fileName.isBlank()) continue
-                val buildNumber = build.optInt("id", build.optInt("build", -1))
-                val label = if (buildNumber >= 0) {
-                    "Paper ${version} build ${buildNumber}"
-                } else {
-                    "Paper ${version}"
-                }
-                return ServerDownload(downloadUrl, fileName, label)
-            }
-        }
+private fun getPaperDownload(
+    version: String,
+    buildId: Int,
+    source: String,
+    customTemplate: String
+): ServerDownload {
+    val build = getPaperBuilds(version).firstOrNull { it.id == buildId }
+        ?: throw IOException("找不到 Paper " + version + " 的稳定 Build " + buildId)
+    val url = if (source == "custom") {
+        applyCustomTemplate(customTemplate, build.fileName, version, build.id.toString())
+    } else {
+        build.url
     }
-    throw IOException("Paper 暂无可用的稳定版构建")
+    return ServerDownload(
+        url, build.fileName, "Paper " + version + " build " + build.id,
+        build.sha256, "SHA-256"
+    )
+}
+
+private fun applyCustomTemplate(template: String, fileName: String, version: String, build: String): String {
+    if (!template.startsWith("https://", ignoreCase = true)) {
+        throw IOException("自定义下载地址必须以 https:// 开头")
+    }
+    if (!template.contains("{file}")) {
+        throw IOException("自定义 URL 模板必须包含 {file} 占位符")
+    }
+    return template
+        .replace("{file}", fileName)
+        .replace("{version}", version)
+        .replace("{build}", build)
 }
 
 private fun httpGet(address: String): String {
@@ -520,13 +596,19 @@ private suspend fun downloadFileToDocument(
             requestMethod = "GET"
             connectTimeout = 20000
             readTimeout = 30000
-            setRequestProperty("User-Agent", "MCServerOne/0.3 (https://github.com/MinaseShiu/McServerOne)")
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "MCServerOne/0.4 (https://github.com/MinaseShiu/McServerOne)")
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IOException("下载服务器返回 HTTP ${code}")
+            if (code !in 200..299) throw IOException("下载服务器返回 HTTP " + code)
             val total = connection.contentLengthLong
             var downloaded = 0L
+            val digest = if (info.checksum.isNotBlank()) {
+                java.security.MessageDigest.getInstance(
+                    if (info.checksumAlgorithm == "SHA-256") "SHA-256" else "SHA-1"
+                )
+            } else null
             context.contentResolver.openOutputStream(target.uri, "w")?.use { output ->
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(64 * 1024)
@@ -534,16 +616,23 @@ private suspend fun downloadFileToDocument(
                     while (input.read(buffer).also { count = it } >= 0) {
                         if (count == 0) continue
                         output.write(buffer, 0, count)
+                        digest?.update(buffer, 0, count)
                         downloaded += count
                         if (total > 0L) {
                             val value = (downloaded.toFloat() / total).coerceIn(0f, 1f)
-                            onProgress(value, "正在下载 ${info.fileName}……")
+                            onProgress(value, "正在下载 " + info.fileName + "……")
                         }
                     }
                     output.flush()
                 }
             } ?: throw IOException("无法打开目标文件进行写入")
             if (downloaded == 0L) throw IOException("下载文件为空")
+            if (digest != null) {
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                if (!actual.equals(info.checksum, ignoreCase = true)) {
+                    throw IOException("文件完整性校验失败（" + info.checksumAlgorithm + " 不匹配），已删除损坏文件")
+                }
+            }
         } catch (error: Exception) {
             target.delete()
             throw error
