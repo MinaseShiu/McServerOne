@@ -573,6 +573,8 @@ private fun MCServerOneHome() {
                         openStoragePicker()
                         return@launch
                     }
+                    val javaCheck = withContext(Dispatchers.IO) { verifyInstalledJava(context) }
+                    if (javaCheck == null) throw IOException("请先在设置中安装 Java 21")
                     val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
                     val directory = withContext(Dispatchers.IO) {
                         resolveServerDirectory(context, tree, folderName)
@@ -776,7 +778,7 @@ private fun MCServerOneHome() {
                     DetailInfoRow("Minecraft 版本", if (hasServerJar) installedVersion ?: "未知（旧版本未记录安装信息）" else "未安装")
                     if (installedBuild != null) DetailInfoRow("Paper Build", installedBuild.toString())
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)
-                    DetailInfoRow("运行状态", "未启动（启动引擎尚未接入）")
+                    DetailInfoRow("运行状态", ServerRuntimeState.status)
                     OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (hasServerJar) "更换服务端核心" else "前往下载服务端核心") }
                 }
             }
