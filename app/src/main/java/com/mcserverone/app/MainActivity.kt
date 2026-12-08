@@ -793,7 +793,11 @@ private fun MCServerOneHome(
                                     } else startCurrentServer()
                                 },
                                 enabled = !isDownloading && !isCheckingDirectory,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = if (ServerRuntimeState.running || ServerRuntimeState.starting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    contentColor = if (ServerRuntimeState.running || ServerRuntimeState.starting) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
+                                )
                             ) {
                                 Text(if (ServerRuntimeState.running || ServerRuntimeState.starting) "停止服务器" else "启动服务器")
                             }
