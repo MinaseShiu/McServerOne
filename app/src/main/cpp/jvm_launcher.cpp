@@ -24,6 +24,9 @@ static bool checkException(JNIEnv* env, const char* stage) {
 }
 
 int main(int argc, char** argv) {
+    if (argc < 4) {
+        return fail("参数错误：至少需要 runtime、tmpdir 和 user.home", 2);
+    }
     const bool probeOnly = argc == 5 && std::string(argv[4]) == "--probe";
     if (!probeOnly && argc < 6) {
         return fail("参数错误：需要 runtime、tmpdir、user.home、工作目录和服务端 JAR", 2);
@@ -98,7 +101,7 @@ int main(int argc, char** argv) {
         const std::string version = versionChars ? versionChars : "unknown";
         if (versionChars) env->ReleaseStringUTFChars(versionValue, versionChars);
         env->DeleteLocalRef(versionValue);
-        std::printf("JVM_READY|%s|Android ARM64 HotSpot\\n", version.c_str());
+        std::printf("JVM_READY|%s|Android ARM64 HotSpot\n", version.c_str());
         std::fflush(stdout);
         vm->DestroyJavaVM();
         return 0;
