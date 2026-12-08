@@ -114,6 +114,7 @@ private fun MCServerOneHome() {
     var selectedTab by remember { mutableStateOf("home") }
     var resumeRefreshToken by remember { mutableStateOf(0) }
     var manualRefreshToken by remember { mutableStateOf(0) }
+    var workspaceRefreshToken by remember { mutableStateOf(0) }
     var isManualRefreshPending by remember { mutableStateOf(false) }
     var selectedTreeUri by remember { mutableStateOf<Uri?>(null) }
     var status by remember { mutableStateOf("欢迎使用 MC Server One。先选择服务器文件的保存位置。") }
@@ -312,8 +313,10 @@ private fun MCServerOneHome() {
         }
     }
 
-    LaunchedEffect(selectedTreeUri, selectedInstanceId) {
-        val tree = selectedTreeUri
+    LaunchedEffect(selectedTreeUri, selectedInstanceId, workspaceRefreshToken) {
+        val customWorkspaceUri = if (selectedInstanceId.isBlank()) null else
+            preferences.getString("instance_workspace_uri_$selectedInstanceId", null)?.let(Uri::parse)
+        val tree = customWorkspaceUri ?: selectedTreeUri
         if (tree == null) {
             hasServerFolder = false
             hasServerJar = false
@@ -323,11 +326,12 @@ private fun MCServerOneHome() {
             installedBuild = null
         } else {
             val folderState = withContext(Dispatchers.IO) {
-                val root = DocumentFile.fromTreeUri(context, tree)
-                val appFolder = root?.findFile("MC Server One")
-                val serversFolder = appFolder?.findFile("servers")
-                val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
-                val serverFolder = serversFolder?.findFile(folderName)
+                var serverFolder = DocumentFile.fromTreeUri(context, tree)
+                val workspaceSegments = if (customWorkspaceUri != null) emptyList() else {
+                    val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
+                    listOf("MC Server One", "servers", folderName)
+                }
+                workspaceSegments.forEach { segment -> serverFolder = serverFolder?.findFile(segment) }
                 val jarNames = serverFolder?.listFiles()
                     ?.filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
                     ?.mapNotNull { it.name }
@@ -564,7 +568,8 @@ private fun MCServerOneHome() {
                 defaultTreeUri = selectedTreeUri,
                 defaultFolderName = if (selectedInstanceId.isBlank()) "" else
                     (preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
-                preferences = preferences
+                preferences = preferences,
+                onWorkspaceChanged = { workspaceRefreshToken++ }
             )
         }
         if (tab == "home") {
@@ -769,8 +774,13 @@ private fun MCServerOneHome() {
                                 status = "正在检查 $selectedInstanceId 目录……"
                                 try {
                                     withContext(Dispatchers.IO) {
-                                        val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
-                                        createServerSkeleton(context, uri, selectedInstanceId, instanceName, folderName)
+                                        val customUriString = preferences.getString("instance_workspace_uri_$selectedInstanceId", null)
+                                        val workspaceUri = customUriString?.let(Uri::parse) ?: uri
+                                        val workspaceSegments = if (customUriString != null) emptyList() else {
+                                            val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
+                                            listOf("MC Server One", "servers", folderName)
+                                        }
+                                        createServerSkeletonAtWorkspace(context, workspaceUri, workspaceSegments)
                                     }
                                     status = "$selectedInstanceId 目录检查完成，已准备就绪。"
                                     hasServerFolder = true
@@ -845,10 +855,16 @@ private fun MCServerOneHome() {
 
         }
         fun beginCoreDownload() {
-            val uri = selectedTreeUri
+            val defaultUri = selectedTreeUri
+            val customUriString = preferences.getString("instance_workspace_uri_$selectedInstanceId", null)
+            val uri = customUriString?.let(Uri::parse) ?: defaultUri
             if (uri == null) {
-                status = "请先选择保存位置。"
+                status = "请先选择或绑定服务器目录。"
                 return
+            }
+            val workspaceSegments = if (customUriString != null) emptyList() else {
+                val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
+                listOf("MC Server One", "servers", folderName)
             }
             scope.launch {
                 isDownloading = true
@@ -856,7 +872,7 @@ private fun MCServerOneHome() {
                 status = if (hasServerJar) "正在更换旧核心并安装 $core……" else "正在查询 $core 版本并下载……"
                 try {
                     val result = downloadSelectedServer(
-                        context, uri, selectedInstanceId, core, selectedVersion, selectedBuildId,
+                        context, uri, workspaceSegments, selectedInstanceId, core, selectedVersion, selectedBuildId,
                         selectedLoaderVersion, hasServerJar, backupOldCore, downloadSource, customDownloadTemplate
                     ) { value, message ->
                         progress = value
@@ -1387,6 +1403,7 @@ private data class PaperBuild(
 private suspend fun downloadSelectedServer(
     context: Context,
     treeUri: Uri,
+    workspaceSegments: List<String>,
     instanceId: String,
     selectedCore: String,
     version: String,
@@ -1413,12 +1430,8 @@ private suspend fun downloadSelectedServer(
         }
     }
     onProgress(0f, "已找到 " + info.versionLabel + "，正在下载……")
-    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
-    val appFolder = getOrCreateDirectory(root, "MC Server One")
-    val serversFolder = getOrCreateDirectory(appFolder, "servers")
-    val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
-    val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
-    val serverFolder = getOrCreateDirectory(serversFolder, folderName)
+    var serverFolder = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选服务器文件夹")
+    workspaceSegments.forEach { segment -> serverFolder = getOrCreateDirectory(serverFolder, segment) }
     val existingJars = serverFolder.listFiles().filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
     if (existingJars.isNotEmpty() && !replaceExisting) {
         throw IOException("实例 $instanceId 已有服务端核心。请使用“更换服务端核心”入口。")
@@ -1650,10 +1663,12 @@ private suspend fun downloadFileToDocument(
 
 @Throws(IOException::class)
 private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: String, displayName: String, folderName: String = instanceId) {
-    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
-    val appFolder = getOrCreateDirectory(root, "MC Server One")
-    val serversFolder = getOrCreateDirectory(appFolder, "servers")
-    val serverFolder = getOrCreateDirectory(serversFolder, folderName)
+    createServerSkeletonAtWorkspace(context, treeUri, listOf("MC Server One", "servers", folderName))
+}
+
+private fun createServerSkeletonAtWorkspace(context: Context, treeUri: Uri, workspaceSegments: List<String>) {
+    var serverFolder = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选服务器文件夹")
+    workspaceSegments.forEach { segment -> serverFolder = getOrCreateDirectory(serverFolder, segment) }
     listOf("plugins", "mods", "logs", "world", "config").forEach { getOrCreateDirectory(serverFolder, it) }
     writeTextFile(context, serverFolder, "eula.txt",
         "# 请阅读 Minecraft EULA：https://aka.ms/MinecraftEULA\neula=false\n")
