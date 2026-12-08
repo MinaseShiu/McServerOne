@@ -472,9 +472,7 @@ private fun MCServerOneHome(
 
     LaunchedEffect(Unit) {
         javaRuntimeStatus = withContext(Dispatchers.IO) {
-            SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major ->
-                "Java $major：${runCatching { verifyInstalledJava(context, major) }.getOrNull() ?: "尚未安装"}"
-            }
+            SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major -> describeJavaRuntime(context, major) }
         }
     }
 
@@ -1425,7 +1423,7 @@ private fun MCServerOneHome(
                                             }
                                         }
                                         javaRuntimeStatus = withContext(Dispatchers.IO) {
-                                            SUPPORTED_JAVA_VERSIONS.joinToString("\n") { v -> "Java $v：${runCatching { verifyInstalledJava(context, v) }.getOrNull() ?: "尚未安装"}" }
+                                            SUPPORTED_JAVA_VERSIONS.joinToString("\n") { v -> describeJavaRuntime(context, v) }
                                         }
                                         status = "Java $major 运行环境安装完成。"
                                     } catch (error: Exception) {
@@ -1440,9 +1438,7 @@ private fun MCServerOneHome(
                     OutlinedButton(onClick = {
                         scope.launch {
                             javaRuntimeStatus = withContext(Dispatchers.IO) {
-                                SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major ->
-                                    "Java $major：${runCatching { verifyInstalledJava(context, major) }.getOrNull() ?: "尚未安装或校验失败"}"
-                                }
+                                SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major -> describeJavaRuntime(context, major) }
                             }
                         }
                     }, enabled = !isInstallingJava, modifier = Modifier.fillMaxWidth()) { Text("重新检测全部 Java") }
