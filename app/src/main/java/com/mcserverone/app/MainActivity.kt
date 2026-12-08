@@ -78,6 +78,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
@@ -108,6 +109,8 @@ private fun MCServerOneHome() {
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableStateOf("home") }
     var resumeRefreshToken by remember { mutableStateOf(0) }
+    var manualRefreshToken by remember { mutableStateOf(0) }
+    var isManualRefreshPending by remember { mutableStateOf(false) }
     var selectedTreeUri by remember { mutableStateOf<Uri?>(null) }
     var status by remember { mutableStateOf("欢迎使用 MC Server One。先选择服务器文件的保存位置。") }
     var isReady by remember { mutableStateOf(false) }
@@ -122,21 +125,25 @@ private fun MCServerOneHome() {
     var progress by remember { mutableFloatStateOf(0f) }
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
     var instanceIds by remember {
-        mutableStateOf((preferences.getStringSet("instance_ids", setOf("server-001")) ?: setOf("server-001")).toList().sorted().take(5).also {
+        mutableStateOf((preferences.getStringSet("instance_ids", emptySet()) ?: emptySet()).toList().sorted().take(MAX_SERVER_INSTANCES).also {
             preferences.edit().putStringSet("instance_ids", it.toSet()).apply()
         })
     }
     var selectedInstanceId by remember {
-        mutableStateOf((preferences.getString("selected_instance", "server-001") ?: "server-001").takeIf { it in instanceIds } ?: instanceIds.first())
+        mutableStateOf(preferences.getString("selected_instance", null)?.takeIf { it in instanceIds } ?: instanceIds.firstOrNull().orEmpty())
     }
-    var instanceName by remember { mutableStateOf(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId) }
+    var instanceName by remember {
+        mutableStateOf(selectedInstanceId.takeIf { it.isNotBlank() }?.let {
+            preferences.getString("instance_name_$it", it) ?: it
+        }.orEmpty())
+    }
     var showInstanceSheet by remember { mutableStateOf(false) }
     val instanceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var isCheckingDirectory by remember { mutableStateOf(false) }
     var createInstanceDialog by remember { mutableStateOf(false) }
     var deleteInstanceDialog by remember { mutableStateOf(false) }
     var newInstanceName by remember { mutableStateOf("") }
-    var renameInstanceDraft by remember { mutableStateOf(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId) }
+    var renameInstanceDraft by remember { mutableStateOf(instanceName) }
     var availableVersions by remember { mutableStateOf<List<String>>(emptyList()) }
     var isLoadingVersions by remember { mutableStateOf(false) }
     var selectedVersion by remember { mutableStateOf("") }
@@ -158,32 +165,81 @@ private fun MCServerOneHome() {
         onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
     }
 
-    LaunchedEffect(selectedTreeUri, selectedTab, resumeRefreshToken) {
+    LaunchedEffect(
+        selectedTreeUri, selectedTab, resumeRefreshToken, manualRefreshToken,
+        instanceIds, selectedInstanceId, isCheckingDirectory, isDownloading
+    ) {
         val tree = selectedTreeUri
         if (tree != null) {
-            val actualFolders = withContext(Dispatchers.IO) {
-                val root = DocumentFile.fromTreeUri(context, tree) ?: return@withContext null
-                val servers = root.findFile("MC Server One")?.findFile("servers")
-                    ?: return@withContext null
-                servers.listFiles().filter { it.isDirectory }.mapNotNull { it.name }.toSet()
-            }
-            if (actualFolders != null) {
-                val currentIds = instanceIds
-                val surviving = currentIds.filter { id ->
-                    val folder = preferences.getString("instance_folder_$id", id) ?: id
-                    folder in actualFolders
-                }.sorted()
-                val removed = currentIds - surviving.toSet()
-                removed.forEach { id ->
-                    preferences.edit().remove("instance_name_$id").remove("instance_folder_$id").apply()
+            while (true) {
+                val isForeground = lifecycleOwner?.lifecycle?.currentState
+                    ?.isAtLeast(Lifecycle.State.STARTED) ?: true
+                if (isForeground && !isCheckingDirectory && !isDownloading) {
+                    try {
+                        val actualFolders = withContext(Dispatchers.IO) {
+                            val root = DocumentFile.fromTreeUri(context, tree)
+                                ?: return@withContext null
+                            val servers = root.findFile("MC Server One")?.findFile("servers")
+                                ?: return@withContext null
+                            servers.listFiles().filter { it.isDirectory }
+                                .mapNotNull { it.name }.toSet()
+                        }
+                        if (actualFolders != null) {
+                            val sync = reconcileInstances(
+                                currentIds = instanceIds,
+                                selectedId = selectedInstanceId.takeIf { it.isNotBlank() },
+                                actualFolders = actualFolders
+                            ) { id -> preferences.getString("instance_folder_$id", id) ?: id }
+
+                            sync.removedIds.forEach { id ->
+                                preferences.edit().remove("instance_name_$id")
+                                    .remove("instance_folder_$id").apply()
+                            }
+                            sync.instances.filter { it.id in sync.addedIds }.forEach { item ->
+                                preferences.edit().putString("instance_folder_${item.id}", item.folderName)
+                                    .putString("instance_name_${item.id}", item.folderName).apply()
+                            }
+
+                            val updatedIds = sync.instances.map { it.id }
+                            val activeId = sync.selectedId.orEmpty()
+                            instanceIds = updatedIds
+                            selectedInstanceId = activeId
+                            instanceName = if (activeId.isBlank()) "" else
+                                (preferences.getString("instance_name_$activeId", activeId) ?: activeId)
+                            renameInstanceDraft = instanceName
+
+                            val editor = preferences.edit().putStringSet("instance_ids", updatedIds.toSet())
+                            if (activeId.isBlank()) editor.remove("selected_instance")
+                            else editor.putString("selected_instance", activeId)
+                            editor.apply()
+
+                            if (sync.removedIds.isNotEmpty() || sync.addedIds.isNotEmpty()) {
+                                status = buildString {
+                                    append("已同步外部实例文件夹")
+                                    if (sync.removedIds.isNotEmpty()) append("：移除 ${sync.removedIds.size} 个")
+                                    if (sync.addedIds.isNotEmpty()) append("，发现 ${sync.addedIds.size} 个新实例")
+                                    if (sync.ignoredFolderCount > 0) append("；超出 5 个上限的文件夹未导入")
+                                }
+                            }
+                            if (updatedIds.isEmpty() && selectedTab == "detail") selectedTab = "home"
+                            if (isManualRefreshPending) {
+                                val message = if (sync.removedIds.isNotEmpty() || sync.addedIds.isNotEmpty())
+                                    "检测完成，实例列表已同步"
+                                else if (sync.ignoredFolderCount > 0) "检测完成，但实例数量超过 5 个上限"
+                                else "检测完成，实例文件夹没有变化"
+                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                isManualRefreshPending = false
+                            }
+                        }
+                    } catch (error: Exception) {
+                        if (isManualRefreshPending) {
+                            status = "检测实例文件夹失败：${error.message ?: "无法读取存储目录"}"
+                            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                            isManualRefreshPending = false
+                        }
+                    }
                 }
-                instanceIds = surviving
-                val activeId = selectedInstanceId.takeIf { it in surviving } ?: surviving.firstOrNull() ?: "server-001"
-                selectedInstanceId = activeId
-                instanceName = preferences.getString("instance_name_$activeId", activeId) ?: activeId
-                renameInstanceDraft = instanceName
-                preferences.edit().putStringSet("instance_ids", surviving.toSet()).putString("selected_instance", activeId).apply()
-                if (removed.isNotEmpty()) status = "已同步存储目录：清理了 ${removed.size} 个已不存在的实例记录。"
+                delay(2500)
             }
         }
     }
@@ -327,10 +383,11 @@ private fun MCServerOneHome() {
                                     .apply()
                             }
                             val previousSelected = preferences.getString("selected_instance", null)
-                            val activeId = previousSelected?.takeIf { it in finalIds } ?: finalIds.first()
+                            val activeId = previousSelected?.takeIf { it in finalIds } ?: finalIds.firstOrNull().orEmpty()
                             instanceIds = finalIds
                             selectedInstanceId = activeId
-                            instanceName = preferences.getString("instance_name_$activeId", activeId) ?: activeId
+                            instanceName = if (activeId.isBlank()) "" else
+                                (preferences.getString("instance_name_$activeId", activeId) ?: activeId)
                             renameInstanceDraft = instanceName
                             preferences.edit()
                                 .putStringSet("instance_ids", finalIds.toSet())
@@ -339,6 +396,11 @@ private fun MCServerOneHome() {
                             status = "已扫描并恢复 ${finalIds.size} 个实例，原有服务器文件未做修改。"
                             Toast.makeText(context, "已恢复 ${finalIds.size} 个实例", Toast.LENGTH_LONG).show()
                         } else {
+                            instanceIds = emptyList()
+                            selectedInstanceId = ""
+                            instanceName = ""
+                            renameInstanceDraft = ""
+                            preferences.edit().putStringSet("instance_ids", emptySet()).remove("selected_instance").apply()
                             status = "已连接存储位置，暂未发现旧实例。可以创建新实例。"
                             Toast.makeText(context, "未发现已有实例文件夹", Toast.LENGTH_SHORT).show()
                         }
@@ -402,18 +464,19 @@ private fun MCServerOneHome() {
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
                         Text(
-                            preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId,
+                            if (instanceIds.isEmpty()) "暂无实例" else
+                                (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        OutlinedButton(onClick = { selectedTab = "instances" }) { Text("切换") }
+                        OutlinedButton(onClick = { selectedTab = "instances" }, enabled = instanceIds.isNotEmpty()) { Text("切换") }
                     }
                     Text(
                         if (hasServerJar) {
                             (installedCore ?: "核心类型未知") + " · " + (installedVersion ?: "版本未知") + (installedBuild?.let { " · Build $it" } ?: "")
                         } else {
-                            "尚未安装核心 · 下载选择：" + core + " " + selectedVersion.ifBlank { "未选择版本" }
+                            "尚未安装服务端核心"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -518,6 +581,13 @@ private fun MCServerOneHome() {
                 }
                 Text(if (isReady) "已选择保存位置" else "尚未选择保存位置")
                 Text("服务器实例", fontWeight = FontWeight.Medium)
+                OutlinedButton(
+                    onClick = { isManualRefreshPending = true; manualRefreshToken++ },
+                    enabled = isReady && !isManualRefreshPending && !isCheckingDirectory && !isDownloading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isManualRefreshPending) "正在检测实例文件夹…" else "立即检测实例文件夹")
+                }
                 OutlinedButton(
                     onClick = { showInstanceSheet = true },
                     modifier = Modifier.fillMaxWidth()
