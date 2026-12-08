@@ -83,7 +83,7 @@ private fun copyDirectory(context: Context, source: DocumentFile, destination: F
     for (child in children) {
         val name = child.name ?: throw IOException("发现没有文件名的项目，已停止导入")
         if (name.isBlank() || name == "." || name == ".." ||
-            name.contains("/") || name.contains("\\\\") ||
+            name.contains("/") || name.contains("\\") ||
             name.any { it.code < 32 }
         ) {
             throw IOException("原实例中包含不安全的文件名：$name")
