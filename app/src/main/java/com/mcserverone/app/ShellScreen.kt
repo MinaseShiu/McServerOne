@@ -1,10 +1,8 @@
 package com.mcserverone.app
 
-import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -18,10 +16,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,113 +27,128 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.documentfile.provider.DocumentFile
 
 @Composable
-internal fun ShellScreen() {
+internal fun ShellScreen(
+    instanceId: String,
+    instanceName: String,
+    defaultTreeUri: Uri?,
+    defaultFolderName: String,
+    preferences: android.content.SharedPreferences
+) {
     val context = LocalContext.current
-    val session = remember { ShellSession(context) }
-    var command by remember { mutableStateOf("") }
-    var externalAccess by remember { mutableStateOf(session.hasExternalAccess()) }
-    var output by remember {
+    var customTreeUri by remember(instanceId) {
+        mutableStateOf(preferences.getString("instance_workspace_uri_$instanceId", null)?.let(Uri::parse))
+    }
+    var customTreeName by remember(instanceId) {
+        mutableStateOf(preferences.getString("instance_workspace_name_$instanceId", null).orEmpty())
+    }
+    val effectiveTreeUri = customTreeUri ?: defaultTreeUri
+    val rootSegments = if (customTreeUri != null) emptyList() else
+        listOf("MC Server One", "servers", defaultFolderName).filter { it.isNotBlank() }
+    val session = remember(context, instanceId, effectiveTreeUri, rootSegments) {
+        if (instanceId.isBlank()) null else ShellSession(context, instanceId, effectiveTreeUri, rootSegments)
+    }
+    var command by remember(instanceId, customTreeUri) { mutableStateOf("") }
+    var output by remember(instanceId, customTreeUri, defaultTreeUri) {
         mutableStateOf(
             listOf(
-                "MC Server One 轻量终端",
-                "默认目录：应用私有目录",
-                "输入 help 查看命令。"
+                "MC Server One 实例终端",
+                if (instanceId.isBlank()) "请先创建或选择一个实例。"
+                else "当前实例：$instanceName（$instanceId）",
+                session?.execute("pwd")?.output ?: "请先选择存储位置或绑定服务器文件夹。"
             )
         )
     }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        externalAccess = session.hasExternalAccess()
-        output = output + if (externalAccess) {
-            "已获得外部存储访问权限。"
-        } else {
-            "尚未获得外部存储访问权限。"
-        }
-    }
+    var bindingMessage by remember(instanceId) { mutableStateOf("") }
 
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                externalAccess = session.hasExternalAccess()
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                val folder = DocumentFile.fromTreeUri(context, uri)
+                    ?: throw IllegalStateException("无法读取所选文件夹")
+                if (!folder.isDirectory || !folder.canRead()) throw IllegalStateException("所选位置不是可读取的文件夹")
+                customTreeUri = uri
+                customTreeName = folder.name ?: "已选择的服务器文件夹"
+                preferences.edit()
+                    .putString("instance_workspace_uri_$instanceId", uri.toString())
+                    .putString("instance_workspace_name_$instanceId", customTreeName)
+                    .apply()
+                bindingMessage = "已将所选文件夹绑定到当前实例。原文件不会移动或复制。"
+                output = listOf(
+                    "MC Server One 实例终端",
+                    "当前实例：$instanceName（$instanceId）",
+                    "已绑定目录：$customTreeName",
+                    "绑定已更新；执行 pwd 查看目录。"
+                )
+            } catch (error: Exception) {
+                bindingMessage = "绑定失败：${error.message ?: "无法取得文件夹访问权限"}"
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun runCommand() {
         val entered = command.trim()
         if (entered.isEmpty()) return
-        val result = session.execute(entered)
-        output = if (result.clearScreen) {
-            listOf("终端已清空。")
-        } else {
-            (output + "$ ${entered}" + result.output).takeLast(160)
-        }
+        val result = session?.execute(entered) ?: ShellCommandResult("请先创建或选择一个实例。")
+        output = if (result.clearScreen) listOf("终端已清空。")
+        else (output + "$ $entered" + result.output).takeLast(160)
         command = ""
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("轻量终端", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "可以在应用私有目录和已授权的 Android 共享存储目录之间切换。这里的命令由应用内置处理，不会执行任意系统程序。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    if (externalAccess) "外部存储：已授权" else "外部存储：未授权",
-                    style = MaterialTheme.typography.titleSmall
-                )
-                when {
-                    Build.VERSION.SDK_INT >= 30 && !externalAccess -> {
-                        Text("Android 11 及以上需要在系统设置中单独授予“所有文件访问”权限。")
-                        Button(
-                            onClick = {
-                                val intent = Intent(
-                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                    Uri.parse("package:${context.packageName}")
-                                )
-                                runCatching { context.startActivity(intent) }.onFailure {
-                                    context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("前往授权外部存储") }
-                    }
-                    Build.VERSION.SDK_INT <= 28 && !externalAccess -> {
-                        Text("Android 8/9 需要授予读取和写入共享存储权限。")
-                        Button(
-                            onClick = {
-                                permissionLauncher.launch(
-                                    arrayOf(
-                                        Manifest.permission.READ_EXTERNAL_STORAGE,
-                                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+        Text("实例终端", style = MaterialTheme.typography.titleLarge)
+        if (instanceId.isBlank()) {
+            Text("请先创建或选择服务器实例。", color = MaterialTheme.colorScheme.error)
+        } else {
+            Text(
+                "终端已绑定当前选中的实例。所有命令只能访问该实例的服务器目录及其子目录。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("当前实例：$instanceName", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (customTreeUri != null) "自定义绑定目录：$customTreeName"
+                        else if (defaultTreeUri != null) "默认实例目录：MC Server One/servers/$defaultFolderName"
+                        else "尚未设置默认存储位置",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.weight(1f)) {
+                            Text("绑定服务器文件夹")
+                        }
+                        if (customTreeUri != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    preferences.edit().remove("instance_workspace_uri_$instanceId")
+                                        .remove("instance_workspace_name_$instanceId").apply()
+                                    customTreeUri = null
+                                    customTreeName = ""
+                                    bindingMessage = "已恢复使用应用默认实例目录。"
+                                    output = listOf(
+                                        "MC Server One 实例终端",
+                                        "当前实例：$instanceName（$instanceId）",
+                                        "已恢复默认实例目录。"
                                     )
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("申请外部存储权限") }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("恢复默认") }
+                        }
                     }
-                    Build.VERSION.SDK_INT == 29 -> {
-                        Text("Android 10 的分区存储限制了直接路径访问。当前版本可使用私有目录；SAF 导入功能仍可作为备用方式。")
-                    }
-                    else -> {
-                        Text("外部目录可通过绝对路径访问，例如 /storage/emulated/0/Minecraft。")
-                    }
+                    if (bindingMessage.isNotBlank()) Text(bindingMessage, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
         Text(
-            "当前目录：${session.currentDirectory.canonicalPath}",
+            "当前目录：${session?.currentDirectoryDisplay ?: "未绑定"}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary
         )
@@ -154,14 +167,17 @@ internal fun ShellScreen() {
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 label = { Text("输入命令") },
-                placeholder = { Text("例如 cd /storage/emulated/0") }
+                placeholder = { Text("例如 cd world") },
+                enabled = session != null && effectiveTreeUri != null
             )
-            Button(onClick = { runCommand() }, modifier = Modifier.padding(top = 8.dp)) {
-                Text("执行")
-            }
+            Button(
+                onClick = { runCommand() },
+                modifier = Modifier.padding(top = 8.dp),
+                enabled = session != null && effectiveTreeUri != null
+            ) { Text("执行") }
         }
         Text(
-            "目前支持 pwd、cd、ls、mkdir、touch、cat、clear、help。暂不支持任意 Shell 脚本或命令执行。",
+            "支持 pwd、cd、ls、mkdir、touch、cat、clear、help。终端不会执行任意系统命令；cd 无法离开当前实例根目录。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
