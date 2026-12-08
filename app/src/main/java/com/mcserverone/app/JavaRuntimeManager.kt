@@ -27,8 +27,8 @@ private data class JavaRuntimeSpec(
 private val JAVA_RUNTIME_SPECS = mapOf(
     8 to JavaRuntimeSpec(
         8,
-        "https://github.com/BattlyLauncher/battly-openjdk-build/releases/download/last-release/jre8-android-arm64.tar.xz",
-        "9a59124d9791957d55c68be664ab76831f336cf2e1e1cd4414220c6fdbf0e06d"
+        "https://github.com/Project-crafting/openjdk-android-hostcraft/releases/download/openjdk-2026.11.01-0456/jre-8-aarch64.tar.xz",
+        "2e426aa2e4e6cf245903e8c70719c9f74152affa994ff6c0eac8cbf1136750e7"
     ),
     17 to JavaRuntimeSpec(
         17,
