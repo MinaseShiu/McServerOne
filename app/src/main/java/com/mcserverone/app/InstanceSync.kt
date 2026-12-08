@@ -49,7 +49,8 @@ internal fun reconcileInstances(
         }
         val nextNumber = (1..999).firstOrNull { number ->
             ("server-" + number.toString().padStart(3, '0')) !in allocatedIds
-        } ?: run {
+        }
+        if (nextNumber == null) {
             ignored++
             continue
         }
