@@ -877,7 +877,10 @@ private fun MCServerOneHome() {
                     onClick = {
                         val tree = selectedTreeUri
                         val id = selectedInstanceId
-                        if (tree == null || id.isBlank()) {
+                        val customWorkspaceUri = if (id.isBlank()) null else
+                            preferences.getString("instance_workspace_uri_$id", null)?.let(Uri::parse)
+                        val sourceUri = customWorkspaceUri ?: tree
+                        if (sourceUri == null || id.isBlank()) {
                             Toast.makeText(context, "请先选择存储位置和实例", Toast.LENGTH_SHORT).show()
                         } else {
                             scope.launch {
@@ -885,13 +888,13 @@ private fun MCServerOneHome() {
                                 status = "正在安全导入实例 $id；原文件夹不会被修改……"
                                 try {
                                     val imported = withContext(Dispatchers.IO) {
-                                        val root = DocumentFile.fromTreeUri(context, tree)
+                                        val root = DocumentFile.fromTreeUri(context, sourceUri)
                                             ?: throw IOException("无法访问原存储位置")
-                                        val source = root.findFile("MC Server One")
-                                            ?.findFile("servers")
-                                            ?.findFile(
-                                                preferences.getString("instance_folder_$id", id) ?: id
-                                            ) ?: throw IOException("找不到原实例文件夹")
+                                        val source = if (customWorkspaceUri != null) root else {
+                                            root.findFile("MC Server One")
+                                                ?.findFile("servers")
+                                                ?.findFile(preferences.getString("instance_folder_$id", id) ?: id)
+                                        } ?: throw IOException("找不到当前实例服务器文件夹")
                                         importSafInstanceToInternal(context, source, id)
                                     }
                                     status = "实例已完整复制并通过 SHA-256 校验，内部目录已就绪。原 SAF 文件夹仍完整保留。"
@@ -1230,7 +1233,7 @@ private fun MCServerOneHome() {
             AlertDialog(
                 onDismissRequest = { deleteInstanceDialog = false },
                 title = { Text("删除服务器实例？") },
-                text = { Text("将删除 " + selectedInstanceId + " 的实例目录及其中全部文件，包括世界、模组和配置。此操作无法撤销，请先备份。") },
+                text = { Text("将删除 " + selectedInstanceId + " 的应用默认实例目录及其中全部文件。若绑定了自定义服务器文件夹，为防止误删外部数据，该自定义文件夹不会自动删除。此操作无法撤销，请先备份。") },
                 confirmButton = { Button(onClick = {
                     deleteInstanceDialog = false
                     val tree = selectedTreeUri
