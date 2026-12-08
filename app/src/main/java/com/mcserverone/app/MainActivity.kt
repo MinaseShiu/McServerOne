@@ -730,7 +730,9 @@ private fun MCServerOneHome(
                         ) { Text("›", style = MaterialTheme.typography.titleLarge) }
                     }
                     Text(
-                        if (hasServerJar) {
+                        if (ServerRuntimeState.activeInstanceId != null && ServerRuntimeState.activeInstanceId != selectedInstanceId) {
+                            "运行实例：" + (preferences.getString("instance_name_${ServerRuntimeState.activeInstanceId}", ServerRuntimeState.activeInstanceId) ?: ServerRuntimeState.activeInstanceId)
+                        } else if (hasServerJar) {
                             (installedCore ?: "核心类型未知") + " · " + (installedVersion ?: "版本未知") + (installedBuild?.let { " · Build $it" } ?: "")
                         } else {
                             "尚未安装服务端核心"
@@ -1427,7 +1429,7 @@ private fun MCServerOneHome(
                             val targets = selectedDeleteIds.toList()
                             if (tree == null) {
                                 Toast.makeText(context, "请先选择保存位置", Toast.LENGTH_SHORT).show()
-                            } else if (selectedInstanceId in selectedDeleteIds && (ServerRuntimeState.running || ServerRuntimeState.starting)) {
+                            } else if ((ServerRuntimeState.activeInstanceId ?: selectedInstanceId) in selectedDeleteIds && (ServerRuntimeState.running || ServerRuntimeState.starting)) {
                                 Toast.makeText(context, "请先停止当前运行中的服务器，再删除实例", Toast.LENGTH_LONG).show()
                             } else {
                                 scope.launch {
