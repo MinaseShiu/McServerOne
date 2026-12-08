@@ -37,11 +37,18 @@ jobs:
       - name: Restore private APK signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mcserverone-release.p12"
+            if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+              echo "::error::Signing key password or alias secret is missing."
+              exit 1
+            fi
+            printf '%s' "$KEYSTORE_BASE64" | python3 -c 'import base64,sys; s=sys.stdin.read(); s="".join(s.split()); data=base64.b64decode(s, validate=True); open(sys.argv[1],"wb").write(data)' "$RUNNER_TEMP/mcserverone-release.p12"
             chmod 600 "$RUNNER_TEMP/mcserverone-release.p12"
-            echo "Persistent APK signing key restored."
+            keytool -list -keystore "$RUNNER_TEMP/mcserverone-release.p12" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+            echo "Persistent APK signing key restored and verified."
           else
             echo "No persistent signing key secret found; using the default debug key."
           fi
