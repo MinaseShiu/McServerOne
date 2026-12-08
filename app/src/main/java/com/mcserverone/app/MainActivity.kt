@@ -380,25 +380,25 @@ private fun MCServerOneHome() {
                                 ?.take(MAX_SERVER_INSTANCES)
                                 .orEmpty()
                         }
-                        val previousIds = preferences.getStringSet("instance_ids", emptySet()).orEmpty()
-                        val folderById = mutableMapOf<String, String>()
-                        val usedFolders = mutableSetOf<String>()
-                        previousIds.forEach { id ->
-                            val folder = preferences.getString("instance_folder_$id", id) ?: id
-                            if (folder in restored && usedFolders.add(folder)) folderById[id] = folder
+                        val previousIds = preferences.getStringSet("instance_ids", emptySet()).orEmpty().toList()
+                        val previousSelected = preferences.getString("selected_instance", null)
+                        val sync = reconcileInstances(
+                            currentIds = previousIds,
+                            selectedId = previousSelected,
+                            actualFolders = restored.toSet()
+                        ) { id ->
+                            preferences.getString("instance_folder_$id", id) ?: id
                         }
-                        val recoveredIds = folderById.keys.toMutableList()
-                        restored.filterNot { it in usedFolders }.forEach { folder ->
-                            val next = (1..999).firstOrNull { n ->
-                                val candidate = "server-" + n.toString().padStart(3, '0')
-                                candidate !in recoveredIds
-                            } ?: return@forEach
-                            val id = "server-" + next.toString().padStart(3, '0')
-                            recoveredIds.add(id)
-                            folderById[id] = folder
-                            usedFolders.add(folder)
+                        sync.removedIds.forEach { id ->
+                            preferences.edit().remove("instance_name_$id")
+                                .remove("instance_folder_$id").apply()
                         }
-                        val finalIds = recoveredIds.sorted()
+                        sync.instances.filter { it.id in sync.addedIds }.forEach { item ->
+                            preferences.edit().putString("instance_folder_${item.id}", item.folderName)
+                                .putString("instance_name_${item.id}", item.folderName).apply()
+                        }
+                        val finalIds = sync.instances.map { it.id }
+                        val activeId = sync.selectedId.orEmpty()
                         if (finalIds.isNotEmpty()) {
                             finalIds.forEach { id ->
                                 val folder = folderById[id] ?: id
@@ -407,18 +407,16 @@ private fun MCServerOneHome() {
                                     .putString("instance_name_$id", folder)
                                     .apply()
                             }
-                            val previousSelected = preferences.getString("selected_instance", null)
-                            val activeId = previousSelected?.takeIf { it in finalIds } ?: finalIds.firstOrNull().orEmpty()
                             instanceIds = finalIds
                             selectedInstanceId = activeId
                             instanceName = if (activeId.isBlank()) "" else
                                 (preferences.getString("instance_name_$activeId", activeId) ?: activeId)
                             renameInstanceDraft = instanceName
-                            preferences.edit()
-                                .putStringSet("instance_ids", finalIds.toSet())
-                                .putString("selected_instance", activeId)
-                                .apply()
-                            status = "已扫描并恢复 ${finalIds.size} 个实例，原有服务器文件未做修改。"
+                            val editor = preferences.edit().putStringSet("instance_ids", finalIds.toSet())
+                            if (activeId.isBlank()) editor.remove("selected_instance")
+                            else editor.putString("selected_instance", activeId)
+                            editor.apply()
+                            status = "已扫描并同步 ${finalIds.size} 个实例，原有服务器文件未做修改。"
                             Toast.makeText(context, "已恢复 ${finalIds.size} 个实例", Toast.LENGTH_LONG).show()
                         } else {
                             instanceIds = emptyList()
