@@ -162,6 +162,14 @@ internal suspend fun installJava21(
                         output.parentFile?.mkdirs()
                         Files.createSymbolicLink(output.toPath(), Paths.get(linkName))
                     }
+                    entry.isLink -> {
+                        val target = File(staging, entry.linkName).canonicalFile
+                        if (!target.toPath().startsWith(rootPath) || !target.exists()) {
+                            throw IOException("Java 压缩包包含无效硬链接")
+                        }
+                        output.parentFile?.mkdirs()
+                        Files.createLink(output.toPath(), target.toPath())
+                    }
                     entry.isFile -> {
                         output.parentFile?.mkdirs()
                         BufferedOutputStream(FileOutputStream(output)).use { stream ->
