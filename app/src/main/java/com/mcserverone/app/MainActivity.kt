@@ -158,6 +158,10 @@ private fun MCServerOneHome() {
     var isLoadingBuilds by remember { mutableStateOf(false) }
     var selectedBuildId by remember { mutableStateOf(-1) }
     var buildMenuExpanded by remember { mutableStateOf(false) }
+    var loaderVersions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedLoaderVersion by remember { mutableStateOf("") }
+    var isLoadingLoaderVersions by remember { mutableStateOf(false) }
+    var loaderMenuExpanded by remember { mutableStateOf(false) }
     var downloadSource by remember { mutableStateOf(preferences.getString("source", "official") ?: "official") }
     var customDownloadTemplate by remember { mutableStateOf(preferences.getString("custom_template", "") ?: "") }
 
@@ -362,12 +366,19 @@ private fun MCServerOneHome() {
         selectedBuildId = -1
         try {
             val versions = withContext(Dispatchers.IO) {
-                if (core == "Vanilla") getVanillaVersions() else getPaperVersions()
+                when (core) {
+                    "Vanilla" -> getVanillaVersions()
+                    "Paper" -> getPaperVersions()
+                    "Fabric", "Quilt" -> ServerCoreCatalog.gameVersions(core)
+                    else -> emptyList()
+                }
             }
             availableVersions = versions
             selectedVersion = versions.firstOrNull().orEmpty()
             versionSearch = ""
-            if (versions.isEmpty()) status = "暂时无法获取 " + core + " 版本列表。"
+            if (versions.isEmpty()) status = if (core == "Forge" || core == "NeoForge")
+                "$core 安装器需要 Java 安装执行引擎，当前版本暂未开放安装。"
+            else "暂时无法获取 " + core + " 版本列表。"
         } catch (error: Exception) {
             status = "获取版本列表失败：" + (error.message ?: "网络错误")
         } finally {
@@ -376,6 +387,27 @@ private fun MCServerOneHome() {
     }
 
     LaunchedEffect(core, selectedVersion) {
+        if (core == "Fabric" || core == "Quilt") {
+            isLoadingLoaderVersions = true
+            loaderVersions = emptyList()
+            selectedLoaderVersion = ""
+            try {
+                val versions = withContext(Dispatchers.IO) {
+                    ServerCoreCatalog.loaderVersions(core, selectedVersion)
+                }
+                loaderVersions = versions
+                selectedLoaderVersion = versions.firstOrNull().orEmpty()
+                if (versions.isEmpty()) status = "$core 在 Minecraft $selectedVersion 暂无可用加载器版本。"
+            } catch (error: Exception) {
+                status = "获取 $core 加载器版本失败：${error.message ?: "网络错误"}"
+            } finally {
+                isLoadingLoaderVersions = false
+            }
+        } else {
+            loaderVersions = emptyList()
+            selectedLoaderVersion = ""
+            isLoadingLoaderVersions = false
+        }
         if (core != "Paper" || selectedVersion.isBlank()) {
             paperBuilds = emptyList()
             selectedBuildId = -1
@@ -742,13 +774,31 @@ private fun MCServerOneHome() {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("选择核心、Minecraft 版本和下载源后，将对应服务端 JAR 下载到 $selectedInstanceId。每个实例只允许一个服务端核心 JAR。")
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    RadioButton(selected = core == "Vanilla", onClick = { core = "Vanilla" }, enabled = !isDownloading)
-                    Text("Vanilla（Mojang 官方）")
+                val coreOptions = listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt")
+                coreOptions.forEach { option ->
+                    val installerPending = option == "Forge" || option == "NeoForge"
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = core == option,
+                            onClick = { if (!installerPending) core = option },
+                            enabled = !isDownloading && !installerPending
+                        )
+                        Text(option + when (option) {
+                            "Vanilla" -> "（Mojang 官方）"
+                            "Paper" -> "（PaperMC 官方）"
+                            "Fabric" -> "（轻量模组加载器）"
+                            "Forge" -> "（安装器执行引擎待接入）"
+                            "NeoForge" -> "（安装器执行引擎待接入）"
+                            else -> "（Quilt 模组加载器）"
+                        }, color = if (installerPending) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                    }
                 }
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    RadioButton(selected = core == "Paper", onClick = { core = "Paper" }, enabled = !isDownloading)
-                    Text("Paper（PaperMC 官方）")
+                if (core == "Forge" || core == "NeoForge") {
+                    Text(
+                        "$core 需要运行官方 Java 安装器并解析其依赖。为避免只下载安装器却误报安装成功，此类型暂时显示为预留状态。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
 
                 Text("Minecraft 版本", fontWeight = FontWeight.Medium)
@@ -781,6 +831,36 @@ private fun MCServerOneHome() {
                                 versionMenuExpanded = false
                             }
                         )
+                    }
+                }
+                if (core == "Fabric" || core == "Quilt") {
+                    Text("$core 加载器版本", fontWeight = FontWeight.Medium)
+                    OutlinedButton(
+                        onClick = { loaderMenuExpanded = true },
+                        enabled = loaderVersions.isNotEmpty() && !isDownloading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            when {
+                                isLoadingLoaderVersions -> "正在加载加载器版本…"
+                                selectedLoaderVersion.isNotBlank() -> "加载器版本：$selectedLoaderVersion"
+                                else -> "暂无可用加载器版本"
+                            }
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = loaderMenuExpanded,
+                        onDismissRequest = { loaderMenuExpanded = false }
+                    ) {
+                        loaderVersions.take(100).forEach { loaderVersion ->
+                            DropdownMenuItem(
+                                text = { Text(loaderVersion) },
+                                onClick = {
+                                    selectedLoaderVersion = loaderVersion
+                                    loaderMenuExpanded = false
+                                }
+                            )
+                        }
                     }
                 }
                 if (core == "Paper") {
@@ -903,7 +983,7 @@ private fun MCServerOneHome() {
                                 try {
                                     val result = downloadSelectedServer(
                                         context, uri, selectedInstanceId, core, selectedVersion, selectedBuildId,
-                                        downloadSource, customDownloadTemplate
+                                        selectedLoaderVersion, downloadSource, customDownloadTemplate
                                     ) { value, message ->
                                         progress = value
                                         status = message
@@ -925,9 +1005,13 @@ private fun MCServerOneHome() {
                         }
                     },
                     enabled = isReady && instanceIds.isNotEmpty() && !isDownloading && selectedVersion.isNotBlank() &&
-                        !isLoadingVersions && (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
+                        !isLoadingVersions &&
+                        (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
+                        ((core != "Fabric" && core != "Quilt") || (!isLoadingLoaderVersions && selectedLoaderVersion.isNotBlank())) &&
+                        core != "Forge" && core != "NeoForge" &&
                         (downloadSource != "custom" || customDownloadTemplate.contains("{file}")) &&
-                        (core != "Paper" || downloadSource != "bmclapi"),
+                        (core != "Paper" || downloadSource != "bmclapi") &&
+                        (core == "Vanilla" || downloadSource != "bmclapi"),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (isDownloading) "正在下载…" else "下载所选版本")
@@ -1022,7 +1106,7 @@ private fun MCServerOneHome() {
                     Text("关于 MC Server One", style = MaterialTheme.typography.titleSmall)
                     Text("面向 Android ARM64 的 Minecraft Java 服务端管理工具。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("应用版本：${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("当前支持 Vanilla 与 Paper 核心下载。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("当前可安装 Vanilla、Paper、Fabric 与 Quilt；Forge 和 NeoForge 将在 Java 安装执行引擎接入后开放。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -1216,6 +1300,7 @@ private suspend fun downloadSelectedServer(
     selectedCore: String,
     version: String,
     buildId: Int,
+    loaderVersion: String,
     source: String,
     customTemplate: String,
     onProgress: suspend (Float, String) -> Unit
@@ -1224,7 +1309,14 @@ private suspend fun downloadSelectedServer(
         when (selectedCore) {
             "Vanilla" -> getVanillaDownload(version, source, customTemplate)
             "Paper" -> getPaperDownload(version, buildId, source, customTemplate)
-            else -> throw IOException("不支持的服务端核心")
+            "Fabric", "Quilt" -> {
+                val artifact = ServerCoreCatalog.serverArtifact(selectedCore, version, loaderVersion)
+                ServerDownload(
+                    artifact.url, artifact.fileName,
+                    "$selectedCore $version loader ${artifact.loaderVersion}"
+                )
+            }
+            else -> throw IOException("$selectedCore 安装器执行引擎尚未接入")
         }
     }
     onProgress(0f, "已找到 " + info.versionLabel + "，正在下载……")
@@ -1242,6 +1334,7 @@ private suspend fun downloadSelectedServer(
         put("core", selectedCore)
         put("minecraftVersion", version)
         if (selectedCore == "Paper") put("build", buildId)
+        if (selectedCore == "Fabric" || selectedCore == "Quilt") put("loaderVersion", loaderVersion)
         put("jarFile", info.fileName)
         put("downloadedAt", System.currentTimeMillis())
         put("source", source)
