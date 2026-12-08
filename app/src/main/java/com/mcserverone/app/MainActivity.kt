@@ -196,6 +196,7 @@ private fun MCServerOneHome(
     var selectedInstanceId by remember {
         mutableStateOf(preferences.getString("selected_instance", null)?.takeIf { it in instanceIds } ?: instanceIds.firstOrNull().orEmpty())
     }
+    var configInstanceId by remember { mutableStateOf(selectedInstanceId) }
     var instanceName by remember {
         mutableStateOf(selectedInstanceId.takeIf { it.isNotBlank() }?.let {
             preferences.getString("instance_name_$it", it) ?: it
@@ -387,7 +388,8 @@ private fun MCServerOneHome(
         }
     }
 
-    LaunchedEffect(selectedTreeUri, selectedInstanceId) {
+    LaunchedEffect(selectedTreeUri, selectedInstanceId, configInstanceId, selectedTab) {
+        val dataInstanceId = if (selectedTab == "detail") configInstanceId else selectedInstanceId
         val tree = selectedTreeUri
         if (tree == null) {
             hasServerFolder = false
@@ -401,7 +403,7 @@ private fun MCServerOneHome(
                 val root = DocumentFile.fromTreeUri(context, tree)
                 val appFolder = root?.findFile("MC Server One")
                 val serversFolder = appFolder?.findFile("servers")
-                val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
+                val folderName = preferences.getString("instance_folder_$dataInstanceId", dataInstanceId) ?: dataInstanceId
                 val serverFolder = serversFolder?.findFile(folderName)
                 val jarNames = serverFolder?.listFiles()
                     ?.filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
@@ -711,53 +713,45 @@ private fun MCServerOneHome(
             Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
         if (tab == "home") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Card(
+                    modifier = Modifier.weight(1f).clickable(enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { showInstanceSheet = true },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = MaterialTheme.shapes.large
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            if (!isReady) "未连接存储位置" else if (instanceIds.isEmpty()) "暂无实例"
+                            else preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                val selectedIsRunning = ServerRuntimeState.running && ServerRuntimeState.activeInstanceId == selectedInstanceId
+                Text(
+                    if (selectedIsRunning) "运行中" else "离线",
+                    color = if (selectedIsRunning) Color(0xFF20C96B) else Color(0xFFE34B4B),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("当前实例", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        Text(
-                            if (!isReady) "未连接存储位置" else if (instanceIds.isEmpty()) "暂无实例" else
-                                (ServerRuntimeState.activeInstanceId ?: selectedInstanceId).let { activeId ->
-                                    preferences.getString("instance_name_$activeId", activeId) ?: activeId
-                                },
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        val isCurrentRunning = ServerRuntimeState.running || ServerRuntimeState.starting
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            androidx.compose.material3.Surface(
-                                modifier = Modifier.height(10.dp).width(10.dp),
-                                shape = CircleShape,
-                                color = if (isCurrentRunning) Color(0xFF25D366) else MaterialTheme.colorScheme.outline
-                            ) {}
-                            Text(if (isCurrentRunning) "运行中" else "已停止", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge)
-                        }
-                        OutlinedButton(
-                            onClick = { showInstanceSheet = true },
-                            enabled = isReady && instanceIds.isNotEmpty() && !isDownloading
-                        ) { Text("›", style = MaterialTheme.typography.titleLarge) }
-                    }
-                    Text(
-                        if (ServerRuntimeState.activeInstanceId != null && ServerRuntimeState.activeInstanceId != selectedInstanceId) {
-                            "运行实例：" + (preferences.getString("instance_name_${ServerRuntimeState.activeInstanceId}", ServerRuntimeState.activeInstanceId) ?: ServerRuntimeState.activeInstanceId)
-                        } else if (hasServerJar) {
-                            (installedCore ?: "核心类型未知") + " · " + (installedVersion ?: "版本未知") + (installedBuild?.let { " · Build $it" } ?: "")
-                        } else {
-                            "尚未安装服务端核心"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.18f))
                     when {
                         isCheckingDirectory -> {
                             Text("正在准备实例目录…", color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -861,23 +855,13 @@ private fun MCServerOneHome(
                     }
                 }
             }
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("快捷管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.weight(1f)) { Text("实例管理") }
-                        OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.weight(1f)) { Text("下载中心") }
-                    }
-                    Text("文件、模组、插件和世界管理入口将在后续 UI 阶段逐步完善。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
         }
         if (tab == "detail") {
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("实例详情", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text("实例编号：$selectedInstanceId", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(preferences.getString("instance_name_$configInstanceId", configInstanceId) ?: configInstanceId, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("实例编号：$configInstanceId", color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(if (hasServerJar) "服务端核心已安装" else if (hasServerFolder) "实例目录已准备，尚未安装核心" else "实例目录尚未创建", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
@@ -888,10 +872,10 @@ private fun MCServerOneHome(
                     DetailInfoRow("服务端核心", if (hasServerJar) installedCore ?: "未知" else "未安装")
                     DetailInfoRow("Minecraft 版本", if (hasServerJar) installedVersion ?: "未知（旧版本未记录安装信息）" else "未安装")
                     if (installedBuild != null) DetailInfoRow("Paper Build", installedBuild.toString())
-                    DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)
+                    DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId)
                     DetailInfoRow(
                         "运行状态",
-                        if (ServerRuntimeState.activeInstanceId == selectedInstanceId) ServerRuntimeState.status
+                        if (ServerRuntimeState.activeInstanceId == configInstanceId) ServerRuntimeState.status
                         else if (ServerRuntimeState.activeInstanceId != null) "其他实例运行中：" + (preferences.getString("instance_name_${ServerRuntimeState.activeInstanceId}", ServerRuntimeState.activeInstanceId) ?: ServerRuntimeState.activeInstanceId)
                         else "当前实例未运行"
                     )
@@ -964,17 +948,15 @@ private fun MCServerOneHome(
             } else {
                 instanceIds.forEach { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
-                    val isCurrent = id == selectedInstanceId
+                    val isCurrent = id == configInstanceId
                     Card(
                         modifier = Modifier.fillMaxWidth().combinedClickable(
                             onClick = {
                                 if (isDeleteSelectionMode) {
                                     selectedDeleteIds = if (id in selectedDeleteIds) selectedDeleteIds - id else selectedDeleteIds + id
                                 } else {
-                                    selectedInstanceId = id
-                                    instanceName = displayName
+                                    configInstanceId = id
                                     renameInstanceDraft = displayName
-                                    preferences.edit().putString("selected_instance", id).apply()
                                     selectedTab = "detail"
                                 }
                             },
@@ -1541,17 +1523,6 @@ private fun MCServerOneHome(
                 }) { Text("确认删除") } },
                 dismissButton = { OutlinedButton(onClick = { deleteInstanceDialog = false }) { Text("取消") } }
             )
-        }
-        if (tab == "home") {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("最近活动", fontWeight = FontWeight.SemiBold)
-                Text(status, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
         }
 
         Spacer(Modifier.height(8.dp))
