@@ -209,6 +209,7 @@ internal suspend fun installJavaRuntime(
         val releaseFile = staging.walkTopDown().firstOrNull { it.isFile && it.name == "release" }
             ?: throw IOException("Java $major 安装包缺少 release 版本文件")
         val extractedRuntime = releaseFile.parentFile
+            ?: throw IOException("Java $major 安装包结构不完整")
         val extractedJava = File(extractedRuntime, "bin/java")
         val extractedVm = extractedRuntime.walkTopDown().firstOrNull { it.isFile && it.name == "libjvm.so" }
         val versionLine = releaseFile.readLines().firstOrNull { it.startsWith("JAVA_VERSION=") }

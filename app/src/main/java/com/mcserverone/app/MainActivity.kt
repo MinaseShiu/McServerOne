@@ -38,7 +38,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -99,6 +103,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -181,6 +186,22 @@ class MainActivity : ComponentActivity() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Detects a long press without consuming the touch. It listens in the Initial pass, before the
+ * child's own click handling, because NavigationBarItem consumes the down event in the Main pass
+ * and a plain detectTapGestures on its modifier therefore never sees the long press.
+ */
+private fun Modifier.longPressFirst(onLongPress: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val releasedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            waitForUpOrCancellation(PointerEventPass.Initial)
+            true
+        }
+        if (releasedEarly == null) onLongPress()
+    }
+}
+
 @Composable
 private fun MCServerOneHome(
     themeMode: String,
@@ -738,9 +759,7 @@ private fun MCServerOneHome(
                         onClick = { selectedTab = "home" },
                         icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) },
                         label = { Text("主页") },
-                        modifier = Modifier.pointerInput(Unit) {
-                            detectTapGestures(onLongPress = { selectedTab = "terminal" })
-                        }
+                        modifier = Modifier.longPressFirst { selectedTab = "terminal" }
                     )
                     NavigationBarItem(
                         selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads",
@@ -790,7 +809,14 @@ private fun MCServerOneHome(
         if (tab == "terminal") {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(modifier = Modifier.weight(1f).fillMaxWidth(), color = Color.Black, shape = MaterialTheme.shapes.small) {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                        val terminalScroll = rememberScrollState()
+                        LaunchedEffect(terminalOutput) {
+                            // Wait for the new text to be laid out, then jump to the bottom.
+                            withFrameNanos { }
+                            withFrameNanos { }
+                            terminalScroll.scrollTo(terminalScroll.maxValue)
+                        }
+                        Column(Modifier.fillMaxSize().verticalScroll(terminalScroll).padding(12.dp)) {
                             SelectionContainer {
                                 Text(terminalOutput, color = Color(0xFF39E75F), style = MaterialTheme.typography.bodySmall)
                             }
