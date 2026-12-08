@@ -29,6 +29,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.window.Dialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -106,7 +112,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val preferences = remember { getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
-            var themeMode by remember { mutableStateOf(preferences.getString("theme_mode", "dark") ?: "dark") }
+            var themeMode by remember { mutableStateOf(preferences.getString("theme_mode", "light") ?: "light") }
             var themeColor by remember { mutableStateOf(preferences.getString("theme_color", "blue") ?: "blue") }
             val systemDark = isSystemInDarkTheme()
             val useDarkTheme = when (themeMode) {
@@ -232,6 +238,14 @@ private fun MCServerOneHome(
     var pendingServerDirectory by remember { mutableStateOf<File?>(null) }
     var pendingServerJar by remember { mutableStateOf<String?>(null) }
     var consoleCommand by remember { mutableStateOf("") }
+    var showConsoleFullscreen by remember { mutableStateOf(false) }
+    val consoleScrollGuard = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                return Offset(x = 0f, y = available.y)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val savedTree = preferences.getString("selected_tree_uri", null)
@@ -795,14 +809,22 @@ private fun MCServerOneHome(
                             ) {
                                 Text(if (ServerRuntimeState.running || ServerRuntimeState.starting) "停止服务器" else "启动服务器")
                             }
-                            Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    TextButton(onClick = { ServerRuntimeState.logs = emptyList() }) { Text("清空") }
+                                    IconButton(onClick = { showConsoleFullscreen = true }) {
+                                        androidx.compose.material3.Icon(Icons.Filled.OpenInFull, contentDescription = "放大控制台")
+                                    }
+                                }
+                            }
                             Surface(
                                 modifier = Modifier.fillMaxWidth().height(230.dp),
                                 color = Color.Black,
                                 shape = MaterialTheme.shapes.medium
                             ) {
                                 Column(
-                                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+                                    modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(rememberScrollState()).padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     ServerRuntimeState.logs.takeLast(500).forEach { line ->
@@ -941,14 +963,28 @@ private fun MCServerOneHome(
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
                     val isCurrent = id == selectedInstanceId
                     Card(
-                        modifier = Modifier.fillMaxWidth().clickable(enabled = !isDeleteSelectionMode) {
-                            selectedInstanceId = id
-                            instanceName = displayName
-                            renameInstanceDraft = displayName
-                            preferences.edit().putString("selected_instance", id).apply()
-                            selectedTab = "detail"
-                        },
-                        colors = CardDefaults.cardColors(containerColor = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                        modifier = Modifier.fillMaxWidth().combinedClickable(
+                            onClick = {
+                                if (isDeleteSelectionMode) {
+                                    selectedDeleteIds = if (id in selectedDeleteIds) selectedDeleteIds - id else selectedDeleteIds + id
+                                } else {
+                                    selectedInstanceId = id
+                                    instanceName = displayName
+                                    renameInstanceDraft = displayName
+                                    preferences.edit().putString("selected_instance", id).apply()
+                                    selectedTab = "detail"
+                                }
+                            },
+                            onLongClick = {
+                                if (!isDeleteSelectionMode) {
+                                    isDeleteSelectionMode = true
+                                    selectedDeleteIds = setOf(id)
+                                } else {
+                                    selectedDeleteIds = selectedDeleteIds + id
+                                }
+                            }
+                        ),
+                        colors = CardDefaults.cardColors(containerColor = if (id in selectedDeleteIds && isDeleteSelectionMode) MaterialTheme.colorScheme.errorContainer else if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1230,8 +1266,8 @@ private fun MCServerOneHome(
                     Text("外观", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text("主题颜色", style = MaterialTheme.typography.bodyMedium)
                     val colorOptions = listOf(
-                        "green" to ("绿色" to Color(0xFF24B86B)),
                         "blue" to ("蓝色" to Color(0xFF3569B8)),
+                        "green" to ("绿色" to Color(0xFF24B86B)),
                         "purple" to ("紫色" to Color(0xFF7656A8)),
                         "red" to ("红色" to Color(0xFFBA3B42)),
                         "orange" to ("橙色" to Color(0xFFB66A22)),
@@ -1632,6 +1668,59 @@ private fun MCServerOneHome(
                             }
                         }
                     }
+            }
+        }
+    }
+    if (showConsoleFullscreen) {
+        Dialog(onDismissRequest = { showConsoleFullscreen = false }) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = Color(0xFF10141C),
+                shape = MaterialTheme.shapes.large
+            ) {
+                Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("控制台", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { ServerRuntimeState.logs = emptyList() }) { Text("清空") }
+                        IconButton(onClick = { showConsoleFullscreen = false }) {
+                            androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "返回", tint = Color.White)
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        color = Color.Black,
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(rememberScrollState()).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            ServerRuntimeState.logs.takeLast(500).forEach { line ->
+                                Text(line, style = MaterialTheme.typography.bodySmall, color = Color(0xFF39E75F))
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = consoleCommand,
+                            onValueChange = { consoleCommand = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            label = { Text("输入服务器命令…") },
+                            enabled = ServerRuntimeState.running
+                        )
+                        Button(onClick = {
+                            val command = consoleCommand.trim()
+                            if (command.isNotEmpty()) {
+                                context.startService(Intent(context, ServerRuntimeService::class.java)
+                                    .setAction(ServerRuntimeService.ACTION_INPUT)
+                                    .putExtra(ServerRuntimeService.EXTRA_COMMAND, command))
+                                consoleCommand = ""
+                            }
+                        }, enabled = ServerRuntimeState.running && consoleCommand.isNotBlank()) { Text("发送") }
+                    }
+                }
             }
         }
     }
