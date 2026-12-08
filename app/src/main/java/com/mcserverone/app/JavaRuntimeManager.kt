@@ -32,6 +32,33 @@ internal fun detectInstalledJava(context: Context): String? {
     return if (java.isFile && vm.isFile) "Java 21（Android ARM64）" else null
 }
 
+internal fun verifyInstalledJava(context: Context): String? {
+    val runtime = javaRuntimeDirectory(context)
+    val java = File(runtime, "bin/java")
+    val vm = File(runtime, "lib/server/libjvm.so")
+    if (!java.isFile || !vm.isFile) return null
+    if (!java.canExecute() && !java.setExecutable(true, false)) {
+        throw IOException("Java 启动文件缺少执行权限")
+    }
+    val outputFile = File(context.cacheDir, "java-version-check.txt")
+    val process = ProcessBuilder(java.absolutePath, "-version")
+        .redirectErrorStream(true)
+        .redirectOutput(outputFile)
+        .start()
+    if (!process.waitFor(20, TimeUnit.SECONDS)) {
+        process.destroyForcibly()
+        outputFile.delete()
+        throw IOException("Java 环境检测超时")
+    }
+    val output = if (outputFile.isFile) outputFile.readText() else ""
+    outputFile.delete()
+    if (process.exitValue() != 0 || !output.contains("21.")) {
+        throw IOException("Java 文件存在，但无法正常启动：${output.take(300)}")
+    }
+    return output.lineSequence().firstOrNull { it.contains("version") }?.trim()
+        ?: "Java 21（Android ARM64）"
+}
+
 internal suspend fun installJava21(
     context: Context,
     onProgress: (Float, String) -> Unit
