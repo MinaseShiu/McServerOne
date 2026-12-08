@@ -155,6 +155,8 @@ private fun MCServerOneHome() {
     var isLoadingVersions by remember { mutableStateOf(false) }
     var selectedVersion by remember { mutableStateOf("") }
     var versionSearch by remember { mutableStateOf("") }
+    var loaderSearch by remember { mutableStateOf("") }
+    var buildSearch by remember { mutableStateOf("") }
     var versionMenuExpanded by remember { mutableStateOf(false) }
     var selectionSheet by remember { mutableStateOf("") }
     var backupOldCore by remember { mutableStateOf(true) }
@@ -876,7 +878,7 @@ private fun MCServerOneHome() {
                 }
                 if (core == "Fabric" || core == "Quilt") {
                     Text("$core 加载器版本", fontWeight = FontWeight.Medium)
-                    OutlinedButton(onClick = { selectionSheet = "loader" }, enabled = loaderVersions.isNotEmpty() && !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { loaderSearch = ""; selectionSheet = "loader" }, enabled = loaderVersions.isNotEmpty() && !isDownloading, modifier = Modifier.fillMaxWidth()) {
                         Text("当前加载器版本：" + selectedLoaderVersion.ifBlank { if (isLoadingLoaderVersions) "正在加载…" else "暂无可用版本" })
                         Spacer(Modifier.weight(1f))
                         androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择加载器版本")
@@ -884,7 +886,7 @@ private fun MCServerOneHome() {
                 }
                 if (core == "Paper") {
                     val selectedBuild = paperBuilds.firstOrNull { it.id == selectedBuildId }
-                    OutlinedButton(onClick = { selectionSheet = "build" }, enabled = paperBuilds.isNotEmpty() && !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { buildSearch = ""; selectionSheet = "build" }, enabled = paperBuilds.isNotEmpty() && !isDownloading, modifier = Modifier.fillMaxWidth()) {
                         Text(if (selectedBuild != null) "当前 Paper Build：${selectedBuild.id}" else if (isLoadingBuilds) "正在加载 Build…" else "没有可用的稳定 Build")
                         Spacer(Modifier.weight(1f))
                         androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Paper Build")
@@ -1132,7 +1134,8 @@ private fun MCServerOneHome() {
     if (selectionSheet.isNotEmpty()) {
         ModalBottomSheet(
             onDismissRequest = { selectionSheet = "" },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetGesturesEnabled = false
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp),
@@ -1193,14 +1196,45 @@ private fun MCServerOneHome() {
                         }
                     }
                 } else {
+                    if (selectionSheet == "loader") {
+                        item {
+                            OutlinedTextField(
+                                value = loaderSearch,
+                                onValueChange = { loaderSearch = it },
+                                label = { Text("搜索加载器版本") },
+                                placeholder = { Text("输入版本号或关键词") },
+                                supportingText = { Text("共 ${loaderVersions.size} 个版本") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    if (selectionSheet == "build") {
+                        item {
+                            OutlinedTextField(
+                                value = buildSearch,
+                                onValueChange = { buildSearch = it },
+                                label = { Text("搜索 Paper Build") },
+                                placeholder = { Text("输入 Build 编号或渠道") },
+                                supportingText = { Text("共 ${paperBuilds.size} 个 Build") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                     val choices = when (selectionSheet) {
                         "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt")
-                        "loader" -> loaderVersions
-                        "build" -> paperBuilds.map { "Build ${it.id}（${it.channel}）" }
+                        "loader" -> loaderVersions.filter { loaderSearch.isBlank() || it.contains(loaderSearch.trim(), ignoreCase = true) }
+                        "build" -> paperBuilds.filter {
+                            buildSearch.isBlank() || it.id.toString().contains(buildSearch.trim(), ignoreCase = true) ||
+                                it.channel.contains(buildSearch.trim(), ignoreCase = true)
+                        }.map { "Build ${it.id}（${it.channel}）" }
                         else -> listOf("官方源（推荐）", "BMCLAPI 镜像（仅 Vanilla）", "自定义下载地址模板")
                     }
+                    if ((selectionSheet == "loader" || selectionSheet == "build") && choices.isEmpty()) {
+                        item { Text("没有找到匹配项，请更换搜索内容。", color = MaterialTheme.colorScheme.error) }
+                    }
                     items(choices) { choice ->
-                        val index = choices.indexOf(choice)
                         val disabled = (selectionSheet == "core" && choice in listOf("Forge", "NeoForge")) ||
                             (selectionSheet == "source" && choice.startsWith("BMCLAPI") && core != "Vanilla")
                         Surface(
@@ -1208,7 +1242,7 @@ private fun MCServerOneHome() {
                                 when (selectionSheet) {
                                     "core" -> core = choice
                                     "loader" -> selectedLoaderVersion = choice
-                                    "build" -> selectedBuildId = paperBuilds[index].id
+                                    "build" -> selectedBuildId = Regex("Build (\\d+)").find(choice)?.groupValues?.get(1)?.toIntOrNull() ?: -1
                                     "source" -> {
                                         downloadSource = when {
                                             choice.startsWith("BMCLAPI") -> "bmclapi"
