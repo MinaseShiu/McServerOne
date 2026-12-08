@@ -529,6 +529,46 @@ private fun MCServerOneHome() {
         }
     }
 
+    val workspaceFolderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null && selectedInstanceId.isNotBlank()) {
+            try {
+                if (uri == selectedTreeUri) throw IOException("不能把存储总目录绑定为服务器目录，请选择具体的实例文件夹")
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                val folder = DocumentFile.fromTreeUri(context, uri)
+                    ?: throw IOException("无法读取所选文件夹")
+                if (!folder.isDirectory || !folder.canRead() || !folder.canWrite()) {
+                    throw IOException("所选文件夹必须同时具有读取和写入权限")
+                }
+                val children = folder.listFiles()
+                val knownInstanceFolders = instanceIds.map {
+                    preferences.getString("instance_folder_$it", it) ?: it
+                }.toSet()
+                if (children.any { it.name == "MC Server One" || it.name == "servers" || it.name in knownInstanceFolders }) {
+                    throw IOException("请选择具体的服务器实例文件夹，不要选择包含多个实例的上级目录")
+                }
+                val alreadyBoundElsewhere = instanceIds.filter { it != selectedInstanceId }.any {
+                    preferences.getString("instance_workspace_uri_$it", null) == uri.toString()
+                }
+                if (alreadyBoundElsewhere) throw IOException("这个文件夹已经绑定给其他实例，请为每个实例选择独立目录")
+                preferences.edit()
+                    .putString("instance_workspace_uri_$selectedInstanceId", uri.toString())
+                    .putString("instance_workspace_name_$selectedInstanceId", folder.name ?: "自定义服务器目录")
+                    .apply()
+                workspaceRefreshToken++
+                status = "已将“" + (folder.name ?: "自定义目录") + "”绑定到当前实例。文件未移动或复制。"
+                Toast.makeText(context, "服务器目录绑定成功", Toast.LENGTH_SHORT).show()
+            } catch (error: Exception) {
+                status = "绑定服务器目录失败：" + (error.message ?: "无法取得文件夹访问权限")
+                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -568,8 +608,7 @@ private fun MCServerOneHome() {
                 defaultTreeUri = selectedTreeUri,
                 defaultFolderName = if (selectedInstanceId.isBlank()) "" else
                     (preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
-                preferences = preferences,
-                onWorkspaceChanged = { workspaceRefreshToken++ }
+                preferences = preferences
             )
         }
         if (tab == "home") {
@@ -677,6 +716,34 @@ private fun MCServerOneHome() {
                     DetailInfoRow("Minecraft 版本", if (hasServerJar) installedVersion ?: "未知（旧版本未记录安装信息）" else "未安装")
                     if (installedBuild != null) DetailInfoRow("Paper Build", installedBuild.toString())
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)
+                    DetailInfoRow(
+                        "服务器目录",
+                        preferences.getString("instance_workspace_name_$selectedInstanceId", null) ?: "默认实例目录"
+                    )
+                    OutlinedButton(
+                        onClick = { workspaceFolderPicker.launch(null) },
+                        enabled = !isDownloading && !isCheckingDirectory,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (preferences.getString("instance_workspace_uri_$selectedInstanceId", null) == null)
+                                "绑定服务器文件夹"
+                            else "更换服务器文件夹"
+                        )
+                    }
+                    if (preferences.getString("instance_workspace_uri_$selectedInstanceId", null) != null) {
+                        OutlinedButton(
+                            onClick = {
+                                preferences.edit()
+                                    .remove("instance_workspace_uri_$selectedInstanceId")
+                                    .remove("instance_workspace_name_$selectedInstanceId")
+                                    .apply()
+                                workspaceRefreshToken++
+                                status = "已恢复使用应用默认实例目录。"
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("恢复默认实例目录") }
+                    }
                     DetailInfoRow("运行状态", "未启动（启动引擎尚未接入）")
                     OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (hasServerJar) "更换服务端核心" else "前往下载服务端核心") }
                 }
