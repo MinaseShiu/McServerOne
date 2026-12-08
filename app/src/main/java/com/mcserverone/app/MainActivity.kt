@@ -239,12 +239,40 @@ private fun MCServerOneHome() {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = {
                         val cleanName = renameInstanceDraft.trim()
-                        if (cleanName.isBlank()) Toast.makeText(context, "实例名称不能为空", Toast.LENGTH_SHORT).show() else {
-                            instanceName = cleanName
-                            preferences.edit().putString("instance_name_$selectedInstanceId", cleanName).apply()
-                            Toast.makeText(context, "实例名称已保存", Toast.LENGTH_SHORT).show()
+                        val invalidName = cleanName.isBlank() || cleanName == "." || cleanName == ".." || cleanName.contains("/") || cleanName.contains("\\")
+                        if (invalidName) {
+                            Toast.makeText(context, "名称不能为空，也不能包含 / 或 \\", Toast.LENGTH_LONG).show()
+                        } else if (selectedTreeUri == null) {
+                            Toast.makeText(context, "请先选择服务器保存位置", Toast.LENGTH_SHORT).show()
+                        } else if (instanceIds.any { it != selectedInstanceId && (preferences.getString("instance_name_$it", it) ?: it).equals(cleanName, true) }) {
+                            Toast.makeText(context, "实例名称不能与其他实例重复", Toast.LENGTH_SHORT).show()
+                        } else {
+                            scope.launch {
+                                isCheckingDirectory = true
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        renameServerInstance(
+                                            context, selectedTreeUri!!, selectedInstanceId,
+                                            preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId,
+                                            cleanName
+                                        )
+                                    }
+                                    instanceName = cleanName
+                                    preferences.edit()
+                                        .putString("instance_name_$selectedInstanceId", cleanName)
+                                        .putString("instance_folder_$selectedInstanceId", cleanName)
+                                        .apply()
+                                    status = "实例已重命名，外部文件夹也已同步为：$cleanName"
+                                    Toast.makeText(context, "实例及文件夹已重命名", Toast.LENGTH_SHORT).show()
+                                } catch (error: Exception) {
+                                    status = "重命名失败：" + (error.message ?: "无法重命名文件夹")
+                                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                                } finally {
+                                    isCheckingDirectory = false
+                                }
+                            }
                         }
-                    }, modifier = Modifier.weight(1f)) { Text("保存重命名") }
+                    }, enabled = !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("保存重命名") }
                     OutlinedButton(onClick = { deleteInstanceDialog = true }, enabled = instanceIds.size > 1 && !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("删除当前实例") }
                 }
                 Button(
@@ -515,13 +543,13 @@ private fun MCServerOneHome() {
                             scope.launch {
                                 isCheckingDirectory = true
                                 try {
-                                    withContext(Dispatchers.IO) { createServerSkeleton(context, selectedTreeUri!!, newId, cleanName) }
+                                    withContext(Dispatchers.IO) { createServerSkeleton(context, selectedTreeUri!!, newId, cleanName, cleanName) }
                                     val updated = (instanceIds + newId).sorted()
                                     instanceIds = updated
                                     selectedInstanceId = newId
                                     instanceName = cleanName
                                     renameInstanceDraft = cleanName
-                                    preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("selected_instance", newId).putString("instance_name_$newId", cleanName).apply()
+                                    preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("selected_instance", newId).putString("instance_name_$newId", cleanName).putString("instance_folder_$newId", cleanName).apply()
                                     status = "实例 " + cleanName + "（" + newId + "）已创建。"
                                     Toast.makeText(context, "已创建实例：" + cleanName, Toast.LENGTH_SHORT).show()
                                 } catch (error: Exception) { status = "创建实例失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
@@ -551,7 +579,7 @@ private fun MCServerOneHome() {
                             selectedInstanceId = remaining.first()
                             instanceName = preferences.getString("instance_name_" + remaining.first(), remaining.first()) ?: remaining.first()
                             renameInstanceDraft = instanceName
-                            preferences.edit().putStringSet("instance_ids", remaining.toSet()).putString("selected_instance", selectedInstanceId).remove("instance_name_" + removedId).apply()
+                            preferences.edit().putStringSet("instance_ids", remaining.toSet()).putString("selected_instance", selectedInstanceId).remove("instance_name_" + removedId).remove("instance_folder_" + removedId).apply()
                             status = "实例 " + removedId + " 已删除。"
                             Toast.makeText(context, "实例已删除", Toast.LENGTH_SHORT).show()
                         } catch (error: Exception) { status = "删除失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
@@ -617,7 +645,9 @@ private suspend fun downloadSelectedServer(
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
     val appFolder = getOrCreateDirectory(root, "MC Server One")
     val serversFolder = getOrCreateDirectory(appFolder, "servers")
-    val serverFolder = getOrCreateDirectory(serversFolder, instanceId)
+    val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+    val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
+    val serverFolder = getOrCreateDirectory(serversFolder, folderName)
     val existingJars = serverFolder.listFiles().filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
     if (existingJars.isNotEmpty()) throw IOException("实例 $instanceId 已有服务端 JAR：${existingJars.first().name}。请先备份并删除旧核心，再下载新版本。")
     downloadFileToDocument(context, serverFolder, info, onProgress)
@@ -809,11 +839,11 @@ private suspend fun downloadFileToDocument(
 }
 
 @Throws(IOException::class)
-private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: String, displayName: String) {
+private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: String, displayName: String, folderName: String = instanceId) {
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
     val appFolder = getOrCreateDirectory(root, "MC Server One")
     val serversFolder = getOrCreateDirectory(appFolder, "servers")
-    val serverFolder = getOrCreateDirectory(serversFolder, instanceId)
+    val serverFolder = getOrCreateDirectory(serversFolder, folderName)
     listOf("plugins", "mods", "logs", "world", "config").forEach { getOrCreateDirectory(serverFolder, it) }
     writeTextFile(context, serverFolder, "eula.txt",
         "# 请阅读 Minecraft EULA：https://aka.ms/MinecraftEULA\neula=false\n")
@@ -821,11 +851,23 @@ private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: Str
         "motd=MC Server One\nserver-port=25565\nmax-players=20\nonline-mode=true\n")
 }
 
+private fun renameServerInstance(context: Context, treeUri: Uri, instanceId: String, oldFolderName: String, newFolderName: String) {
+    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
+    val appFolder = root.findFile("MC Server One") ?: throw IOException("找不到 MC Server One 目录")
+    val serversFolder = appFolder.findFile("servers") ?: throw IOException("找不到 servers 目录")
+    val oldFolder = serversFolder.findFile(oldFolderName) ?: throw IOException("找不到实例文件夹：" + oldFolderName)
+    if (oldFolderName == newFolderName) return
+    if (serversFolder.findFile(newFolderName) != null) throw IOException("目标文件夹已存在：" + newFolderName)
+    if (!oldFolder.renameTo(newFolderName)) throw IOException("存储提供程序拒绝重命名文件夹；原文件未更改")
+}
+
 private fun deleteServerInstance(context: Context, treeUri: Uri, instanceId: String) {
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
     val appFolder = root.findFile("MC Server One") ?: return
     val serversFolder = appFolder.findFile("servers") ?: return
-    val instanceFolder = serversFolder.findFile(instanceId) ?: return
+    val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+    val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
+    val instanceFolder = serversFolder.findFile(folderName) ?: return
     if (!instanceFolder.delete()) throw IOException("无法删除实例文件夹，请检查存储权限")
 }
 
@@ -837,9 +879,14 @@ private fun getOrCreateDirectory(parent: DocumentFile, name: String): DocumentFi
 
 @Throws(IOException::class)
 private fun writeTextFile(context: Context, parent: DocumentFile, name: String, content: String) {
-    val existing = parent.findFile(name)
+    // Some SAF providers append ".txt" to text/plain files. Detect both forms.
+    val existing = parent.listFiles().firstOrNull {
+        it.isFile && (it.name.equals(name, ignoreCase = true) ||
+            it.name.equals("$name.txt", ignoreCase = true))
+    }
     if (existing != null) return
-    val file = parent.createFile("text/plain", name)
+    // application/octet-stream prevents providers from silently appending ".txt".
+    val file = parent.createFile("application/octet-stream", name)
         ?: throw IOException("无法创建文件：${name}")
     context.contentResolver.openOutputStream(file.uri, "wt")?.use {
         it.write(content.toByteArray(Charsets.UTF_8))
