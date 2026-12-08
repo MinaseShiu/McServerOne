@@ -169,7 +169,7 @@ class ServerRuntimeService : Service() {
             // Parallel/Serial collector is used. G1 avoids that code path, so use it unless the user chose a GC.
             val isJava8 = runtime.name == "jre-8" ||
                 File(runtime, "release").let { it.isFile && it.readText().contains("JAVA_VERSION=\"1.8") }
-            val userChoseGc = jvmArgs.any { it.startsWith("-XX:+Use", ignoreCase = true) && it.endsWith("GC", ignoreCase = true) }
+            val userChoseGc = jvmArgs.any { Regex("^-XX:[+-]Use[A-Za-z0-9]+GC$", RegexOption.IGNORE_CASE).matches(it) }
             val command = buildList {
                 add(java.absolutePath)
                 add("-Xms$xms")
