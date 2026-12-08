@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
     }
 
     JavaVMInitArgs arguments{};
-    arguments.version = JNI_VERSION_1_8;
+    arguments.version = JNI_VERSION_1_6;
     arguments.nOptions = static_cast<jint>(options.size());
     arguments.options = options.data();
     arguments.ignoreUnrecognized = JNI_FALSE;
