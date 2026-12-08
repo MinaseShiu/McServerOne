@@ -130,7 +130,7 @@ private fun MCServerOneHome() {
     var isDownloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var javaRuntimeStatus by remember { mutableStateOf("正在检测 Java 环境…") }
-    var isInstallingJava by remember { mutableStateOf(false) }
+    var isInstallingJava by remember { mutableStateOf(false) }\n    var isTestingJvm by remember { mutableStateOf(false) }
     var javaInstallProgress by remember { mutableFloatStateOf(0f) }
     var instanceIds by remember {
         mutableStateOf((preferences.getStringSet("instance_ids", emptySet()) ?: emptySet()).toList().sorted().take(MAX_SERVER_INSTANCES).also {
@@ -1129,6 +1129,26 @@ private fun MCServerOneHome() {
                         OutlinedButton(
                             onClick = {
                                 scope.launch {
+                                    isTestingJvm = true
+                                    javaRuntimeStatus = "正在启动独立 HotSpot JVM…"
+                                    try {
+                                        javaRuntimeStatus = withContext(Dispatchers.IO) {
+                                            probeEmbeddedJvm(context)
+                                        }
+                                        status = "内部 HotSpot JVM 启动验证通过。"
+                                    } catch (error: Exception) {
+                                        javaRuntimeStatus = "JVM 启动测试失败：${error.message ?: "未知错误"}"
+                                    } finally {
+                                        isTestingJvm = false
+                                    }
+                                }
+                            },
+                            enabled = !isInstallingJava && !isTestingJvm && Build.VERSION.SDK_INT >= 29,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (isTestingJvm) "测试中…" else "测试 JVM") }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
                                     javaRuntimeStatus = "正在检测 Java 21…"
                                     javaRuntimeStatus = try {
                                         withContext(Dispatchers.IO) {
@@ -1139,7 +1159,7 @@ private fun MCServerOneHome() {
                                     }
                                 }
                             },
-                            enabled = !isInstallingJava,
+                            enabled = !isInstallingJava && !isTestingJvm,
                             modifier = Modifier.weight(1f)
                         ) { Text("检测 Java") }
                         Button(
@@ -1168,12 +1188,12 @@ private fun MCServerOneHome() {
                                     }
                                 }
                             },
-                            enabled = !isInstallingJava && Build.VERSION.SDK_INT >= 29,
+                            enabled = !isInstallingJava && !isTestingJvm && Build.VERSION.SDK_INT >= 29,
                             modifier = Modifier.weight(1f)
                         ) { Text(if (isInstallingJava) "安装中…" else if (javaRuntimeStatus.contains("21.")) "重新安装 Java 21" else "下载安装 Java 21") }
                     }
                     Text(
-                        "当前提供 Android ARM64 原生 Java 21（约 25 MB 下载），安装在应用私有运行目录，不会混入服务器文件夹。要求 Android 10 或更新版本，适用于 Minecraft 1.20.5 及以上版本；更早版本所需的 Java 17 / Java 8 将在后续扩展。本阶段检查文件和 ARM64 架构，实际启动验证留待后续运行引擎接入。",
+                        "当前提供 Android ARM64 原生 Java 21（约 25 MB 下载），安装在应用私有运行目录，不会混入服务器文件夹。要求 Android 10 或更新版本，适用于 Minecraft 1.20.5 及以上版本；更早版本所需的 Java 17 / Java 8 将在后续扩展。可使用“测试 JVM”验证独立 HotSpot 是否成功启动；此测试不会启动 Minecraft 服务端。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
