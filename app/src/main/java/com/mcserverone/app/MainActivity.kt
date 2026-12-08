@@ -73,6 +73,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -718,10 +720,20 @@ private fun MCServerOneHome(
                         Text(
                             if (!isReady) "未连接存储位置" else if (instanceIds.isEmpty()) "暂无实例" else
                                 (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
-                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
+                        val isCurrentRunning = ServerRuntimeState.running || ServerRuntimeState.starting
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            androidx.compose.material3.Surface(
+                                modifier = Modifier.height(10.dp).width(10.dp),
+                                shape = CircleShape,
+                                color = if (isCurrentRunning) Color(0xFF25D366) else MaterialTheme.colorScheme.outline
+                            ) {}
+                            Text(if (isCurrentRunning) "运行中" else "已停止", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge)
+                        }
                         OutlinedButton(onClick = { showInstanceSheet = true }, enabled = isReady && instanceIds.isNotEmpty()) { Text("›", style = MaterialTheme.typography.titleLarge) }
                     }
                     Text(
@@ -943,14 +955,14 @@ private fun MCServerOneHome(
                 }
             }
             if (isDeleteSelectionMode) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Button(
+                Box(modifier = Modifier.fillMaxWidth().height(76.dp)) {
+                    FloatingActionButton(
                         onClick = { showBatchDeleteDialog = true },
-                        enabled = selectedDeleteIds.isNotEmpty() && !isCheckingDirectory && !isDownloading,
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                        modifier = Modifier.align(androidx.compose.ui.Alignment.CenterEnd),
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ) {
-                        androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = null)
-                        Text("删除所选")
+                        androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = "删除所选实例")
                     }
                 }
             }
