@@ -41,3 +41,8 @@ The APK is uploaded as the workflow artifact named `MC-Server-One-debug-APK`.
 6. Evaluate an optional PRoot + Ubuntu ARM64 environment for server software that needs a glibc-based userspace.
 
 Large runtimes, Linux root filesystems, and server JAR files are intended to be downloaded on demand rather than bundled wholesale into the APK.
+
+## Contributors
+
+- [MinaseShiu](https://github.com/MinaseShiu) - project author and maintainer
+- Claude (Anthropic AI assistant) - build fixes (Kotlin string template errors) and development assistance
