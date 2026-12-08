@@ -11,7 +11,7 @@ import java.io.File
 import java.io.IOException
 
 internal fun hasAllFilesAccess(): Boolean =
-    Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+    Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
 
 internal fun allFilesAccessSettingsIntent(context: Context): Intent {
     return if (Build.VERSION.SDK_INT >= 30) {
