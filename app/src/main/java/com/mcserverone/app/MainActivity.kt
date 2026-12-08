@@ -108,6 +108,7 @@ private fun MCServerOneHome() {
     var isReady by remember { mutableStateOf(false) }
     var hasServerFolder by remember { mutableStateOf(false) }
     var hasServerJar by remember { mutableStateOf(false) }
+    var detectedJarName by remember { mutableStateOf<String?>(null) }
     var core by remember { mutableStateOf("Vanilla") }
     var isDownloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -145,6 +146,7 @@ private fun MCServerOneHome() {
         if (tree == null) {
             hasServerFolder = false
             hasServerJar = false
+            detectedJarName = null
         } else {
             val folderState = withContext(Dispatchers.IO) {
                 val root = DocumentFile.fromTreeUri(context, tree)
@@ -152,13 +154,14 @@ private fun MCServerOneHome() {
                 val serversFolder = appFolder?.findFile("servers")
                 val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
                 val serverFolder = serversFolder?.findFile(folderName)
-                val containsJar = serverFolder?.listFiles()?.any {
+                val jarName = serverFolder?.listFiles()?.firstOrNull {
                     it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true
-                } == true
-                Pair(serverFolder != null && serverFolder.isDirectory, containsJar)
+                }?.name
+                Triple(serverFolder != null && serverFolder.isDirectory, jarName != null, jarName)
             }
             hasServerFolder = folderState.first
             hasServerJar = folderState.second
+            detectedJarName = folderState.third
         }
     }
 
@@ -396,6 +399,36 @@ private fun MCServerOneHome() {
                 }
             }
         }
+        if (tab == "detail") {
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("实例详情", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("实例编号：$selectedInstanceId", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(if (hasServerJar) "服务端核心已安装" else if (hasServerFolder) "实例目录已准备，尚未安装核心" else "实例目录尚未创建", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("核心信息", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    DetailInfoRow("核心文件", detectedJarName ?: "尚未检测到 JAR 文件")
+                    DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)
+                    DetailInfoRow("Minecraft 版本", "尚未读取核心元数据")
+                    DetailInfoRow("运行状态", "未启动（启动引擎尚未接入）")
+                    OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && !isDownloading) { Text(if (hasServerJar) "核心已存在（暂不支持替换）" else "前往下载服务端核心") }
+                }
+            }
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("实例管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    DetailFeatureRow("文件管理器", "浏览、导入、导出和管理实例文件", "规划中")
+                    DetailFeatureRow("模组与插件", "按核心和游戏版本管理模组、插件", "规划中")
+                    DetailFeatureRow("世界管理", "备份、恢复、导入和导出世界", "规划中")
+                    DetailFeatureRow("服务器设置", "MOTD、玩家上限、游戏规则和属性", "规划中")
+                }
+            }
+            OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text("返回实例管理") }
+        }
         if (tab == "instances") {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -416,6 +449,7 @@ private fun MCServerOneHome() {
                     )
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "展开实例列表")
                 }
+                OutlinedButton(onClick = { selectedTab = "detail" }, enabled = instanceIds.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("打开当前实例详情") }
                 OutlinedButton(onClick = { newInstanceName = ""; createInstanceDialog = true }, enabled = instanceIds.size < 5 && !isCheckingDirectory, modifier = Modifier.fillMaxWidth()) { Text(if (instanceIds.size >= 5) "已达到 5 个实例上限" else "＋ 创建新实例（" + instanceIds.size + "/5）") }
                 OutlinedTextField(value = renameInstanceDraft, onValueChange = { renameInstanceDraft = it }, label = { Text("实例显示名称（仅用于应用内识别，不会修改 MOTD）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -849,6 +883,25 @@ private fun MCServerOneHome() {
                 Spacer(Modifier.height(12.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun DetailInfoRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(start = 16.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    }
+}
+
+@Composable
+private fun DetailFeatureRow(title: String, description: String, status: String) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
     }
 }
 
