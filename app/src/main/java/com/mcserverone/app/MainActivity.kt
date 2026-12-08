@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -1128,31 +1130,106 @@ private fun MCServerOneHome() {
     }
     }
     if (selectionSheet.isNotEmpty()) {
-        ModalBottomSheet(onDismissRequest = { selectionSheet = "" }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 620.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(when (selectionSheet) { "core" -> "选择服务端核心"; "version" -> "选择 Minecraft 版本"; "loader" -> "选择加载器版本"; "build" -> "选择 Paper Build"; else -> "选择下载源" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        ModalBottomSheet(
+            onDismissRequest = { selectionSheet = "" },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item {
+                    Text(
+                        when (selectionSheet) {
+                            "core" -> "选择服务端核心"
+                            "version" -> "选择 Minecraft 版本"
+                            "loader" -> "选择加载器版本"
+                            "build" -> "选择 Paper Build"
+                            else -> "选择下载源"
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 if (selectionSheet == "version") {
-                    OutlinedTextField(value = versionSearch, onValueChange = { versionSearch = it }, label = { Text("搜索 Minecraft 版本") }, placeholder = { Text("例如 1.12") }, supportingText = { val count = availableVersions.count { versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true) }; Text("已加载 ${availableVersions.size} 个版本 · 匹配 $count 个") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    val matches = availableVersions.filter { versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true) }
-                    if (matches.isEmpty()) Text("没有找到匹配版本，请尝试输入版本前缀，例如 1.12。", color = MaterialTheme.colorScheme.error)
-                    matches.take(160).forEach { version ->
-                        Surface(Modifier.fillMaxWidth().clickable { selectedVersion = version; versionSearch = ""; selectionSheet = "" }, color = if (selectedVersion == version) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-                            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(version); if (selectedVersion == version) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前版本") }
+                    item {
+                        OutlinedTextField(
+                            value = versionSearch,
+                            onValueChange = { versionSearch = it },
+                            label = { Text("搜索 Minecraft 版本") },
+                            placeholder = { Text("例如 1.12") },
+                            supportingText = {
+                                val count = availableVersions.count {
+                                    versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
+                                }
+                                Text("已加载 ${availableVersions.size} 个版本 · 匹配 $count 个")
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    val matches = availableVersions.filter {
+                        versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
+                    }.take(160)
+                    if (matches.isEmpty()) {
+                        item { Text("没有找到匹配版本，请尝试输入版本前缀，例如 1.12。", color = MaterialTheme.colorScheme.error) }
+                    } else {
+                        items(matches, key = { it }) { version ->
+                            Surface(
+                                Modifier.fillMaxWidth().clickable {
+                                    selectedVersion = version
+                                    versionSearch = ""
+                                    selectionSheet = ""
+                                },
+                                color = if (selectedVersion == version) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = MaterialTheme.shapes.medium
+                            ) {
+                                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(version)
+                                    if (selectedVersion == version) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前版本")
+                                }
+                            }
                         }
                     }
                 } else {
-                    val choices = when (selectionSheet) { "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt"); "loader" -> loaderVersions; "build" -> paperBuilds.map { "Build ${it.id}（${it.channel}）" }; else -> listOf("官方源（推荐）", "BMCLAPI 镜像（仅 Vanilla）", "自定义下载地址模板") }
-                    choices.forEachIndexed { index, choice ->
-                        val disabled = (selectionSheet == "core" && choice in listOf("Forge", "NeoForge")) || (selectionSheet == "source" && choice.startsWith("BMCLAPI") && core != "Vanilla")
-                        Surface(Modifier.fillMaxWidth().clickable(enabled = !disabled) {
-                            when (selectionSheet) { "core" -> core = choice; "loader" -> selectedLoaderVersion = choice; "build" -> selectedBuildId = paperBuilds[index].id; "source" -> { downloadSource = when { choice.startsWith("BMCLAPI") -> "bmclapi"; choice.startsWith("自定义") -> "custom"; else -> "official" }; preferences.edit().putString("source", downloadSource).apply() } }
-                            selectionSheet = ""
-                        }, color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-                            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(choice, color = if (disabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface) }
+                    val choices = when (selectionSheet) {
+                        "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt")
+                        "loader" -> loaderVersions
+                        "build" -> paperBuilds.map { "Build ${it.id}（${it.channel}）" }
+                        else -> listOf("官方源（推荐）", "BMCLAPI 镜像（仅 Vanilla）", "自定义下载地址模板")
+                    }
+                    items(choices) { choice ->
+                        val index = choices.indexOf(choice)
+                        val disabled = (selectionSheet == "core" && choice in listOf("Forge", "NeoForge")) ||
+                            (selectionSheet == "source" && choice.startsWith("BMCLAPI") && core != "Vanilla")
+                        Surface(
+                            Modifier.fillMaxWidth().clickable(enabled = !disabled) {
+                                when (selectionSheet) {
+                                    "core" -> core = choice
+                                    "loader" -> selectedLoaderVersion = choice
+                                    "build" -> selectedBuildId = paperBuilds[index].id
+                                    "source" -> {
+                                        downloadSource = when {
+                                            choice.startsWith("BMCLAPI") -> "bmclapi"
+                                            choice.startsWith("自定义") -> "custom"
+                                            else -> "official"
+                                        }
+                                        preferences.edit().putString("source", downloadSource).apply()
+                                    }
+                                }
+                                selectionSheet = ""
+                            },
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(choice, color = if (disabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+                item { Spacer(Modifier.height(16.dp)) }
             }
         }
     }
@@ -1161,27 +1238,30 @@ private fun MCServerOneHome() {
             onDismissRequest = { showInstanceSheet = false },
             sheetState = instanceSheetState
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("选择实例", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("选择要管理的 Minecraft 服务器", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = { showInstanceSheet = false }) {
-                        androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "收起实例列表")
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("选择实例", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("选择要管理的 Minecraft 服务器", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { showInstanceSheet = false }) {
+                            androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "收起实例列表")
+                        }
                     }
                 }
                 if (instanceIds.isEmpty()) {
-                    Text("当前存储位置没有实例文件夹。返回实例页即可创建新实例。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    item { Text("当前存储位置没有实例文件夹。返回实例页即可创建新实例。", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                instanceIds.forEach { id ->
+                items(instanceIds, key = { it }) { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
                     val isSelected = id == selectedInstanceId
                     Surface(
@@ -1208,7 +1288,7 @@ private fun MCServerOneHome() {
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                item { Spacer(Modifier.height(12.dp)) }
             }
         }
     }
