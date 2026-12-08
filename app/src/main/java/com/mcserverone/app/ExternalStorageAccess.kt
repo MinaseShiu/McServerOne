@@ -63,3 +63,20 @@ internal fun resolvePrimarySharedTreePath(treeUri: Uri, appendSegments: List<Str
     }
     return target
 }
+
+internal fun resolveInstanceServerDirectory(
+    context: Context,
+    instanceId: String,
+    defaultStorageTree: Uri,
+    preferences: android.content.SharedPreferences
+): File {
+    val customUri = preferences.getString("instance_workspace_uri_$instanceId", null)?.let(Uri::parse)
+    if (customUri != null) {
+        return resolvePrimarySharedTreePath(customUri)
+    }
+    val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
+    return resolvePrimarySharedTreePath(
+        defaultStorageTree,
+        listOf("MC Server One", "servers", folderName)
+    )
+}
