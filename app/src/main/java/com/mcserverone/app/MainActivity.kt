@@ -160,9 +160,12 @@ private fun MCServerOneHome() {
                 val serversFolder = appFolder?.findFile("servers")
                 val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
                 val serverFolder = serversFolder?.findFile(folderName)
-                val jarName = serverFolder?.listFiles()?.firstOrNull {
-                    it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true
-                }?.name
+                val jarNames = serverFolder?.listFiles()
+                    ?.filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
+                    ?.mapNotNull { it.name }
+                    .orEmpty()
+                // Prefer a JAR whose name we can identify so version detection is reliable.
+                val jarName = jarNames.firstOrNull { parseServerJarName(it) != null } ?: jarNames.firstOrNull()
                 Triple(serverFolder != null && serverFolder.isDirectory, jarName != null, jarName)
             }
             hasServerFolder = folderState.first
@@ -171,14 +174,11 @@ private fun MCServerOneHome() {
             installedCore = preferences.getString("installed_core_$selectedInstanceId", null)
             installedVersion = preferences.getString("installed_version_$selectedInstanceId", null)
             installedBuild = if (preferences.contains("installed_build_$selectedInstanceId")) preferences.getInt("installed_build_$selectedInstanceId", -1).takeIf { it >= 0 } else null
-            val jarNameForMatch = folderState.third
-            if (installedVersion == null && jarNameForMatch != null) {
-                val paperMatch = Regex("paper[-_](\\d+\\.\\d+(?:\\.\\d+)?)[-_](\\d+)", RegexOption.IGNORE_CASE).find(jarNameForMatch)
-                if (paperMatch != null) {
-                    installedCore = "Paper"
-                    installedVersion = paperMatch.groupValues[1]
-                    installedBuild = paperMatch.groupValues[2].toIntOrNull()
-                }
+            // The actual JAR file name is the most reliable source; fall back to the saved install record.
+            folderState.third?.let { parseServerJarName(it) }?.let { parsed ->
+                installedCore = parsed.core
+                installedVersion = parsed.version
+                installedBuild = parsed.build
             }
         }
     }
