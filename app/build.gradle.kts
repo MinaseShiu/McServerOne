@@ -4,6 +4,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val persistentStorePath = System.getenv("MC_SERVERONE_KEYSTORE_PATH")
+val persistentStorePassword = System.getenv("MC_SERVERONE_KEYSTORE_PASSWORD")
+val persistentKeyAlias = System.getenv("MC_SERVERONE_KEY_ALIAS")
+val persistentKeyPassword = System.getenv("MC_SERVERONE_KEY_PASSWORD")
+val hasPersistentSigning = !persistentStorePath.isNullOrBlank() &&
+    !persistentStorePassword.isNullOrBlank() &&
+    !persistentKeyAlias.isNullOrBlank() &&
+    !persistentKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.mcserverone.app"
     compileSdk = 36
@@ -12,16 +21,36 @@ android {
         applicationId = "com.mcserverone.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
 
         ndk {
             abiFilters += setOf("arm64-v8a")
         }
     }
 
+    signingConfigs {
+        if (hasPersistentSigning) {
+            create("persistent") {
+                storeFile = file(persistentStorePath!!)
+                storePassword = persistentStorePassword
+                keyAlias = persistentKeyAlias
+                keyPassword = persistentKeyPassword
+                storeType = "pkcs12"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (hasPersistentSigning) {
+                signingConfig = signingConfigs.getByName("persistent")
+            }
+        }
         release {
+            if (hasPersistentSigning) {
+                signingConfig = signingConfigs.getByName("persistent")
+            }
             // Unsigned until a signing config is provided; shrinks code and resources.
             isMinifyEnabled = true
             isShrinkResources = true
@@ -34,6 +63,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -55,6 +85,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.12.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("androidx.documentfile:documentfile:1.1.0")
+    implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("org.tukaani:xz:1.10")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.ui:ui-tooling-preview")
