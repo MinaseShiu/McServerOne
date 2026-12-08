@@ -16,9 +16,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
@@ -32,6 +41,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -45,6 +57,9 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,7 +119,7 @@ private fun MCServerOneHome() {
         mutableStateOf((preferences.getString("selected_instance", "server-001") ?: "server-001").takeIf { it in instanceIds } ?: instanceIds.first())
     }
     var instanceName by remember { mutableStateOf(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId) }
-    var instanceMenuExpanded by remember { mutableStateOf(false) }
+    var showInstanceSheet by remember { mutableStateOf(false) }
     var isCheckingDirectory by remember { mutableStateOf(false) }
     var createInstanceDialog by remember { mutableStateOf(false) }
     var deleteInstanceDialog by remember { mutableStateOf(false) }
@@ -208,13 +223,21 @@ private fun MCServerOneHome() {
     Scaffold(
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = selectedTab == "home", onClick = { selectedTab = "home" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("首页") })
-                NavigationBarItem(selected = selectedTab == "instances", onClick = { selectedTab = "instances" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) }, label = { Text("实例") })
-                NavigationBarItem(selected = selectedTab == "downloads", onClick = { selectedTab = "downloads" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Download, contentDescription = null) }, label = { Text("下载") })
-                NavigationBarItem(selected = selectedTab == "settings", onClick = { selectedTab = "settings" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("设置") })
+                NavigationBarItem(selected = tab == "home", onClick = { selectedTab = "home" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("首页") })
+                NavigationBarItem(selected = tab == "instances", onClick = { selectedTab = "instances" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) }, label = { Text("实例") })
+                NavigationBarItem(selected = tab == "downloads", onClick = { selectedTab = "downloads" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Download, contentDescription = null) }, label = { Text("下载") })
+                NavigationBarItem(selected = tab == "settings", onClick = { selectedTab = "settings" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("设置") })
             }
         }
     ) { contentPadding ->
+    AnimatedContent(
+        targetState = selectedTab,
+        transitionSpec = {
+            (fadeIn(animationSpec = tween(180)) + slideInHorizontally(animationSpec = tween(220)) { it / 14 }) togetherWith
+                (fadeOut(animationSpec = tween(120)) + slideOutHorizontally(animationSpec = tween(180)) { -it / 14 })
+        },
+        label = "bottom-navigation-content"
+    ) { tab ->
     Column(
         modifier = Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -228,7 +251,7 @@ private fun MCServerOneHome() {
                 Text("SERVER MANAGEMENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (selectedTab == "home") {
+        if (tab == "home") {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
@@ -306,7 +329,7 @@ private fun MCServerOneHome() {
                 }
             }
         }
-        if (selectedTab == "instances") {
+        if (tab == "instances") {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("服务器存储位置", fontWeight = FontWeight.SemiBold)
@@ -316,15 +339,15 @@ private fun MCServerOneHome() {
                 }
                 Text(if (isReady) "已选择保存位置" else "尚未选择保存位置")
                 Text("服务器实例", fontWeight = FontWeight.Medium)
-                OutlinedButton(onClick = { instanceMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("当前实例：" + (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)) }
-                DropdownMenu(expanded = instanceMenuExpanded, onDismissRequest = { instanceMenuExpanded = false }) {
-                    instanceIds.forEach { id -> DropdownMenuItem(text = { Text(preferences.getString("instance_name_$id", id) ?: id) }, onClick = {
-                        selectedInstanceId = id
-                        instanceName = preferences.getString("instance_name_$id", id) ?: id
-                        renameInstanceDraft = instanceName
-                        preferences.edit().putString("selected_instance", id).apply()
-                        instanceMenuExpanded = false
-                    }) }
+                OutlinedButton(
+                    onClick = { showInstanceSheet = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "当前实例：" + (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
+                        modifier = Modifier.weight(1f)
+                    )
+                    androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "展开实例列表")
                 }
                 OutlinedButton(onClick = { newInstanceName = ""; createInstanceDialog = true }, enabled = instanceIds.size < 5 && !isCheckingDirectory, modifier = Modifier.fillMaxWidth()) { Text(if (instanceIds.size >= 5) "已达到 5 个实例上限" else "＋ 创建新实例（" + instanceIds.size + "/5）") }
                 OutlinedTextField(value = renameInstanceDraft, onValueChange = { renameInstanceDraft = it }, label = { Text("实例显示名称（仅用于应用内识别，不会修改 MOTD）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -402,7 +425,7 @@ private fun MCServerOneHome() {
         }
 
         }
-        if (selectedTab == "downloads") {
+        if (tab == "downloads") {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -606,7 +629,7 @@ private fun MCServerOneHome() {
         }
 
         }
-        if (selectedTab == "settings") {
+        if (tab == "settings") {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("应用设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -690,7 +713,7 @@ private fun MCServerOneHome() {
                 dismissButton = { OutlinedButton(onClick = { deleteInstanceDialog = false }) { Text("取消") } }
             )
         }
-        if (selectedTab == "home") {
+        if (tab == "home") {
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -705,6 +728,61 @@ private fun MCServerOneHome() {
         Spacer(Modifier.height(8.dp))
         Text("MC Server One · Android Edition", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    }
+    }
+    if (showInstanceSheet) {
+        val instanceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showInstanceSheet = false },
+            sheetState = instanceSheetState
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("选择实例", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("选择要管理的 Minecraft 服务器", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { showInstanceSheet = false }) {
+                        androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "收起实例列表")
+                    }
+                }
+                instanceIds.forEach { id ->
+                    val displayName = preferences.getString("instance_name_$id", id) ?: id
+                    val isSelected = id == selectedInstanceId
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            selectedInstanceId = id
+                            instanceName = displayName
+                            renameInstanceDraft = displayName
+                            preferences.edit().putString("selected_instance", id).apply()
+                            showInstanceSheet = false
+                        },
+                        shape = MaterialTheme.shapes.large,
+                        color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (isSelected) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前实例", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
     }
 }
 
