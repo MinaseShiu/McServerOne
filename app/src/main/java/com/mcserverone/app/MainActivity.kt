@@ -2250,13 +2250,15 @@ private fun coreIconUrlFor(core: String?): String? = when (core?.lowercase()?.re
 @Composable
 private fun CoreIcon(core: String?, size: Int) {
     val imageUrl = coreIconUrlFor(core)
-    if (imageUrl != null) {
+    var imageFailed by remember(imageUrl) { mutableStateOf(false) }
+    if (imageUrl != null && !imageFailed) {
         AsyncImage(
             model = imageUrl,
             contentDescription = core?.let { "$it 官方项目图标" },
-            modifier = Modifier.size(size.dp)
+            modifier = Modifier.size(size.dp),
+            onError = { imageFailed = true }
         )
     } else {
-        Text("◇", modifier = Modifier.size(size.dp), style = MaterialTheme.typography.titleLarge)
+        Text(core?.take(1)?.uppercase() ?: "◇", modifier = Modifier.size(size.dp), style = MaterialTheme.typography.titleLarge)
     }
 }
