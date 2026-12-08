@@ -656,7 +656,7 @@ private fun MCServerOneHome() {
                     if (installedBuild != null) DetailInfoRow("Paper Build", installedBuild.toString())
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)
                     DetailInfoRow("运行状态", "未启动（启动引擎尚未接入）")
-                    OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (hasServerJar) "核心已存在（暂不支持替换）" else "前往下载服务端核心") }
+                    OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (hasServerJar) "更换服务端核心" else "前往下载服务端核心") }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -1062,7 +1062,7 @@ private fun MCServerOneHome() {
                         (core == "Vanilla" || downloadSource != "bmclapi"),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (isDownloading) "正在下载…" else "下载所选版本")
+                    Text(if (isDownloading) "正在处理…" else if (hasServerJar) "备份并替换核心" else "下载所选版本")
                 }
                 if (isDownloading) {
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
