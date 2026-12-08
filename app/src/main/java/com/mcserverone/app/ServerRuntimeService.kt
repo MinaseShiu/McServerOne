@@ -33,9 +33,10 @@ internal object ServerRuntimeState {
 }
 
 class ServerRuntimeService : Service() {
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
     private var stopping = false
+    @Volatile private var launched = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -64,7 +65,8 @@ class ServerRuntimeService : Service() {
     }
 
     private fun launch(java: File, runtime: File, working: File, jarName: String) {
-        if (ServerRuntimeState.process?.isAlive == true || ServerRuntimeState.starting) return
+        if (launched || ServerRuntimeState.process?.isAlive == true) return
+        launched = true
         if (!java.isFile || !java.canExecute()) {
             updateStatus("Java 启动文件不存在或不可执行：${java.absolutePath}")
             stopSelf()
@@ -129,6 +131,7 @@ class ServerRuntimeService : Service() {
                 lines.forEach { line -> main.post { ServerRuntimeState.append(line) } }
             }
             val exitCode = child.waitFor()
+            launched = false
             ServerRuntimeState.process = null
             ServerRuntimeState.input = null
             main.post {
