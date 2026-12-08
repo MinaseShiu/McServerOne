@@ -739,7 +739,7 @@ private fun MCServerOneHome(
                         Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                val selectedIsRunning = ServerRuntimeState.running && ServerRuntimeState.activeInstanceId == selectedInstanceId
+                val selectedIsRunning = (ServerRuntimeState.running || ServerRuntimeState.starting) && ServerRuntimeState.activeInstanceId == selectedInstanceId
                 Text(
                     if (selectedIsRunning) "运行中" else "离线",
                     color = if (selectedIsRunning) Color(0xFF20C96B) else Color(0xFFE34B4B),
