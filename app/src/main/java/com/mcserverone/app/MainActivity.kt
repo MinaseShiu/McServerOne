@@ -120,6 +120,7 @@ private fun MCServerOneHome() {
     }
     var instanceName by remember { mutableStateOf(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId) }
     var showInstanceSheet by remember { mutableStateOf(false) }
+    val instanceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var isCheckingDirectory by remember { mutableStateOf(false) }
     var createInstanceDialog by remember { mutableStateOf(false) }
     var deleteInstanceDialog by remember { mutableStateOf(false) }
@@ -223,10 +224,10 @@ private fun MCServerOneHome() {
     Scaffold(
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = tab == "home", onClick = { selectedTab = "home" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("首页") })
-                NavigationBarItem(selected = tab == "instances", onClick = { selectedTab = "instances" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) }, label = { Text("实例") })
-                NavigationBarItem(selected = tab == "downloads", onClick = { selectedTab = "downloads" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Download, contentDescription = null) }, label = { Text("下载") })
-                NavigationBarItem(selected = tab == "settings", onClick = { selectedTab = "settings" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("设置") })
+                NavigationBarItem(selected = selectedTab == "home", onClick = { selectedTab = "home" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("首页") })
+                NavigationBarItem(selected = selectedTab == "instances", onClick = { selectedTab = "instances" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) }, label = { Text("实例") })
+                NavigationBarItem(selected = selectedTab == "downloads", onClick = { selectedTab = "downloads" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Download, contentDescription = null) }, label = { Text("下载") })
+                NavigationBarItem(selected = selectedTab == "settings", onClick = { selectedTab = "settings" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("设置") })
             }
         }
     ) { contentPadding ->
@@ -731,7 +732,6 @@ private fun MCServerOneHome() {
     }
     }
     if (showInstanceSheet) {
-        val instanceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showInstanceSheet = false },
             sheetState = instanceSheetState
