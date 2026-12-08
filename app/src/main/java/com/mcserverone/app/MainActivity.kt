@@ -286,7 +286,10 @@ private fun MCServerOneHome() {
                                 isCheckingDirectory = true
                                 status = "正在检查 $selectedInstanceId 目录……"
                                 try {
-                                    withContext(Dispatchers.IO) { createServerSkeleton(context, uri, selectedInstanceId, instanceName) }
+                                    withContext(Dispatchers.IO) {
+                                        val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
+                                        createServerSkeleton(context, uri, selectedInstanceId, instanceName, folderName)
+                                    }
                                     status = "$selectedInstanceId 目录检查完成，已准备就绪。"
                                     Toast.makeText(context, "$selectedInstanceId 目录检查完成", Toast.LENGTH_SHORT).show()
                                 } catch (error: Exception) {
@@ -855,8 +858,12 @@ private fun renameServerInstance(context: Context, treeUri: Uri, instanceId: Str
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
     val appFolder = root.findFile("MC Server One") ?: throw IOException("找不到 MC Server One 目录")
     val serversFolder = appFolder.findFile("servers") ?: throw IOException("找不到 servers 目录")
-    val oldFolder = serversFolder.findFile(oldFolderName) ?: throw IOException("找不到实例文件夹：" + oldFolderName)
     if (oldFolderName == newFolderName) return
+    val oldFolder = serversFolder.findFile(oldFolderName)
+    if (oldFolder == null) {
+        if (serversFolder.findFile(newFolderName) != null) return
+        throw IOException("找不到实例文件夹：" + oldFolderName)
+    }
     if (serversFolder.findFile(newFolderName) != null) throw IOException("目标文件夹已存在：" + newFolderName)
     if (!oldFolder.renameTo(newFolderName)) throw IOException("存储提供程序拒绝重命名文件夹；原文件未更改")
 }
