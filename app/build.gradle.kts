@@ -20,13 +20,19 @@ android {
     defaultConfig {
         applicationId = "com.mcserverone.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 28
         versionCode = 2
         versionName = "0.1.1"
 
         ndk {
             abiFilters += setOf("arm64-v8a")
         }
+    }
+
+    lint {
+        // This app is distributed as a personal sideloaded APK, not through Google Play.
+        // Keep targetSdk 28 for the private-directory Java executable compatibility test.
+        disable += "ExpiredTargetSdkVersion"
     }
 
     signingConfigs {

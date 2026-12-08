@@ -1,15 +1,18 @@
 package com.mcserverone.app
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,6 +38,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
+import com.mcserverone.app.ui.BottomSelectionSheet
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.Button
@@ -46,8 +50,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -85,6 +87,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -145,7 +148,6 @@ private fun MCServerOneHome() {
         }.orEmpty())
     }
     var showInstanceSheet by remember { mutableStateOf(false) }
-    val instanceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var isCheckingDirectory by remember { mutableStateOf(false) }
     var createInstanceDialog by remember { mutableStateOf(false) }
     var deleteInstanceDialog by remember { mutableStateOf(false) }
@@ -172,6 +174,11 @@ private fun MCServerOneHome() {
     var loaderMenuExpanded by remember { mutableStateOf(false) }
     var downloadSource by remember { mutableStateOf(preferences.getString("source", "official") ?: "official") }
     var customDownloadTemplate by remember { mutableStateOf(preferences.getString("custom_template", "") ?: "") }
+    var showEulaDialog by remember { mutableStateOf(false) }
+    var eulaConfirmed by remember { mutableStateOf(false) }
+    var pendingServerDirectory by remember { mutableStateOf<File?>(null) }
+    var pendingServerJar by remember { mutableStateOf<String?>(null) }
+    var consoleCommand by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         val savedTree = preferences.getString("selected_tree_uri", null)
@@ -525,6 +532,81 @@ private fun MCServerOneHome() {
         }
     }
 
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result.values.all { it }) {
+            folderPicker.launch(null)
+        } else {
+            status = "需要允许文件和媒体访问，才能直接使用外部服务器目录。"
+            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+        }
+    }
+    val openStoragePicker = {
+        val permissions = arrayOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        )
+        if (permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) {
+            folderPicker.launch(null)
+        } else {
+            storagePermissionLauncher.launch(permissions)
+        }
+    }
+    val startCurrentServer = {
+        val tree = selectedTreeUri
+        val jarName = detectedJarName
+        if (tree == null || jarName.isNullOrBlank()) {
+            status = "请先选择存储位置并安装服务端 JAR。"
+            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+        } else {
+            scope.launch {
+                try {
+                    val requiredPermissions = listOf(
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    )
+                    if (requiredPermissions.any {
+                        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                    }) {
+                        status = "需要文件访问权限才能让 Java 直接使用外部服务器目录，请先授权。"
+                        openStoragePicker()
+                        return@launch
+                    }
+                    val javaCheck = withContext(Dispatchers.IO) { verifyInstalledJava(context) }
+                    if (javaCheck == null) throw IOException("请先在设置中安装 Java 21")
+                    val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
+                    val directory = withContext(Dispatchers.IO) {
+                        resolveServerDirectory(context, tree, folderName)
+                    }
+                    val eulaFile = File(directory, "eula.txt")
+                    val accepted = eulaFile.isFile && eulaFile.readLines().any {
+                        it.trim().equals("eula=true", ignoreCase = true)
+                    }
+                    if (accepted) {
+                        val runtime = javaRuntimeDirectory(context)
+                        val intent = Intent(context, ServerRuntimeService::class.java).apply {
+                            action = ServerRuntimeService.ACTION_START
+                            putExtra(ServerRuntimeService.EXTRA_JAVA, File(runtime, "bin/java").absolutePath)
+                            putExtra(ServerRuntimeService.EXTRA_RUNTIME, runtime.absolutePath)
+                            putExtra(ServerRuntimeService.EXTRA_WORKING, directory.absolutePath)
+                            putExtra(ServerRuntimeService.EXTRA_JAR, jarName)
+                        }
+                        ContextCompat.startForegroundService(context, intent)
+                    } else {
+                        pendingServerDirectory = directory
+                        pendingServerJar = jarName
+                        eulaConfirmed = false
+                        showEulaDialog = true
+                    }
+                } catch (error: Exception) {
+                    status = "准备启动失败：${error.message ?: "无法访问实例目录"}"
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -600,7 +682,7 @@ private fun MCServerOneHome() {
                         !isReady -> {
                             Text("首先连接服务器存储位置", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text("选择一个手机文件夹，用于保存实例、世界、模组和服务端文件。", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Button(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) {
+                            Button(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) {
                                 Text("选择存储位置")
                             }
                         }
@@ -625,7 +707,42 @@ private fun MCServerOneHome() {
                         }
                         else -> {
                             Text("服务端核心已下载", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text("已检测到服务端 JAR。启动与运行控制功能将在后续阶段接入。", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(ServerRuntimeState.status, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Button(
+                                onClick = {
+                                    if (ServerRuntimeState.running || ServerRuntimeState.starting) {
+                                        context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
+                                    } else startCurrentServer()
+                                },
+                                enabled = !isDownloading && !isCheckingDirectory,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (ServerRuntimeState.running || ServerRuntimeState.starting) "停止服务器" else "启动服务器")
+                            }
+                            if (ServerRuntimeState.logs.isNotEmpty()) {
+                                Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                ServerRuntimeState.logs.takeLast(8).forEach { line ->
+                                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedTextField(
+                                        value = consoleCommand,
+                                        onValueChange = { consoleCommand = it },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true,
+                                        label = { Text("服务器指令") }
+                                    )
+                                    Button(onClick = {
+                                        val command = consoleCommand.trim()
+                                        if (command.isNotEmpty()) {
+                                            context.startService(Intent(context, ServerRuntimeService::class.java)
+                                                .setAction(ServerRuntimeService.ACTION_INPUT)
+                                                .putExtra(ServerRuntimeService.EXTRA_COMMAND, command))
+                                            consoleCommand = ""
+                                        }
+                                    }, enabled = ServerRuntimeState.running) { Text("发送") }
+                                }
+                            }
                             OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
                                 Text("管理当前实例")
                             }
@@ -661,7 +778,7 @@ private fun MCServerOneHome() {
                     DetailInfoRow("Minecraft 版本", if (hasServerJar) installedVersion ?: "未知（旧版本未记录安装信息）" else "未安装")
                     if (installedBuild != null) DetailInfoRow("Paper Build", installedBuild.toString())
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)
-                    DetailInfoRow("运行状态", "未启动（启动引擎尚未接入）")
+                    DetailInfoRow("运行状态", ServerRuntimeState.status)
                     OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (hasServerJar) "更换服务端核心" else "前往下载服务端核心") }
                 }
             }
@@ -681,7 +798,7 @@ private fun MCServerOneHome() {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("服务器存储位置", fontWeight = FontWeight.SemiBold)
                 Text("选择一个公共文件夹，应用会在其中创建服务器目录。")
-                OutlinedButton(onClick = { folderPicker.launch(null) }) {
+                OutlinedButton(onClick = { openStoragePicker() }) {
                     Text(if (isReady) "重新选择位置" else "选择保存位置")
                 }
                 Text(if (isReady) "已选择保存位置" else "尚未选择保存位置")
@@ -814,6 +931,65 @@ private fun MCServerOneHome() {
                     isDownloading = false
                 }
             }
+        }
+
+        if (showEulaDialog) {
+            AlertDialog(
+                onDismissRequest = { showEulaDialog = false },
+                title = { Text("Minecraft 最终用户许可协议") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("首次启动服务器前，请阅读 Minecraft EULA。只有你主动确认后，应用才会在当前实例的 eula.txt 中写入 eula=true。")
+                        Text(
+                            "https://aka.ms/MinecraftEULA",
+                            modifier = Modifier.clickable {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aka.ms/MinecraftEULA")))
+                            },
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            androidx.compose.material3.Switch(
+                                checked = eulaConfirmed,
+                                onCheckedChange = { eulaConfirmed = it }
+                            )
+                            Text("我已阅读并同意 Minecraft EULA")
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = eulaConfirmed && pendingServerDirectory != null && pendingServerJar != null,
+                        onClick = {
+                            try {
+                                val directory = pendingServerDirectory!!
+                                val eulaFile = File(directory, "eula.txt")
+                                val eulaLines = if (eulaFile.isFile) eulaFile.readLines().toMutableList()
+                                    else mutableListOf("# Minecraft EULA")
+                                val eulaIndex = eulaLines.indexOfFirst { it.trim().startsWith("eula=", ignoreCase = true) }
+                                if (eulaIndex >= 0) eulaLines[eulaIndex] = "eula=true"
+                                else eulaLines.add("eula=true")
+                                eulaFile.writeText(eulaLines.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
+                                val runtime = javaRuntimeDirectory(context)
+                                val intent = Intent(context, ServerRuntimeService::class.java).apply {
+                                    action = ServerRuntimeService.ACTION_START
+                                    putExtra(ServerRuntimeService.EXTRA_JAVA, File(runtime, "bin/java").absolutePath)
+                                    putExtra(ServerRuntimeService.EXTRA_RUNTIME, runtime.absolutePath)
+                                    putExtra(ServerRuntimeService.EXTRA_WORKING, directory.absolutePath)
+                                    putExtra(ServerRuntimeService.EXTRA_JAR, pendingServerJar)
+                                }
+                                ContextCompat.startForegroundService(context, intent)
+                                showEulaDialog = false
+                            } catch (error: Exception) {
+                                status = "保存 EULA 确认失败：${error.message}"
+                                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    ) { Text("同意并启动") }
+                },
+                dismissButton = {
+                    OutlinedButton(onClick = { showEulaDialog = false }) { Text("暂不启动") }
+                }
+            )
         }
 
         if (showReplaceCoreDialog) {
@@ -969,7 +1145,7 @@ private fun MCServerOneHome() {
                     androidx.compose.material3.HorizontalDivider()
                     Text("存储位置", style = MaterialTheme.typography.titleSmall)
                     Text(if (isReady) "已选择服务器数据目录" else "尚未选择服务器数据目录", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
+                    OutlinedButton(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
                     androidx.compose.material3.HorizontalDivider()
                     Text("Java 运行环境", style = MaterialTheme.typography.titleSmall)
                     Text(javaRuntimeStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1132,46 +1308,53 @@ private fun MCServerOneHome() {
     }
     }
     if (selectionSheet.isNotEmpty()) {
-        ModalBottomSheet(
-            onDismissRequest = { selectionSheet = "" },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            sheetGesturesEnabled = false
-        ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
-                    Text(
-                        when (selectionSheet) {
-                            "core" -> "选择服务端核心"
-                            "version" -> "选择 Minecraft 版本"
-                            "loader" -> "选择加载器版本"
-                            "build" -> "选择 Paper Build"
-                            else -> "选择下载源"
+        BottomSelectionSheet(
+            title = when (selectionSheet) {
+                "core" -> "选择服务端核心"
+                "version" -> "选择 Minecraft 版本"
+                "loader" -> "选择加载器版本"
+                "build" -> "选择 Paper Build"
+                else -> "选择下载源"
+            },
+            onDismiss = { selectionSheet = "" },
+            pinnedContent = {
+                when (selectionSheet) {
+                    "version" -> OutlinedTextField(
+                        value = versionSearch,
+                        onValueChange = { versionSearch = it },
+                        label = { Text("搜索 Minecraft 版本") },
+                        placeholder = { Text("例如 1.12") },
+                        supportingText = {
+                            val count = availableVersions.count {
+                                versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
+                            }
+                            Text("已加载 ${availableVersions.size} 个版本 · 匹配 $count 个")
                         },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                    )
+                    "loader" -> OutlinedTextField(
+                        value = loaderSearch,
+                        onValueChange = { loaderSearch = it },
+                        label = { Text("搜索加载器版本") },
+                        placeholder = { Text("输入版本号或关键词") },
+                        supportingText = { Text("共 ${loaderVersions.size} 个版本") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                    )
+                    "build" -> OutlinedTextField(
+                        value = buildSearch,
+                        onValueChange = { buildSearch = it },
+                        label = { Text("搜索 Paper Build") },
+                        placeholder = { Text("输入 Build 编号或渠道") },
+                        supportingText = { Text("共 ${paperBuilds.size} 个 Build") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
                     )
                 }
-                if (selectionSheet == "version") {
-                    item {
-                        OutlinedTextField(
-                            value = versionSearch,
-                            onValueChange = { versionSearch = it },
-                            label = { Text("搜索 Minecraft 版本") },
-                            placeholder = { Text("例如 1.12") },
-                            supportingText = {
-                                val count = availableVersions.count {
-                                    versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
-                                }
-                                Text("已加载 ${availableVersions.size} 个版本 · 匹配 $count 个")
-                            },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+            }
+        ) {
+            if (selectionSheet == "version") {
                     val matches = availableVersions.filter {
                         versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
                     }.take(160)
@@ -1195,33 +1378,7 @@ private fun MCServerOneHome() {
                             }
                         }
                     }
-                } else {
-                    if (selectionSheet == "loader") {
-                        item {
-                            OutlinedTextField(
-                                value = loaderSearch,
-                                onValueChange = { loaderSearch = it },
-                                label = { Text("搜索加载器版本") },
-                                placeholder = { Text("输入版本号或关键词") },
-                                supportingText = { Text("共 ${loaderVersions.size} 个版本") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                    if (selectionSheet == "build") {
-                        item {
-                            OutlinedTextField(
-                                value = buildSearch,
-                                onValueChange = { buildSearch = it },
-                                label = { Text("搜索 Paper Build") },
-                                placeholder = { Text("输入 Build 编号或渠道") },
-                                supportingText = { Text("共 ${paperBuilds.size} 个 Build") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
+            } else {
                     val choices = when (selectionSheet) {
                         "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt")
                         "loader" -> loaderVersions.filter { loaderSearch.isBlank() || it.contains(loaderSearch.trim(), ignoreCase = true) }
@@ -1262,36 +1419,15 @@ private fun MCServerOneHome() {
                             }
                         }
                     }
-                }
-                item { Spacer(Modifier.height(16.dp)) }
             }
         }
     }
     if (showInstanceSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showInstanceSheet = false },
-            sheetState = instanceSheetState
+        BottomSelectionSheet(
+            title = "选择实例",
+            subtitle = "选择要管理的 Minecraft 服务器",
+            onDismiss = { showInstanceSheet = false }
         ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("选择实例", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("选择要管理的 Minecraft 服务器", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(onClick = { showInstanceSheet = false }) {
-                            androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "收起实例列表")
-                        }
-                    }
-                }
                 if (instanceIds.isEmpty()) {
                     item { Text("当前存储位置没有实例文件夹。返回实例页即可创建新实例。", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
@@ -1322,8 +1458,6 @@ private fun MCServerOneHome() {
                         }
                     }
                 }
-                item { Spacer(Modifier.height(12.dp)) }
-            }
         }
     }
 }

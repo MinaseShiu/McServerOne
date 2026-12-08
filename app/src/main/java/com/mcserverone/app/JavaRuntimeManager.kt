@@ -63,9 +63,10 @@ internal fun verifyInstalledJava(context: Context): String? {
 }
 
 /**
- * Downloads and installs the runtime only. Android 10+ restricts executing binaries from app data
- * directories, so this stage verifies the ELF files without launching bin/java. The later server
- * engine must integrate the JVM using an Android-compatible native/in-process approach.
+ * Installs the Android ARM64 Java runtime in app-private storage. This project intentionally
+ * targets Android API 28 so Android 10+ keeps the documented compatibility behavior that permits
+ * exec() of app-private binaries for apps targeting API 28 or lower. Do not raise targetSdk to 29+
+ * without moving the Java executable into an APK-packaged, read-only executable location.
  */
 internal suspend fun installJava21(
     context: Context,
