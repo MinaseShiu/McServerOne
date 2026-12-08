@@ -1038,7 +1038,6 @@ private fun MCServerOneHome(
             } else {
                 instanceIds.forEach { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
-                    val isCurrent = id == selectedInstanceId
                     Card(
                         modifier = Modifier.fillMaxWidth().combinedClickable(
                             onClick = {
@@ -1059,12 +1058,12 @@ private fun MCServerOneHome(
                                 }
                             }
                         ),
-                        colors = CardDefaults.cardColors(containerColor = if (id in selectedDeleteIds && isDeleteSelectionMode) MaterialTheme.colorScheme.errorContainer else if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                        colors = CardDefaults.cardColors(containerColor = if (id in selectedDeleteIds && isDeleteSelectionMode) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Text(if (isCurrent) (installedCore ?: "Minecraft 服务端") + " · " + (installedVersion ?: "版本待安装") else "点击进入实例管理", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("实例配置与文件管理", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 val isActuallyRunning = id == ServerRuntimeState.activeInstanceId && (ServerRuntimeState.running || ServerRuntimeState.starting)
                                 Text(if (isActuallyRunning) "运行中" else "已停止", style = MaterialTheme.typography.labelMedium, color = if (isActuallyRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -1072,8 +1071,6 @@ private fun MCServerOneHome(
                                 Checkbox(checked = id in selectedDeleteIds, onCheckedChange = { checked ->
                                     selectedDeleteIds = if (checked) selectedDeleteIds + id else selectedDeleteIds - id
                                 })
-                            } else if (isCurrent) {
-                                androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前实例", tint = MaterialTheme.colorScheme.primary)
                             } else {
                                 Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
