@@ -214,11 +214,75 @@ private fun MCServerOneHome() {
                 )
                 selectedTreeUri = uri
                 isReady = true
-                status = "保存位置已选择。服务器文件将保存到 MC Server One/servers/$selectedInstanceId。"
+                scope.launch {
+                    isCheckingDirectory = true
+                    try {
+                        val restored = withContext(Dispatchers.IO) {
+                            val root = DocumentFile.fromTreeUri(context, uri)
+                                ?: throw IOException("无法访问所选文件夹")
+                            val servers = root.findFile("MC Server One")
+                                ?.findFile("servers")
+                            servers?.listFiles()
+                                ?.filter { it.isDirectory }
+                                ?.mapNotNull { it.name }
+                                ?.sorted()
+                                .orEmpty()
+                        }
+                        val previousIds = preferences.getStringSet("instance_ids", emptySet()).orEmpty()
+                        val folderById = mutableMapOf<String, String>()
+                        val usedFolders = mutableSetOf<String>()
+                        previousIds.forEach { id ->
+                            val folder = preferences.getString("instance_folder_$id", id) ?: id
+                            if (folder in restored && usedFolders.add(folder)) folderById[id] = folder
+                        }
+                        val recoveredIds = folderById.keys.toMutableList()
+                        restored.filterNot { it in usedFolders }.forEach { folder ->
+                            val next = (1..999).firstOrNull { n ->
+                                val candidate = "server-" + n.toString().padStart(3, '0')
+                                candidate !in recoveredIds
+                            } ?: return@forEach
+                            val id = "server-" + next.toString().padStart(3, '0')
+                            recoveredIds.add(id)
+                            folderById[id] = folder
+                            usedFolders.add(folder)
+                        }
+                        val finalIds = recoveredIds.sorted()
+                        if (finalIds.isNotEmpty()) {
+                            finalIds.forEach { id ->
+                                val folder = folderById[id] ?: id
+                                preferences.edit()
+                                    .putString("instance_folder_$id", folder)
+                                    .putString("instance_name_$id", folder)
+                                    .apply()
+                            }
+                            val previousSelected = preferences.getString("selected_instance", null)
+                            val activeId = previousSelected?.takeIf { it in finalIds } ?: finalIds.first()
+                            instanceIds = finalIds
+                            selectedInstanceId = activeId
+                            instanceName = preferences.getString("instance_name_$activeId", activeId) ?: activeId
+                            renameInstanceDraft = instanceName
+                            preferences.edit()
+                                .putStringSet("instance_ids", finalIds.toSet())
+                                .putString("selected_instance", activeId)
+                                .apply()
+                            status = "已扫描并恢复 ${finalIds.size} 个实例，原有服务器文件未做修改。"
+                            Toast.makeText(context, "已恢复 ${finalIds.size} 个实例", Toast.LENGTH_LONG).show()
+                        } else {
+                            status = "已连接存储位置，暂未发现旧实例。可以创建新实例。"
+                            Toast.makeText(context, "未发现已有实例文件夹", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (error: Exception) {
+                        status = "扫描实例失败：" + (error.message ?: "无法读取目录")
+                        Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                    } finally {
+                        isCheckingDirectory = false
+                    }
+                }
             } catch (error: SecurityException) {
                 selectedTreeUri = uri
                 isReady = true
                 status = "文件夹已选择，但系统未能保存长期访问权限。"
+                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
             }
         }
     }
