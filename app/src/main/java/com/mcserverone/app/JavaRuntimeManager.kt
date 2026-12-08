@@ -138,7 +138,8 @@ internal fun verifyInstalledJava(context: Context, major: Int = 21): String? {
     val vm = runtime.walkTopDown().firstOrNull { it.isFile && it.name == "libjvm.so" }
         ?: throw IOException("Java $major 运行环境缺少 JVM")
     if (!isArm64Elf(vm)) throw IOException("Java $major JVM 不是有效的 Android ARM64 ELF 文件")
-    return "Java $version（Android ARM64，文件完整性检查通过）"
+    smokeTestJavaRuntime(context, runtime, major)
+    return "Java $version（Android ARM64，JVM 启动自检通过）"
 }
 
 /**
@@ -284,9 +285,8 @@ internal suspend fun installJavaRuntime(
             throw IOException("无法安装 Java $major 到应用目录")
         }
         try {
+            onProgress(0.92f, "正在验证 Java $major 并执行 JVM 启动自检")
             if (verifyInstalledJava(context, major) == null) throw IOException("Java $major 安装后未检测到完整运行环境")
-            onProgress(0.92f, "正在执行 Java $major JVM 启动自检")
-            smokeTestJavaRuntime(context, installed, major)
         } catch (error: Exception) {
             installed.deleteRecursively()
             if (backup.exists()) backup.renameTo(installed)
