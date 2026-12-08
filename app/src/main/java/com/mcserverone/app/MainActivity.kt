@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -119,12 +120,16 @@ private fun MCServerOneHome() {
                         val uri = selectedTreeUri
                         if (uri == null) {
                             status = "请先选择保存位置。"
+                            Toast.makeText(context, "请先选择服务器保存位置", Toast.LENGTH_SHORT).show()
                         } else {
                             status = try {
                                 createServerSkeleton(context, uri)
+                                Toast.makeText(context, "服务器目录检查完成，已准备就绪", Toast.LENGTH_SHORT).show()
                                 "服务器目录已准备好。eula.txt 默认是 false，不会自动同意 EULA。"
                             } catch (error: Exception) {
-                                "创建失败：${error.message ?: "未知错误"}"
+                                val message = "创建失败：${error.message ?: "未知错误"}"
+                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                message
                             }
                         }
                     },
