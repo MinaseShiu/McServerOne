@@ -1,6 +1,5 @@
 package com.mcserverone.app
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,7 +34,8 @@ internal fun ShellScreen(
     instanceName: String,
     defaultTreeUri: Uri?,
     defaultFolderName: String,
-    preferences: android.content.SharedPreferences
+    preferences: android.content.SharedPreferences,
+    onWorkspaceChanged: () -> Unit
 ) {
     val context = LocalContext.current
     var customTreeUri by remember(instanceId) {
@@ -73,6 +73,11 @@ internal fun ShellScreen(
                 val folder = DocumentFile.fromTreeUri(context, uri)
                     ?: throw IllegalStateException("无法读取所选文件夹")
                 if (!folder.isDirectory || !folder.canRead()) throw IllegalStateException("所选位置不是可读取的文件夹")
+                if (uri == defaultTreeUri) throw IllegalStateException("不能把存储总目录绑定为服务器目录，请选择具体的实例文件夹")
+                val children = folder.listFiles()
+                if (children.any { it.name == "MC Server One" || it.name == "servers" }) {
+                    throw IllegalStateException("请选择具体的服务器实例文件夹，不要选择包含多个实例的上级目录")
+                }
                 customTreeUri = uri
                 customTreeName = folder.name ?: "已选择的服务器文件夹"
                 preferences.edit()
@@ -80,6 +85,7 @@ internal fun ShellScreen(
                     .putString("instance_workspace_name_$instanceId", customTreeName)
                     .apply()
                 bindingMessage = "已将所选文件夹绑定到当前实例。原文件不会移动或复制。"
+                onWorkspaceChanged()
                 output = listOf(
                     "MC Server One 实例终端",
                     "当前实例：$instanceName（$instanceId）",
@@ -132,6 +138,7 @@ internal fun ShellScreen(
                                         .remove("instance_workspace_name_$instanceId").apply()
                                     customTreeUri = null
                                     customTreeName = ""
+                                    onWorkspaceChanged()
                                     bindingMessage = "已恢复使用应用默认实例目录。"
                                     output = listOf(
                                         "MC Server One 实例终端",
