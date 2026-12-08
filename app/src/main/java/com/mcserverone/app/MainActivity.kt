@@ -112,6 +112,18 @@ import java.util.concurrent.TimeUnit
 import java.net.HttpURLConnection
 import java.net.URL
 
+private fun requiredJavaMajor(version: String?): Int {
+    if (version.isNullOrBlank()) return 21
+    val m = Regex("^(\\d+)\\.(\\d+)(?:\\.(\\d+))?").find(version) ?: return 21
+    val major = m.groupValues[1].toIntOrNull() ?: return 21
+    val minor = m.groupValues[2].toIntOrNull() ?: return 21
+    val patch = m.groupValues[3].toIntOrNull() ?: 0
+    if (major >= 26) return 25
+    if (major == 1 && minor >= 20 && (minor > 20 || patch >= 5)) return 21
+    if (major == 1 && minor >= 17) return 17
+    return 8
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -202,6 +214,11 @@ private fun MCServerOneHome(
         mutableStateOf(preferences.getString("selected_instance", null)?.takeIf { it in instanceIds } ?: instanceIds.firstOrNull().orEmpty())
     }
     var configInstanceId by remember { mutableStateOf(selectedInstanceId) }
+    var configuredJavaMajor by remember(configInstanceId) { mutableStateOf(preferences.getInt("java_major_$configInstanceId", 21)) }
+    var configuredXms by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_xms_$configInstanceId", "512M") ?: "512M") }
+    var configuredXmx by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_xmx_$configInstanceId", "1G") ?: "1G") }
+    var configuredJvmArgs by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_args_$configInstanceId", "") ?: "") }
+    var configuredServerArgs by remember(configInstanceId) { mutableStateOf(preferences.getString("server_args_$configInstanceId", "nogui") ?: "nogui") }
     var instanceName by remember {
         mutableStateOf(selectedInstanceId.takeIf { it.isNotBlank() }?.let {
             preferences.getString("instance_name_$it", it) ?: it
@@ -660,8 +677,10 @@ private fun MCServerOneHome(
                         openStoragePicker()
                         return@launch
                     }
-                    val javaCheck = withContext(Dispatchers.IO) { verifyInstalledJava(context) }
-                    if (javaCheck == null) throw IOException("请先在设置中安装 Java 21")
+                    val selectedJavaMajor = preferences.getInt("java_major_$selectedInstanceId", requiredJavaMajor(installedVersion))
+                    if (requiredJavaMajor(installedVersion) > 21 || selectedJavaMajor < requiredJavaMajor(installedVersion)) throw IOException("当前 Minecraft 版本至少需要 Java ${requiredJavaMajor(installedVersion)}，请修改实例配置")
+                    val javaCheck = withContext(Dispatchers.IO) { verifyInstalledJava(context, selectedJavaMajor) }
+                    if (javaCheck == null) throw IOException("请先在设置中安装 Java $selectedJavaMajor")
                     val folderName = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
                     val directory = withContext(Dispatchers.IO) {
                         resolveServerDirectory(context, tree, folderName)
@@ -671,7 +690,7 @@ private fun MCServerOneHome(
                         it.trim().equals("eula=true", ignoreCase = true)
                     }
                     if (accepted) {
-                        val runtime = javaRuntimeDirectory(context)
+                        val runtime = javaRuntimeDirectory(context, preferences.getInt("java_major_$selectedInstanceId", requiredJavaMajor(installedVersion)))
                         val intent = Intent(context, ServerRuntimeService::class.java).apply {
                             action = ServerRuntimeService.ACTION_START
                             putExtra(ServerRuntimeService.EXTRA_JAVA, File(runtime, "bin/java").absolutePath)
@@ -679,6 +698,10 @@ private fun MCServerOneHome(
                             putExtra(ServerRuntimeService.EXTRA_WORKING, directory.absolutePath)
                             putExtra(ServerRuntimeService.EXTRA_JAR, jarName)
                             putExtra(ServerRuntimeService.EXTRA_INSTANCE_ID, selectedInstanceId)
+                            putExtra(ServerRuntimeService.EXTRA_XMS, preferences.getString("jvm_xms_$selectedInstanceId", "512M") ?: "512M")
+                            putExtra(ServerRuntimeService.EXTRA_XMX, preferences.getString("jvm_xmx_$selectedInstanceId", "1G") ?: "1G")
+                            putExtra(ServerRuntimeService.EXTRA_JVM_ARGS, preferences.getString("jvm_args_$selectedInstanceId", "") ?: "")
+                            putExtra(ServerRuntimeService.EXTRA_SERVER_ARGS, preferences.getString("server_args_$selectedInstanceId", "nogui") ?: "nogui")
                         }
                         ContextCompat.startForegroundService(context, intent)
                     } else {
@@ -1000,6 +1023,36 @@ private fun MCServerOneHome(
                         else "当前实例未运行"
                     )
                     OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (hasServerJar) "更换服务端核心" else "前往下载服务端核心") }
+                }
+            }
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("启动设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        SUPPORTED_JAVA_VERSIONS.forEach { major ->
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.weight(1f).clickable {
+                                configuredJavaMajor = major
+                                preferences.edit().putInt("java_major_$configInstanceId", major).apply()
+                            }) {
+                                RadioButton(selected = configuredJavaMajor == major, onClick = {
+                                    configuredJavaMajor = major
+                                    preferences.edit().putInt("java_major_$configInstanceId", major).apply()
+                                })
+                                Text("$major")
+                            }
+                        }
+                    }
+                    Text("Minecraft 版本建议 Java ${requiredJavaMajor(installedVersion)}；不兼容时将阻止启动。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(value = configuredXms, onValueChange = { configuredXms = it; preferences.edit().putString("jvm_xms_$configInstanceId", it).apply() }, label = { Text("最小内存 Xms（如 512M）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = configuredXmx, onValueChange = { configuredXmx = it; preferences.edit().putString("jvm_xmx_$configInstanceId", it).apply() }, label = { Text("最大内存 Xmx（如 1G）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text("自定义 JVM 参数（每行一项）") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text("服务端参数（每行一项）") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    Text("参数预览：java -Xms$configuredXms -Xmx$configuredXmx [JVM 参数] -jar [服务端 JAR] [服务端参数]", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = {
+                        configuredJavaMajor = requiredJavaMajor(installedVersion).coerceAtMost(21)
+                        configuredXms = "512M"; configuredXmx = "1G"; configuredJvmArgs = ""; configuredServerArgs = "nogui"
+                        preferences.edit().putInt("java_major_$configInstanceId", configuredJavaMajor).putString("jvm_xms_$configInstanceId", configuredXms).putString("jvm_xmx_$configInstanceId", configuredXmx).putString("jvm_args_$configInstanceId", "").putString("server_args_$configInstanceId", "nogui").apply()
+                    }, modifier = Modifier.fillMaxWidth()) { Text("恢复默认启动参数") }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
