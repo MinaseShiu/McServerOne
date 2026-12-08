@@ -644,6 +644,7 @@ private fun MCServerOneHome(
                             putExtra(ServerRuntimeService.EXTRA_RUNTIME, runtime.absolutePath)
                             putExtra(ServerRuntimeService.EXTRA_WORKING, directory.absolutePath)
                             putExtra(ServerRuntimeService.EXTRA_JAR, jarName)
+                            putExtra(ServerRuntimeService.EXTRA_INSTANCE_ID, selectedInstanceId)
                         }
                         ContextCompat.startForegroundService(context, intent)
                     } else {
@@ -706,7 +707,9 @@ private fun MCServerOneHome(
                     ) {
                         Text(
                             if (!isReady) "未连接存储位置" else if (instanceIds.isEmpty()) "暂无实例" else
-                                (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
+                                (ServerRuntimeState.activeInstanceId ?: selectedInstanceId).let { activeId ->
+                                    preferences.getString("instance_name_$activeId", activeId) ?: activeId
+                                },
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
@@ -1051,6 +1054,7 @@ private fun MCServerOneHome(
                                     putExtra(ServerRuntimeService.EXTRA_RUNTIME, runtime.absolutePath)
                                     putExtra(ServerRuntimeService.EXTRA_WORKING, directory.absolutePath)
                                     putExtra(ServerRuntimeService.EXTRA_JAR, pendingServerJar)
+                                    putExtra(ServerRuntimeService.EXTRA_INSTANCE_ID, selectedInstanceId)
                                 }
                                 ContextCompat.startForegroundService(context, intent)
                                 showEulaDialog = false
@@ -1634,10 +1638,10 @@ private fun MCServerOneHome(
                 }
                 items(instanceIds, key = { it }) { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
-                    val isSelected = id == selectedInstanceId
+                    val isSelected = id == (ServerRuntimeState.activeInstanceId ?: selectedInstanceId)
                     Surface(
                         modifier = Modifier.fillMaxWidth().clickable {
-                            if (id != selectedInstanceId && (ServerRuntimeState.running || ServerRuntimeState.starting)) {
+                            if (id != (ServerRuntimeState.activeInstanceId ?: selectedInstanceId) && (ServerRuntimeState.running || ServerRuntimeState.starting)) {
                                 pendingInstanceId = id
                                 showRunningSwitchDialog = true
                             } else {
