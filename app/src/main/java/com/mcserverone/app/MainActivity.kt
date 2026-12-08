@@ -535,7 +535,8 @@ private fun MCServerOneHome() {
                 text = { OutlinedTextField(value = newInstanceName, onValueChange = { newInstanceName = it }, label = { Text("自定义实例名称") }, singleLine = true) },
                 confirmButton = { Button(onClick = {
                     val cleanName = newInstanceName.trim()
-                    if (cleanName.isBlank()) Toast.makeText(context, "请填写实例名称", Toast.LENGTH_SHORT).show()
+                    if (cleanName.isBlank() || cleanName == "." || cleanName == ".." || cleanName.contains("/") || cleanName.contains("\\\\")) Toast.makeText(context, "名称不能为空，也不能包含 / 或 \\", Toast.LENGTH_LONG).show()
+                    else if (instanceIds.any { (preferences.getString("instance_name_$it", it) ?: it).equals(cleanName, true) }) Toast.makeText(context, "实例名称不能与其他实例重复", Toast.LENGTH_SHORT).show()
                     else if (instanceIds.size >= 5) { Toast.makeText(context, "最多只能创建 5 个实例", Toast.LENGTH_SHORT).show(); createInstanceDialog = false }
                     else if (selectedTreeUri == null) { Toast.makeText(context, "请先选择服务器保存位置", Toast.LENGTH_SHORT).show(); createInstanceDialog = false }
                     else {
