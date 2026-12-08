@@ -92,6 +92,7 @@ internal suspend fun installJava21(
         val total = connection.contentLengthLong
         val digest = MessageDigest.getInstance("SHA-256")
         var downloaded = 0L
+        var lastProgressBytes = 0L
         connection.inputStream.use { input ->
             FileOutputStream(partial).use { output ->
                 val buffer = ByteArray(64 * 1024)
@@ -102,9 +103,12 @@ internal suspend fun installJava21(
                     output.write(buffer, 0, count)
                     digest.update(buffer, 0, count)
                     downloaded += count
-                    val fraction = if (total > 0) downloaded.toFloat() / total else 0f
-                    onProgress((fraction * 0.45f).coerceIn(0f, 0.45f),
-                        "正在下载 Java 21：${(fraction * 100).toInt()}%")
+                    if (downloaded - lastProgressBytes >= 512 * 1024 || (total > 0 && downloaded >= total)) {
+                        val fraction = if (total > 0) downloaded.toFloat() / total else 0f
+                        onProgress((fraction * 0.45f).coerceIn(0f, 0.45f),
+                            "正在下载 Java 21：${(fraction * 100).toInt()}%")
+                        lastProgressBytes = downloaded
+                    }
                 }
                 output.fd.sync()
             }
