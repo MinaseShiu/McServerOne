@@ -39,7 +39,8 @@ internal fun probeEmbeddedJvm(context: Context): String {
             launcher.absolutePath,
             runtime.absolutePath,
             tempDir.absolutePath,
-            userHome.absolutePath
+            userHome.absolutePath,
+            "--probe"
         ).redirectErrorStream(true).redirectOutput(outputFile).start()
     } catch (error: Exception) {
         throw IOException("无法启动独立 JVM 进程：${error.message ?: "系统拒绝执行启动器"}", error)
