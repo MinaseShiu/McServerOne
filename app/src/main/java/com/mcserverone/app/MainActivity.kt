@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
 private fun MCServerOneHome() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
     var selectedTab by remember { mutableStateOf("home") }
     var resumeRefreshToken by remember { mutableStateOf(0) }
     var manualRefreshToken by remember { mutableStateOf(0) }
@@ -127,7 +128,6 @@ private fun MCServerOneHome() {
     var javaRuntimeStatus by remember { mutableStateOf("正在检测 Java 环境…") }
     var isInstallingJava by remember { mutableStateOf(false) }
     var javaInstallProgress by remember { mutableFloatStateOf(0f) }
-    val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
     var instanceIds by remember {
         mutableStateOf((preferences.getStringSet("instance_ids", emptySet()) ?: emptySet()).toList().sorted().take(MAX_SERVER_INSTANCES).also {
             preferences.edit().putStringSet("instance_ids", it.toSet()).apply()
@@ -159,6 +159,28 @@ private fun MCServerOneHome() {
     var buildMenuExpanded by remember { mutableStateOf(false) }
     var downloadSource by remember { mutableStateOf(preferences.getString("source", "official") ?: "official") }
     var customDownloadTemplate by remember { mutableStateOf(preferences.getString("custom_template", "") ?: "") }
+
+    LaunchedEffect(Unit) {
+        val savedTree = preferences.getString("selected_tree_uri", null)
+        if (!savedTree.isNullOrBlank()) {
+            val savedUri = Uri.parse(savedTree)
+            val hasPersistedAccess = try {
+                context.contentResolver.persistedUriPermissions.any {
+                    it.uri == savedUri && it.isReadPermission && it.isWritePermission
+                }
+            } catch (_: Exception) {
+                false
+            }
+            if (hasPersistedAccess) {
+                selectedTreeUri = savedUri
+                isReady = true
+                status = "已恢复服务器存储位置，正在同步实例文件夹…"
+            } else {
+                preferences.edit().remove("selected_tree_uri").apply()
+                status = "原存储位置的系统授权已失效，请重新选择保存位置。"
+            }
+        }
+    }
 
     val lifecycleOwner = context as? LifecycleOwner
     DisposableEffect(lifecycleOwner) {
@@ -363,6 +385,7 @@ private fun MCServerOneHome() {
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
+                preferences.edit().putString("selected_tree_uri", uri.toString()).apply()
                 isCheckingDirectory = true
                 selectedTreeUri = uri
                 isReady = true
@@ -428,6 +451,7 @@ private fun MCServerOneHome() {
                     }
                 }
             } catch (error: SecurityException) {
+                preferences.edit().remove("selected_tree_uri").apply()
                 selectedTreeUri = uri
                 isReady = true
                 status = "文件夹已选择，但系统未能保存长期访问权限。"
