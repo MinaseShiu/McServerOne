@@ -548,7 +548,7 @@ private fun MCServerOneHome() {
                 val knownInstanceFolders = instanceIds.map {
                     preferences.getString("instance_folder_$it", it) ?: it
                 }.toSet()
-                if (children.any { it.name == "MC Server One" || it.name == "servers" || it.name in knownInstanceFolders }) {
+                if (children.any { it.name == "MC Server One" || it.name == "servers" || it.name?.let { name -> name in knownInstanceFolders } == true }) {
                     throw IOException("请选择具体的服务器实例文件夹，不要选择包含多个实例的上级目录")
                 }
                 val alreadyBoundElsewhere = instanceIds.filter { it != selectedInstanceId }.any {
