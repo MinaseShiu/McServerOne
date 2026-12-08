@@ -158,10 +158,15 @@ class ServerRuntimeService : Service() {
                 put("JAVA_HOME", runtime.absolutePath)
                 put("HOME", home.absolutePath)
                 put("TMPDIR", temp.absolutePath)
-                val libraryPath = listOf(
-                    File(runtime, "lib"),
-                    File(runtime, "lib/server")
-                ).joinToString(File.pathSeparator)
+                val libraryPath = runtime.walkTopDown()
+                    .filter { directory ->
+                        directory.isDirectory && directory.listFiles()?.any { file ->
+                            file.isFile && file.name.endsWith(".so")
+                        } == true
+                    }
+                    .map { it.absolutePath }
+                    .distinct()
+                    .joinToString(File.pathSeparator)
                 put("LD_LIBRARY_PATH", libraryPath + (get("LD_LIBRARY_PATH")?.let { File.pathSeparator + it } ?: ""))
             }
             val child = builder.start()
