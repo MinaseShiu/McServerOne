@@ -145,6 +145,7 @@ private fun MCServerOneHome() {
     }
     var showInstanceSheet by remember { mutableStateOf(false) }
     var isCheckingDirectory by remember { mutableStateOf(false) }
+    var isImportingInstance by remember { mutableStateOf(false) }
     var createInstanceDialog by remember { mutableStateOf(false) }
     var deleteInstanceDialog by remember { mutableStateOf(false) }
     var newInstanceName by remember { mutableStateOf("") }
@@ -774,6 +775,58 @@ private fun MCServerOneHome() {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (isCheckingDirectory) "正在检查目录…" else "创建 / 检查 $selectedInstanceId")
+                }
+                Text(
+                    if (selectedInstanceId.isNotBlank() &&
+                        internalServerDirectory(context, selectedInstanceId).isDirectory
+                    ) "当前实例已有应用内部副本。原 SAF 文件夹仍保留，可用于备份和导出。"
+                    else "运行服务器前，需要先把实例完整复制到应用内部存储；原 SAF 文件夹不会被删除。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = {
+                        val tree = selectedTreeUri
+                        val id = selectedInstanceId
+                        if (tree == null || id.isBlank()) {
+                            Toast.makeText(context, "请先选择存储位置和实例", Toast.LENGTH_SHORT).show()
+                        } else {
+                            scope.launch {
+                                isImportingInstance = true
+                                status = "正在安全导入实例 $id；原文件夹不会被修改……"
+                                try {
+                                    val imported = withContext(Dispatchers.IO) {
+                                        val root = DocumentFile.fromTreeUri(context, tree)
+                                            ?: throw IOException("无法访问原存储位置")
+                                        val source = root.findFile("MC Server One")
+                                            ?.findFile("servers")
+                                            ?.findFile(
+                                                preferences.getString("instance_folder_$id", id) ?: id
+                                            ) ?: throw IOException("找不到原实例文件夹")
+                                        importSafInstanceToInternal(context, source, id)
+                                    }
+                                    status = "实例已完整复制并通过 SHA-256 校验，内部目录已就绪。原 SAF 文件夹仍完整保留。"
+                                    Toast.makeText(context, "实例导入完成", Toast.LENGTH_LONG).show()
+                                } catch (error: Exception) {
+                                    status = "实例导入失败：" + (error.message ?: "未知错误")
+                                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                                } finally {
+                                    isImportingInstance = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = isReady && instanceIds.isNotEmpty() && !isCheckingDirectory &&
+                        !isDownloading && !isImportingInstance,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (isImportingInstance) "正在复制并校验……"
+                        else if (selectedInstanceId.isNotBlank() &&
+                            internalServerDirectory(context, selectedInstanceId).isDirectory
+                        ) "内部副本已存在（不可覆盖）"
+                        else "安全导入到应用内部存储"
+                    )
                 }
             }
         }
