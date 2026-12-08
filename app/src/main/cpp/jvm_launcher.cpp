@@ -24,15 +24,16 @@ static bool checkException(JNIEnv* env, const char* stage) {
 }
 
 int main(int argc, char** argv) {
-    if (argc < 6) {
+    const bool probeOnly = argc == 5 && std::string(argv[4]) == "--probe";
+    if (!probeOnly && argc < 6) {
         return fail("参数错误：需要 runtime、tmpdir、user.home、工作目录和服务端 JAR", 2);
     }
     const std::string runtime = argv[1];
     const std::string tempDir = argv[2];
     const std::string userHome = argv[3];
-    const std::string workingDirectory = argv[4];
-    const std::string jarPath = argv[5];
-    if (chdir(workingDirectory.c_str()) != 0) {
+    const std::string workingDirectory = probeOnly ? "" : argv[4];
+    const std::string jarPath = probeOnly ? "" : argv[5];
+    if (!probeOnly && chdir(workingDirectory.c_str()) != 0) {
         return fail("无法切换到服务器工作目录：" + workingDirectory, 3);
     }
     if (setenv("TMPDIR", tempDir.c_str(), 1) != 0 ||
@@ -80,6 +81,27 @@ int main(int argc, char** argv) {
     const jint vmResult = createJavaVM(&vm, reinterpret_cast<void**>(&env), &initArgs);
     if (vmResult != JNI_OK || vm == nullptr || env == nullptr) {
         return fail("JNI_CreateJavaVM 失败，返回码：" + std::to_string(vmResult), 7);
+    }
+
+    if (probeOnly) {
+        jstring versionProperty = env->NewStringUTF("java.version");
+        jclass systemClass = env->FindClass("java/lang/System");
+        jmethodID getProperty = env->GetStaticMethodID(
+            systemClass, "getProperty", "(Ljava/lang/String;)Ljava/lang/String;");
+        auto versionValue = static_cast<jstring>(
+            env->CallStaticObjectMethod(systemClass, getProperty, versionProperty));
+        env->DeleteLocalRef(versionProperty);
+        if (checkException(env, "reading Java version") || versionValue == nullptr) {
+            return fail("无法读取 JVM Java 版本", 8);
+        }
+        const char* versionChars = env->GetStringUTFChars(versionValue, nullptr);
+        const std::string version = versionChars ? versionChars : "unknown";
+        if (versionChars) env->ReleaseStringUTFChars(versionValue, versionChars);
+        env->DeleteLocalRef(versionValue);
+        std::printf("JVM_READY|%s|Android ARM64 HotSpot\\n", version.c_str());
+        std::fflush(stdout);
+        vm->DestroyJavaVM();
+        return 0;
     }
 
     // Read Main-Class from the JAR manifest and invoke it in this HotSpot process.
