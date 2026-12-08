@@ -703,7 +703,7 @@ private fun MCServerOneHome(
                     selected = selectedTab == "home" || selectedTab == "terminal",
                     onClick = { selectedTab = "home" },
                     modifier = Modifier.pointerInput(Unit) {
-                        detectTapGestures(onLongPress = { selectedTab = "terminal" })
+                        detectTapGestures(onTap = { selectedTab = "home" }, onLongPress = { selectedTab = "terminal" })
                     },
                     icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) },
                     label = { Text("主页") }
