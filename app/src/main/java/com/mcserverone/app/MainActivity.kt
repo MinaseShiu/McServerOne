@@ -363,10 +363,10 @@ private fun MCServerOneHome() {
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
+                isCheckingDirectory = true
                 selectedTreeUri = uri
                 isReady = true
                 scope.launch {
-                    isCheckingDirectory = true
                     try {
                         val restored = withContext(Dispatchers.IO) {
                             val root = DocumentFile.fromTreeUri(context, uri)
@@ -377,6 +377,7 @@ private fun MCServerOneHome() {
                                 ?.filter { it.isDirectory }
                                 ?.mapNotNull { it.name }
                                 ?.sorted()
+                                ?.take(MAX_SERVER_INSTANCES)
                                 .orEmpty()
                         }
                         val previousIds = preferences.getStringSet("instance_ids", emptySet()).orEmpty()
