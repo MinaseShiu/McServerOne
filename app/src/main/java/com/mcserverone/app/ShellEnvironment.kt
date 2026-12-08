@@ -105,8 +105,9 @@ internal class ShellSession(private val context: Context) {
     }
 
     private fun resolve(path: String): File {
-        val expanded = when (path) {
-            "~" -> privateRoot.path
+        val expanded = when {
+            path == "~" -> privateRoot.path
+            path.startsWith("~/") -> File(privateRoot, path.removePrefix("~/")).path
             else -> path
         }
         return if (File(expanded).isAbsolute) File(expanded) else File(currentDirectory, expanded)
