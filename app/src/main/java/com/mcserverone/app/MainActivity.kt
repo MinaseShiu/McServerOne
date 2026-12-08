@@ -984,6 +984,7 @@ private fun MCServerOneHome() {
                     androidx.compose.material3.HorizontalDivider()
                     Text("关于 MC Server One", style = MaterialTheme.typography.titleSmall)
                     Text("面向 Android ARM64 的 Minecraft Java 服务端管理工具。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("应用版本：${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("当前支持 Vanilla 与 Paper 核心下载。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
