@@ -245,7 +245,7 @@ private fun MCServerOneHome() {
 
                             sync.removedIds.forEach { id ->
                                 preferences.edit().remove("instance_name_$id")
-                                    .remove("instance_folder_$id").apply()
+                                    .remove("instance_folder_$id").remove("instance_workspace_uri_$id").remove("instance_workspace_name_$id").apply()
                             }
                             sync.instances.filter { it.id in sync.addedIds }.forEach { item ->
                                 preferences.edit().putString("instance_folder_${item.id}", item.folderName)
@@ -479,7 +479,7 @@ private fun MCServerOneHome() {
                         }
                         sync.removedIds.forEach { id ->
                             preferences.edit().remove("instance_name_$id")
-                                .remove("instance_folder_$id").apply()
+                                .remove("instance_folder_$id").remove("instance_workspace_uri_$id").remove("instance_workspace_name_$id").apply()
                         }
                         sync.instances.filter { it.id in sync.addedIds }.forEach { item ->
                             preferences.edit().putString("instance_folder_${item.id}", item.folderName)
@@ -558,7 +558,14 @@ private fun MCServerOneHome() {
             }
         }
         if (tab == "shell") {
-            ShellScreen()
+            ShellScreen(
+                instanceId = selectedInstanceId,
+                instanceName = instanceName,
+                defaultTreeUri = selectedTreeUri,
+                defaultFolderName = if (selectedInstanceId.isBlank()) "" else
+                    (preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId),
+                preferences = preferences
+            )
         }
         if (tab == "home") {
             Card(
@@ -1158,7 +1165,7 @@ private fun MCServerOneHome() {
                                 (preferences.getString("instance_name_$nextId", nextId) ?: nextId)
                             renameInstanceDraft = instanceName
                             val editor = preferences.edit().putStringSet("instance_ids", remaining.toSet())
-                                .remove("instance_name_$removedId").remove("instance_folder_$removedId")
+                                .remove("instance_name_$removedId").remove("instance_folder_$removedId").remove("instance_workspace_uri_$removedId").remove("instance_workspace_name_$removedId")
                             if (nextId.isBlank()) editor.remove("selected_instance") else editor.putString("selected_instance", nextId)
                             editor.apply()
                             status = "实例 " + removedId + " 已删除。"
