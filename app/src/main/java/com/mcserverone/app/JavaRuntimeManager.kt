@@ -15,7 +15,6 @@ import java.net.URL
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 
 internal const val ANDROID_JAVA_VERSION = 21
 private const val JAVA_RUNTIME_URL =
@@ -32,31 +31,41 @@ internal fun detectInstalledJava(context: Context): String? {
     return if (java.isFile && vm.isFile) "Java 21（Android ARM64）" else null
 }
 
+private fun isArm64Elf(file: File): Boolean {
+    if (!file.isFile || file.length() < 20L) return false
+    val header = ByteArray(20)
+    FileInputStream(file).use { input ->
+        var offset = 0
+        while (offset < header.size) {
+            val count = input.read(header, offset, header.size - offset)
+            if (count < 0) return false
+            offset += count
+        }
+    }
+    val elfMagic = header[0] == 0x7f.toByte() &&
+        header[1] == 'E'.code.toByte() &&
+        header[2] == 'L'.code.toByte() &&
+        header[3] == 'F'.code.toByte()
+    val is64Bit = header[4] == 2.toByte()
+    val isLittleEndian = header[5] == 1.toByte()
+    val machine = (header[18].toInt() and 0xff) or ((header[19].toInt() and 0xff) shl 8)
+    return elfMagic && is64Bit && isLittleEndian && machine == 183
+}
+
 internal fun verifyInstalledJava(context: Context): String? {
     val runtime = javaRuntimeDirectory(context)
     val java = File(runtime, "bin/java")
     val vm = File(runtime, "lib/server/libjvm.so")
-    if (!java.isFile || !vm.isFile) return null
-    if (!java.canExecute() && !java.setExecutable(true, false)) {
-        throw IOException("Java 启动文件缺少执行权限")
+    val release = File(runtime, "release")
+    if (!java.isFile || !vm.isFile || !release.isFile) return null
+    if (!isArm64Elf(java) || !isArm64Elf(vm)) {
+        throw IOException("Java 文件不是有效的 Android ARM64 ELF 程序")
     }
-    val outputFile = File(context.cacheDir, "java-version-check.txt")
-    val process = ProcessBuilder(java.absolutePath, "-version")
-        .redirectErrorStream(true)
-        .redirectOutput(outputFile)
-        .start()
-    if (!process.waitFor(20, TimeUnit.SECONDS)) {
-        process.destroyForcibly()
-        outputFile.delete()
-        throw IOException("Java 环境检测超时")
-    }
-    val output = if (outputFile.isFile) outputFile.readText() else ""
-    outputFile.delete()
-    if (process.exitValue() != 0 || !output.contains("21.")) {
-        throw IOException("Java 文件存在，但无法正常启动：${output.take(300)}")
-    }
-    return output.lineSequence().firstOrNull { it.contains("version") }?.trim()
-        ?: "Java 21（Android ARM64）"
+    val versionLine = release.readLines().firstOrNull { it.startsWith("JAVA_VERSION=") }
+        ?: throw IOException("Java 运行环境缺少版本信息")
+    val version = versionLine.substringAfter('=').trim().trim('"')
+    if (!version.startsWith("21.")) throw IOException("检测到不支持的 Java 版本：$version")
+    return "Java $version（Android ARM64，文件完整性检查通过）"
 }
 
 internal suspend fun installJava21(
@@ -201,21 +210,10 @@ internal suspend fun installJava21(
             throw IOException("无法将 Java 运行环境安装到应用目录")
         }
 
-        onProgress(0.92f, "正在验证 Java 21 是否可以运行")
+        onProgress(0.92f, "正在检查 Java 21 的版本和 ARM64 文件结构")
         try {
-            val outputFile = File(runtimeParent, "java-version-check.txt")
-            val process = ProcessBuilder(File(installed, "bin/java").absolutePath, "-version")
-                .redirectErrorStream(true)
-                .redirectOutput(outputFile)
-                .start()
-            if (!process.waitFor(20, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                throw IOException("Java 21 启动验证超时")
-            }
-            val output = if (outputFile.isFile) outputFile.readText() else ""
-            outputFile.delete()
-            if (process.exitValue() != 0 || !output.contains("21.")) {
-                throw IOException("Java 21 启动验证失败：${output.take(300)}")
+            if (verifyInstalledJava(context) == null) {
+                throw IOException("Java 21 安装后未检测到完整运行环境")
             }
         } catch (error: Exception) {
             installed.deleteRecursively()
@@ -225,7 +223,7 @@ internal suspend fun installJava21(
 
         backup.deleteRecursively()
         archive.delete()
-        onProgress(1f, "Java 21 已安装并通过启动验证")
+        onProgress(1f, "Java 21 已安装，ARM64 文件完整性检查通过")
     } catch (error: Exception) {
         staging.deleteRecursively()
         archive.delete()
