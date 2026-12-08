@@ -214,7 +214,7 @@ private fun MCServerOneHome(
         mutableStateOf(preferences.getString("selected_instance", null)?.takeIf { it in instanceIds } ?: instanceIds.firstOrNull().orEmpty())
     }
     var configInstanceId by remember { mutableStateOf(selectedInstanceId) }
-    var configuredJavaMajor by remember(configInstanceId) { mutableStateOf(preferences.getInt("java_major_$configInstanceId", 21)) }
+    var configuredJavaMajor by remember(configInstanceId) { mutableStateOf(preferences.getInt("java_major_$configInstanceId", requiredJavaMajor(installedVersion))) }
     var configuredXms by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_xms_$configInstanceId", "512M") ?: "512M") }
     var configuredXmx by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_xmx_$configInstanceId", "1G") ?: "1G") }
     var configuredJvmArgs by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_args_$configInstanceId", "") ?: "") }
