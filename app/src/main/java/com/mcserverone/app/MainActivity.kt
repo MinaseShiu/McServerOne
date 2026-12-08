@@ -9,6 +9,7 @@ import android.os.Build
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +31,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -105,6 +108,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.io.File
+import java.util.concurrent.TimeUnit
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -241,6 +245,9 @@ private fun MCServerOneHome(
     var pendingServerJar by remember { mutableStateOf<String?>(null) }
     var consoleCommand by remember { mutableStateOf("") }
     var showConsoleFullscreen by remember { mutableStateOf(false) }
+    var terminalCommand by remember { mutableStateOf("") }
+    var terminalOutput by remember { mutableStateOf("MC Server One 内部终端\n当前目录：应用私有目录\n注意：命令以应用自身权限执行，不提供 root 权限。\n") }
+    var isTerminalRunning by remember { mutableStateOf(false) }
     val consoleScrollGuard = remember {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -269,6 +276,16 @@ private fun MCServerOneHome(
                 preferences.edit().remove("selected_tree_uri").apply()
                 status = "原存储位置的系统授权已失效，请重新选择保存位置。"
             }
+        }
+    }
+
+    BackHandler(enabled = selectedTab == "terminal") { selectedTab = "home" }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != "instances") {
+            isDeleteSelectionMode = false
+            selectedDeleteIds = emptySet()
+            showServerActionsMenu = false
         }
     }
 
@@ -681,7 +698,15 @@ private fun MCServerOneHome(
     Scaffold(
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = selectedTab == "home", onClick = { selectedTab = "home" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) }, label = { Text("主页") })
+                NavigationBarItem(
+                    selected = selectedTab == "home" || selectedTab == "terminal",
+                    onClick = { selectedTab = "home" },
+                    modifier = Modifier.pointerInput(Unit) {
+                        detectTapGestures(onLongPress = { selectedTab = "terminal" })
+                    },
+                    icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) },
+                    label = { Text("主页") }
+                )
                 NavigationBarItem(selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads", onClick = { selectedTab = "instances" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) }, label = { Text("服务器") })
                 NavigationBarItem(selected = selectedTab == "settings", onClick = { selectedTab = "settings" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("设置") })
             }
@@ -711,6 +736,68 @@ private fun MCServerOneHome(
             }
         } else if (tab == "settings") {
             Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        } else if (tab == "terminal") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("内部终端", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { selectedTab = "home" }) { Text("返回主页") }
+            }
+        }
+        if (tab == "terminal") {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("设备本地 Shell", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("命令在应用私有目录中执行，权限受 Android 系统和应用自身限制。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(modifier = Modifier.fillMaxWidth().height(360.dp), color = Color.Black, shape = MaterialTheme.shapes.medium) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                            Text(terminalOutput, color = Color(0xFF39E75F), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = terminalCommand,
+                        onValueChange = { terminalCommand = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("输入 Shell 命令") },
+                        enabled = !isTerminalRunning
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { terminalOutput = "" }, enabled = !isTerminalRunning) { Text("清屏") }
+                        Button(
+                            onClick = {
+                                val command = terminalCommand.trim()
+                                if (command.isNotEmpty()) {
+                                    terminalCommand = ""
+                                    scope.launch {
+                                        isTerminalRunning = true
+                                        terminalOutput = (terminalOutput + "\n$ " + command + "\n").takeLast(12000)
+                                        try {
+                                            val result = withContext(Dispatchers.IO) {
+                                                val outputFile = File(context.cacheDir, "terminal-output.txt")
+                                                val process = ProcessBuilder("/system/bin/sh", "-c", command)
+                                                    .directory(context.filesDir)
+                                                    .redirectErrorStream(true)
+                                                    .redirectOutput(outputFile)
+                                                    .start()
+                                                val completed = process.waitFor(15, TimeUnit.SECONDS)
+                                                if (!completed) process.destroyForcibly()
+                                                val output = outputFile.takeIf { it.exists() }?.readText(Charsets.UTF_8).orEmpty()
+                                                if (completed) output else output + "\n[命令执行超时，已结束进程]"
+                                            }
+                                            terminalOutput = (terminalOutput + result + "\n").takeLast(12000)
+                                        } catch (error: Exception) {
+                                            terminalOutput = (terminalOutput + "[执行失败] " + (error.message ?: error.javaClass.simpleName) + "\n").takeLast(12000)
+                                        } finally {
+                                            isTerminalRunning = false
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isTerminalRunning && terminalCommand.isNotBlank()
+                        ) { Text(if (isTerminalRunning) "执行中…" else "执行") }
+                    }
+                }
+            }
         }
         if (tab == "home") {
             Row(
@@ -719,7 +806,7 @@ private fun MCServerOneHome(
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
                 Card(
-                    modifier = Modifier.weight(1f).clickable(enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { showInstanceSheet = true },
+                    modifier = Modifier.weight(2f).clickable(enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { showInstanceSheet = true },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = MaterialTheme.shapes.large
                 ) {
@@ -742,6 +829,8 @@ private fun MCServerOneHome(
                 val selectedIsRunning = (ServerRuntimeState.running || ServerRuntimeState.starting) && ServerRuntimeState.activeInstanceId == selectedInstanceId
                 Text(
                     if (selectedIsRunning) "运行中" else "离线",
+                    modifier = Modifier.weight(1f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
                     color = if (selectedIsRunning) Color(0xFF20C96B) else Color(0xFFE34B4B),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
@@ -948,7 +1037,7 @@ private fun MCServerOneHome(
             } else {
                 instanceIds.forEach { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
-                    val isCurrent = id == configInstanceId
+                    val isCurrent = id == selectedInstanceId
                     Card(
                         modifier = Modifier.fillMaxWidth().combinedClickable(
                             onClick = {
