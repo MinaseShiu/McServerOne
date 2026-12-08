@@ -400,13 +400,6 @@ private fun MCServerOneHome() {
                         val finalIds = sync.instances.map { it.id }
                         val activeId = sync.selectedId.orEmpty()
                         if (finalIds.isNotEmpty()) {
-                            finalIds.forEach { id ->
-                                val folder = folderById[id] ?: id
-                                preferences.edit()
-                                    .putString("instance_folder_$id", folder)
-                                    .putString("instance_name_$id", folder)
-                                    .apply()
-                            }
                             instanceIds = finalIds
                             selectedInstanceId = activeId
                             instanceName = if (activeId.isBlank()) "" else
@@ -417,7 +410,7 @@ private fun MCServerOneHome() {
                             else editor.putString("selected_instance", activeId)
                             editor.apply()
                             status = "已扫描并同步 ${finalIds.size} 个实例，原有服务器文件未做修改。"
-                            Toast.makeText(context, "已恢复 ${finalIds.size} 个实例", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "已同步 ${finalIds.size} 个实例", Toast.LENGTH_LONG).show()
                         } else {
                             instanceIds = emptyList()
                             selectedInstanceId = ""
