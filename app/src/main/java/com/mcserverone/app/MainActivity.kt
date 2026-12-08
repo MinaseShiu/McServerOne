@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
+import android.os.Environment
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1105,6 +1106,16 @@ private fun MCServerOneHome() {
                     Text("外观", style = MaterialTheme.typography.titleSmall)
                     Text("主题跟随 Android 系统设置，自动切换浅色和深色模式。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     androidx.compose.material3.HorizontalDivider()
+                    Text("外部目录运行权限", style = MaterialTheme.typography.titleSmall)
+                    Text(if (hasAllFilesAccess()) "已授予所有文件访问权限" else "启动 Minecraft 服务器前，需要允许应用直接读写共享存储目录。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(
+                        onClick = {
+                            try { context.startActivity(allFilesAccessSettingsIntent(context)) }
+                            catch (error: Exception) { Toast.makeText(context, "无法打开系统权限设置：${error.message ?: "未知错误"}", Toast.LENGTH_LONG).show() }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (hasAllFilesAccess()) "管理所有文件访问权限" else "前往授予所有文件访问权限") }
+                    androidx.compose.material3.HorizontalDivider()
                     Text("存储位置", style = MaterialTheme.typography.titleSmall)
                     Text(if (isReady) "已选择服务器数据目录" else "尚未选择服务器数据目录", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
@@ -1179,7 +1190,7 @@ private fun MCServerOneHome() {
                             },
                             enabled = !isInstallingJava && !isTestingJvm && Build.VERSION.SDK_INT >= 29,
                             modifier = Modifier.weight(1f)
-                        ) { Text(if (isInstallingJava) "安装中…" else if (javaRuntimeStatus.contains("21.")) "重新安装 Java 21" else "下载安装 Java 21") }
+                        ) { Text(if (isInstallingJava) "安装中…" else if (javaRuntimeStatus.contains("21.")) "重装 Java 21" else "安装 Java 21", maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
                     }
                     Text(
                         "当前提供 Android ARM64 原生 Java 21（约 25 MB 下载），安装在应用私有运行目录，不会混入服务器文件夹。要求 Android 10 或更新版本，适用于 Minecraft 1.20.5 及以上版本；更早版本所需的 Java 17 / Java 8 将在后续扩展。可使用“测试 JVM”验证独立 HotSpot 是否成功启动；此测试不会启动 Minecraft 服务端。",
