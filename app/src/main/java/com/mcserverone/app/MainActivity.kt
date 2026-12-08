@@ -129,7 +129,8 @@ private fun MCServerOneHome() {
     var isDownloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var javaRuntimeStatus by remember { mutableStateOf("正在检测 Java 环境…") }
-    var isInstallingJava by remember { mutableStateOf(false) }\n    var isTestingJvm by remember { mutableStateOf(false) }
+    var isInstallingJava by remember { mutableStateOf(false) }
+    var isTestingJvm by remember { mutableStateOf(false) }
     var javaInstallProgress by remember { mutableFloatStateOf(0f) }
     var instanceIds by remember {
         mutableStateOf((preferences.getStringSet("instance_ids", emptySet()) ?: emptySet()).toList().sorted().take(MAX_SERVER_INSTANCES).also {
