@@ -531,7 +531,7 @@ private fun MCServerOneHome() {
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        OutlinedButton(onClick = { selectedTab = "instances" }, enabled = instanceIds.isNotEmpty()) { Text("切换") }
+                        OutlinedButton(onClick = { selectedTab = "instances" }, enabled = isReady && instanceIds.isNotEmpty()) { Text("切换") }
                     }
                     Text(
                         if (hasServerJar) {
