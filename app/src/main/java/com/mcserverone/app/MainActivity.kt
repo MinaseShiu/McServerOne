@@ -89,13 +89,13 @@ private fun MCServerOneHome() {
     var selectedInstanceId by remember {
         mutableStateOf((preferences.getString("selected_instance", "server-001") ?: "server-001").takeIf { it in instanceIds } ?: instanceIds.first())
     }
-    var instanceName by remember { mutableStateOf(preferences.getString("instance_name_server-001", "server-001") ?: "server-001") }
+    var instanceName by remember { mutableStateOf(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId) }
     var instanceMenuExpanded by remember { mutableStateOf(false) }
     var isCheckingDirectory by remember { mutableStateOf(false) }
     var createInstanceDialog by remember { mutableStateOf(false) }
     var deleteInstanceDialog by remember { mutableStateOf(false) }
     var newInstanceName by remember { mutableStateOf("") }
-    var renameInstanceDraft by remember { mutableStateOf(preferences.getString("instance_name_server-001", "server-001") ?: "server-001") }
+    var renameInstanceDraft by remember { mutableStateOf(preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId) }
     var availableVersions by remember { mutableStateOf<List<String>>(emptyList()) }
     var isLoadingVersions by remember { mutableStateOf(false) }
     var selectedVersion by remember { mutableStateOf("") }
