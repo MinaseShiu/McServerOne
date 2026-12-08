@@ -4,6 +4,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val persistentStorePath = System.getenv("MC_SERVERONE_KEYSTORE_PATH")
+val persistentStorePassword = System.getenv("MC_SERVERONE_KEYSTORE_PASSWORD")
+val persistentKeyAlias = System.getenv("MC_SERVERONE_KEY_ALIAS")
+val persistentKeyPassword = System.getenv("MC_SERVERONE_KEY_PASSWORD")
+val hasPersistentSigning = !persistentStorePath.isNullOrBlank() &&
+    !persistentStorePassword.isNullOrBlank() &&
+    !persistentKeyAlias.isNullOrBlank() &&
+    !persistentKeyPassword.isNullOrBlank()
+
 android {
     namespace = "com.mcserverone.app"
     compileSdk = 36
@@ -20,8 +29,28 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasPersistentSigning) {
+            create("persistent") {
+                storeFile = file(persistentStorePath!!)
+                storePassword = persistentStorePassword
+                keyAlias = persistentKeyAlias
+                keyPassword = persistentKeyPassword
+                storeType = "pkcs12"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (hasPersistentSigning) {
+                signingConfig = signingConfigs.getByName("persistent")
+            }
+        }
         release {
+            if (hasPersistentSigning) {
+                signingConfig = signingConfigs.getByName("persistent")
+            }
             // Unsigned until a signing config is provided; shrinks code and resources.
             isMinifyEnabled = true
             isShrinkResources = true
