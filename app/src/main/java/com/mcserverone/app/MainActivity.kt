@@ -701,6 +701,10 @@ private fun MCServerOneHome(
                             putExtra(ServerRuntimeService.EXTRA_XMS, preferences.getString("jvm_xms_$selectedInstanceId", "512M") ?: "512M")
                             putExtra(ServerRuntimeService.EXTRA_XMX, preferences.getString("jvm_xmx_$selectedInstanceId", "1G") ?: "1G")
                             putExtra(ServerRuntimeService.EXTRA_JVM_ARGS, preferences.getString("jvm_args_$selectedInstanceId", "") ?: "")
+                            putExtra(ServerRuntimeService.EXTRA_SERVER_ARGS, preferences.getString("server_args_$selectedInstanceId", "nogui") ?: "")
+                            putExtra(ServerRuntimeService.EXTRA_XMS, preferences.getString("jvm_xms_$selectedInstanceId", "512M") ?: "512M")
+                            putExtra(ServerRuntimeService.EXTRA_XMX, preferences.getString("jvm_xmx_$selectedInstanceId", "1G") ?: "1G")
+                            putExtra(ServerRuntimeService.EXTRA_JVM_ARGS, preferences.getString("jvm_args_$selectedInstanceId", "") ?: "")
                             putExtra(ServerRuntimeService.EXTRA_SERVER_ARGS, preferences.getString("server_args_$selectedInstanceId", "nogui") ?: "nogui")
                         }
                         ContextCompat.startForegroundService(context, intent)
@@ -1246,7 +1250,7 @@ private fun MCServerOneHome(
                                 if (eulaIndex >= 0) eulaLines[eulaIndex] = "eula=true"
                                 else eulaLines.add("eula=true")
                                 eulaFile.writeText(eulaLines.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
-                                val runtime = javaRuntimeDirectory(context)
+                                val runtime = javaRuntimeDirectory(context, preferences.getInt("java_major_$selectedInstanceId", requiredJavaMajor(installedVersion)))
                                 val intent = Intent(context, ServerRuntimeService::class.java).apply {
                                     action = ServerRuntimeService.ACTION_START
                                     putExtra(ServerRuntimeService.EXTRA_JAVA, File(runtime, "bin/java").absolutePath)
@@ -1254,6 +1258,10 @@ private fun MCServerOneHome(
                                     putExtra(ServerRuntimeService.EXTRA_WORKING, directory.absolutePath)
                                     putExtra(ServerRuntimeService.EXTRA_JAR, pendingServerJar)
                                     putExtra(ServerRuntimeService.EXTRA_INSTANCE_ID, selectedInstanceId)
+                            putExtra(ServerRuntimeService.EXTRA_XMS, preferences.getString("jvm_xms_$selectedInstanceId", "512M") ?: "512M")
+                            putExtra(ServerRuntimeService.EXTRA_XMX, preferences.getString("jvm_xmx_$selectedInstanceId", "1G") ?: "1G")
+                            putExtra(ServerRuntimeService.EXTRA_JVM_ARGS, preferences.getString("jvm_args_$selectedInstanceId", "") ?: "")
+                            putExtra(ServerRuntimeService.EXTRA_SERVER_ARGS, preferences.getString("server_args_$selectedInstanceId", "nogui") ?: "")
                                 }
                                 ContextCompat.startForegroundService(context, intent)
                                 showEulaDialog = false
