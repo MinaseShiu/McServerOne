@@ -25,12 +25,6 @@ private const val JAVA_RUNTIME_SHA256 =
 internal fun javaRuntimeDirectory(context: Context): File =
     File(context.filesDir, "runtimes/jre-21")
 
-internal fun detectInstalledJava(context: Context): String? {
-    val java = File(javaRuntimeDirectory(context), "bin/java")
-    val vm = File(javaRuntimeDirectory(context), "lib/server/libjvm.so")
-    return if (java.isFile && vm.isFile) "Java 21（Android ARM64）" else null
-}
-
 private fun isArm64Elf(file: File): Boolean {
     if (!file.isFile || file.length() < 20L) return false
     val header = ByteArray(20)
@@ -64,7 +58,7 @@ internal fun verifyInstalledJava(context: Context): String? {
     val versionLine = release.readLines().firstOrNull { it.startsWith("JAVA_VERSION=") }
         ?: throw IOException("Java 运行环境缺少版本信息")
     val version = versionLine.substringAfter('=').trim().trim('"')
-    if (!version.startsWith("21.")) throw IOException("检测到不支持的 Java 版本：$version")
+    if (!version.startsWith("$ANDROID_JAVA_VERSION.")) throw IOException("检测到不支持的 Java 版本：$version")
     return "Java $version（Android ARM64，文件完整性检查通过）"
 }
 
