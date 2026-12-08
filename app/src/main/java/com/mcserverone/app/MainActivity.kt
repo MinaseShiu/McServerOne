@@ -118,6 +118,7 @@ private fun MCServerOneHome() {
     var isManualRefreshPending by remember { mutableStateOf(false) }
     var selectedTreeUri by remember { mutableStateOf<Uri?>(null) }
     var status by remember { mutableStateOf("欢迎使用 MC Server One。先选择服务器文件的保存位置。") }
+    var serverCommand by remember { mutableStateOf("") }
     var isReady by remember { mutableStateOf(false) }
     var isRestoringStorage by remember { mutableStateOf(false) }
     var hasServerFolder by remember { mutableStateOf(false) }
@@ -669,11 +670,56 @@ private fun MCServerOneHome() {
                             }
                         }
                         else -> {
-                            Text("服务端核心已下载", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text("已检测到服务端 JAR。启动与运行控制功能将在后续阶段接入。", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
-                                Text("管理当前实例")
+                            Text(if (ServerRuntimeState.running.value) "服务器正在运行" else if (ServerRuntimeState.starting.value) "服务器正在启动" else "服务端核心已下载", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(ServerRuntimeState.status.value, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Button(
+                                onClick = {
+                                    if (ServerRuntimeState.running.value) {
+                                        context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
+                                    } else if (!hasAllFilesAccess()) {
+                                        context.startActivity(allFilesAccessSettingsIntent(context))
+                                        Toast.makeText(context, "请授予所有文件访问权限后返回应用，再次点击启动。", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        try {
+                                            val tree = selectedTreeUri ?: throw IOException("尚未选择服务器存储位置")
+                                            val directory = resolveInstanceServerDirectory(context, selectedInstanceId, tree, preferences)
+                                            val jarName = detectedJarName ?: throw IOException("未检测到服务端 JAR")
+                                            val jar = java.io.File(directory, jarName)
+                                            val launchIntent = Intent(context, ServerRuntimeService::class.java).apply {
+                                                action = ServerRuntimeService.ACTION_START
+                                                putExtra(ServerRuntimeService.EXTRA_DIRECTORY, directory.absolutePath)
+                                                putExtra(ServerRuntimeService.EXTRA_JAR, jar.absolutePath)
+                                            }
+                                            context.startForegroundService(launchIntent)
+                                        } catch (error: Exception) {
+                                            Toast.makeText(context, "无法启动服务器：" + (error.message ?: "未知错误"), Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                },
+                                enabled = !ServerRuntimeState.starting.value && !ServerRuntimeState.stopping.value,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (ServerRuntimeState.running.value) "停止服务器" else "启动服务器") }
+                            if (ServerRuntimeState.logs.value.isNotEmpty()) {
+                                Text("控制台", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                ServerRuntimeState.logs.value.takeLast(12).forEach { line ->
+                                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                                OutlinedTextField(value = serverCommand, onValueChange = { serverCommand = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("服务器指令") })
+                                OutlinedButton(
+                                    onClick = {
+                                        if (serverCommand.isNotBlank()) {
+                                            context.startService(Intent(context, ServerRuntimeService::class.java).apply {
+                                                action = ServerRuntimeService.ACTION_INPUT
+                                                putExtra(ServerRuntimeService.EXTRA_COMMAND, serverCommand)
+                                            })
+                                            serverCommand = ""
+                                        }
+                                    },
+                                    enabled = ServerRuntimeState.running.value && serverCommand.isNotBlank(),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("发送指令") }
                             }
+                            OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text("管理当前实例") }
                         }
                     }
                 }
