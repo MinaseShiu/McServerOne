@@ -24,6 +24,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -85,6 +86,10 @@ private fun MCServerOneHome() {
     var instanceName by remember { mutableStateOf(preferences.getString("instance_name_server-001", "server-001") ?: "server-001") }
     var instanceMenuExpanded by remember { mutableStateOf(false) }
     var isCheckingDirectory by remember { mutableStateOf(false) }
+    var createInstanceDialog by remember { mutableStateOf(false) }
+    var deleteInstanceDialog by remember { mutableStateOf(false) }
+    var newInstanceName by remember { mutableStateOf("") }
+    var renameInstanceDraft by remember { mutableStateOf(preferences.getString("instance_name_server-001", "server-001") ?: "server-001") }
     var availableVersions by remember { mutableStateOf<List<String>>(emptyList()) }
     var isLoadingVersions by remember { mutableStateOf(false) }
     var selectedVersion by remember { mutableStateOf("") }
@@ -178,27 +183,29 @@ private fun MCServerOneHome() {
                 }
                 Text(if (isReady) "已选择保存位置" else "尚未选择保存位置")
                 Text("服务器实例", fontWeight = FontWeight.Medium)
-                OutlinedButton(onClick = { instanceMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("当前实例：$selectedInstanceId") }
+                OutlinedButton(onClick = { instanceMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("当前实例：" + (preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)) }
                 DropdownMenu(expanded = instanceMenuExpanded, onDismissRequest = { instanceMenuExpanded = false }) {
                     instanceIds.forEach { id -> DropdownMenuItem(text = { Text(id) }, onClick = {
                         selectedInstanceId = id
                         instanceName = preferences.getString("instance_name_$id", id) ?: id
+                        renameInstanceDraft = instanceName
                         preferences.edit().putString("selected_instance", id).apply()
                         instanceMenuExpanded = false
                     }) }
                 }
-                OutlinedButton(onClick = {
-                    val nextNumber = (instanceIds.mapNotNull { it.substringAfterLast('-').toIntOrNull() }.maxOrNull() ?: 0) + 1
-                    val newId = "server-" + nextNumber.toString().padStart(3, '0')
-                    instanceIds = (instanceIds + newId).sorted()
-                    selectedInstanceId = newId
-                    instanceName = newId
-                    preferences.edit().putStringSet("instance_ids", instanceIds.toSet()).putString("selected_instance", newId).putString("instance_name_$newId", newId).apply()
-                }, modifier = Modifier.fillMaxWidth()) { Text("＋ 创建新实例") }
-                OutlinedTextField(value = instanceName, onValueChange = {
-                    instanceName = it
-                    preferences.edit().putString("instance_name_$selectedInstanceId", it).apply()
-                }, label = { Text("实例显示名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(onClick = { newInstanceName = ""; createInstanceDialog = true }, enabled = instanceIds.size < 5 && !isCheckingDirectory, modifier = Modifier.fillMaxWidth()) { Text(if (instanceIds.size >= 5) "已达到 5 个实例上限" else "＋ 创建新实例（" + instanceIds.size + "/5）") }
+                OutlinedTextField(value = renameInstanceDraft, onValueChange = { renameInstanceDraft = it }, label = { Text("实例显示名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = {
+                        val cleanName = renameInstanceDraft.trim()
+                        if (cleanName.isBlank()) Toast.makeText(context, "实例名称不能为空", Toast.LENGTH_SHORT).show() else {
+                            instanceName = cleanName
+                            preferences.edit().putString("instance_name_$selectedInstanceId", cleanName).apply()
+                            Toast.makeText(context, "实例名称已保存", Toast.LENGTH_SHORT).show()
+                        }
+                    }, modifier = Modifier.weight(1f)) { Text("保存重命名") }
+                    OutlinedButton(onClick = { deleteInstanceDialog = true }, enabled = instanceIds.size > 1 && !isCheckingDirectory && !isDownloading, modifier = Modifier.weight(1f)) { Text("删除当前实例") }
+                }
                 Button(
                     onClick = {
                         val uri = selectedTreeUri
@@ -429,6 +436,70 @@ private fun MCServerOneHome() {
             }
         }
 
+        if (createInstanceDialog) {
+            AlertDialog(
+                onDismissRequest = { createInstanceDialog = false },
+                title = { Text("创建服务器实例") },
+                text = { OutlinedTextField(value = newInstanceName, onValueChange = { newInstanceName = it }, label = { Text("自定义实例名称") }, singleLine = true) },
+                confirmButton = { Button(onClick = {
+                    val cleanName = newInstanceName.trim()
+                    if (cleanName.isBlank()) Toast.makeText(context, "请填写实例名称", Toast.LENGTH_SHORT).show()
+                    else if (instanceIds.size >= 5) { Toast.makeText(context, "最多只能创建 5 个实例", Toast.LENGTH_SHORT).show(); createInstanceDialog = false }
+                    else if (selectedTreeUri == null) { Toast.makeText(context, "请先选择服务器保存位置", Toast.LENGTH_SHORT).show(); createInstanceDialog = false }
+                    else {
+                        val nextNumber = (1..999).firstOrNull { n -> ("server-" + n.toString().padStart(3, '0')) !in instanceIds }
+                        if (nextNumber == null) Toast.makeText(context, "无法分配实例编号", Toast.LENGTH_SHORT).show() else {
+                            val newId = "server-" + nextNumber.toString().padStart(3, '0')
+                            createInstanceDialog = false
+                            scope.launch {
+                                isCheckingDirectory = true
+                                try {
+                                    withContext(Dispatchers.IO) { createServerSkeleton(context, selectedTreeUri!!, newId, cleanName) }
+                                    val updated = (instanceIds + newId).sorted()
+                                    instanceIds = updated
+                                    selectedInstanceId = newId
+                                    instanceName = cleanName
+                                    renameInstanceDraft = cleanName
+                                    preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("selected_instance", newId).putString("instance_name_$newId", cleanName).apply()
+                                    status = "实例 " + cleanName + "（" + newId + "）已创建。"
+                                    Toast.makeText(context, "已创建实例：" + cleanName, Toast.LENGTH_SHORT).show()
+                                } catch (error: Exception) { status = "创建实例失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
+                                finally { isCheckingDirectory = false }
+                            }
+                        }
+                    }
+                }) { Text("创建") } },
+                dismissButton = { OutlinedButton(onClick = { createInstanceDialog = false }) { Text("取消") } }
+            )
+        }
+        if (deleteInstanceDialog) {
+            AlertDialog(
+                onDismissRequest = { deleteInstanceDialog = false },
+                title = { Text("删除服务器实例？") },
+                text = { Text("将删除 " + selectedInstanceId + " 的实例目录及其中全部文件，包括世界、模组和配置。此操作无法撤销，请先备份。") },
+                confirmButton = { Button(onClick = {
+                    deleteInstanceDialog = false
+                    val tree = selectedTreeUri
+                    if (tree == null) Toast.makeText(context, "请先选择保存位置", Toast.LENGTH_SHORT).show() else scope.launch {
+                        isCheckingDirectory = true
+                        try {
+                            withContext(Dispatchers.IO) { deleteServerInstance(context, tree, selectedInstanceId) }
+                            val removedId = selectedInstanceId
+                            val remaining = instanceIds.filterNot { it == removedId }
+                            instanceIds = remaining
+                            selectedInstanceId = remaining.first()
+                            instanceName = preferences.getString("instance_name_" + remaining.first(), remaining.first()) ?: remaining.first()
+                            renameInstanceDraft = instanceName
+                            preferences.edit().putStringSet("instance_ids", remaining.toSet()).putString("selected_instance", selectedInstanceId).remove("instance_name_" + removedId).apply()
+                            status = "实例 " + removedId + " 已删除。"
+                            Toast.makeText(context, "实例已删除", Toast.LENGTH_SHORT).show()
+                        } catch (error: Exception) { status = "删除失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
+                        finally { isCheckingDirectory = false }
+                    }
+                }) { Text("确认删除") } },
+                dismissButton = { OutlinedButton(onClick = { deleteInstanceDialog = false }) { Text("取消") } }
+            )
+        }
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -687,7 +758,15 @@ private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: Str
     writeTextFile(context, serverFolder, "eula.txt",
         "# 请阅读 Minecraft EULA：https://aka.ms/MinecraftEULA\neula=false\n")
     writeTextFile(context, serverFolder, "server.properties",
-        "motd=${displayName.replace("\n", " ").replace("=", " ")}\nserver-port=25565\nmax-players=20\nonline-mode=true\n")
+        "motd=MC Server One\nserver-port=25565\nmax-players=20\nonline-mode=true\n")
+}
+
+private fun deleteServerInstance(context: Context, treeUri: Uri, instanceId: String) {
+    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
+    val appFolder = root.findFile("MC Server One") ?: return
+    val serversFolder = appFolder.findFile("servers") ?: return
+    val instanceFolder = serversFolder.findFile(instanceId) ?: return
+    if (!instanceFolder.delete()) throw IOException("无法删除实例文件夹，请检查存储权限")
 }
 
 private fun getOrCreateDirectory(parent: DocumentFile, name: String): DocumentFile {
