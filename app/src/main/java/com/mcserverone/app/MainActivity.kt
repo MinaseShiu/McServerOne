@@ -109,6 +109,9 @@ private fun MCServerOneHome() {
     var hasServerFolder by remember { mutableStateOf(false) }
     var hasServerJar by remember { mutableStateOf(false) }
     var detectedJarName by remember { mutableStateOf<String?>(null) }
+    var installedCore by remember { mutableStateOf<String?>(null) }
+    var installedVersion by remember { mutableStateOf<String?>(null) }
+    var installedBuild by remember { mutableStateOf<Int?>(null) }
     var core by remember { mutableStateOf("Vanilla") }
     var isDownloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -147,6 +150,9 @@ private fun MCServerOneHome() {
             hasServerFolder = false
             hasServerJar = false
             detectedJarName = null
+            installedCore = null
+            installedVersion = null
+            installedBuild = null
         } else {
             val folderState = withContext(Dispatchers.IO) {
                 val root = DocumentFile.fromTreeUri(context, tree)
@@ -162,6 +168,17 @@ private fun MCServerOneHome() {
             hasServerFolder = folderState.first
             hasServerJar = folderState.second
             detectedJarName = folderState.third
+            installedCore = preferences.getString("installed_core_$selectedInstanceId", null)
+            installedVersion = preferences.getString("installed_version_$selectedInstanceId", null)
+            installedBuild = if (preferences.contains("installed_build_$selectedInstanceId")) preferences.getInt("installed_build_$selectedInstanceId", -1).takeIf { it >= 0 } else null
+            if (installedVersion == null && folderState.third != null) {
+                val paperMatch = Regex("paper[-_](\\d+\\.\\d+(?:\\.\\d+)?)[-_](\\d+)", RegexOption.IGNORE_CASE).find(folderState.third)
+                if (paperMatch != null) {
+                    installedCore = "Paper"
+                    installedVersion = paperMatch.groupValues[1]
+                    installedBuild = paperMatch.groupValues[2].toIntOrNull()
+                }
+            }
         }
     }
 
@@ -342,7 +359,11 @@ private fun MCServerOneHome() {
                         OutlinedButton(onClick = { selectedTab = "instances" }) { Text("切换") }
                     }
                     Text(
-                        "$core · ${selectedVersion.ifBlank { "尚未选择版本" }}",
+                        if (hasServerJar) {
+                            (installedCore ?: "核心类型未知") + " · " + (installedVersion ?: "版本未知") + (installedBuild?.let { " · Build $it" } ?: "")
+                        } else {
+                            "尚未安装核心 · 下载选择：" + core + " " + selectedVersion.ifBlank { "未选择版本" }
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -412,8 +433,10 @@ private fun MCServerOneHome() {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("核心信息", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     DetailInfoRow("核心文件", detectedJarName ?: "尚未检测到 JAR 文件")
+                    DetailInfoRow("服务端核心", if (hasServerJar) installedCore ?: "未知" else "未安装")
+                    DetailInfoRow("Minecraft 版本", if (hasServerJar) installedVersion ?: "未知（旧版本未记录安装信息）" else "未安装")
+                    if (installedBuild != null) DetailInfoRow("Paper Build", installedBuild.toString())
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId)
-                    DetailInfoRow("Minecraft 版本", "尚未读取核心元数据")
                     DetailInfoRow("运行状态", "未启动（启动引擎尚未接入）")
                     OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && !isDownloading) { Text(if (hasServerJar) "核心已存在（暂不支持替换）" else "前往下载服务端核心") }
                 }
@@ -701,6 +724,17 @@ private fun MCServerOneHome() {
                                     status = "下载完成：${result}。文件已保存到 $selectedInstanceId。"
                                     hasServerFolder = true
                                     hasServerJar = true
+                                    installedCore = core
+                                    installedVersion = selectedVersion
+                                    installedBuild = if (core == "Paper") selectedBuildId else null
+                                    detectedJarName = result.substringBefore("（")
+                                    preferences.edit()
+                                        .putString("installed_core_$selectedInstanceId", core)
+                                        .putString("installed_version_$selectedInstanceId", selectedVersion)
+                                        .apply {
+                                            if (core == "Paper") putInt("installed_build_$selectedInstanceId", selectedBuildId)
+                                            else remove("installed_build_$selectedInstanceId")
+                                        }.apply()
                                 } catch (error: Exception) {
                                     status = "下载失败：${error.message ?: "网络或存储错误"}"
                                 } finally {
