@@ -884,6 +884,7 @@ private fun MCServerOneHome() {
                 ) {
                     Text(if (isLoadingVersions) "正在加载版本列表…" else "选择版本：" + selectedVersion.ifBlank { "尚未选择" })
                 }
+                // Filter the already loaded version catalog locally and show live match counts while typing.
                 val filteredVersions = availableVersions.filter { it.contains(versionSearch, ignoreCase = true) }
                 if (versionSearch.isNotBlank() && filteredVersions.isEmpty() && !isLoadingVersions) {
                     Text("没有找到匹配的 Minecraft 版本，请检查输入内容。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
