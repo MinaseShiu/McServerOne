@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,8 +32,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -127,6 +126,7 @@ class MainActivity : ComponentActivity() {
             }
             val accent = when (themeColor) {
                 "blue" -> Color(0xFF2196F3)
+                "green" -> Color(0xFF24B86B)
                 "purple" -> Color(0xFF7656A8)
                 "red" -> Color(0xFFBA3B42)
                 "orange" -> Color(0xFFB66A22)
@@ -699,15 +699,25 @@ private fun MCServerOneHome(
     Scaffold(
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == "home" || selectedTab == "terminal",
-                    onClick = { selectedTab = "home" },
-                    modifier = Modifier.pointerInput(Unit) {
-                        detectTapGestures(onTap = { selectedTab = "home" }, onLongPress = { selectedTab = "terminal" })
-                    },
-                    icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) },
-                    label = { Text("主页") }
-                )
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxSize().combinedClickable(
+                        onClick = { selectedTab = "home" },
+                        onLongClick = { selectedTab = "terminal" }
+                    ).padding(vertical = 8.dp),
+                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    androidx.compose.material3.Icon(
+                        Icons.Filled.Home,
+                        contentDescription = null,
+                        tint = if (selectedTab == "home" || selectedTab == "terminal") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "主页",
+                        color = if (selectedTab == "home" || selectedTab == "terminal") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
                 NavigationBarItem(selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads", onClick = { selectedTab = "instances" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) }, label = { Text("服务器") })
                 NavigationBarItem(selected = selectedTab == "settings", onClick = { selectedTab = "settings" }, icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) }, label = { Text("设置") })
             }
@@ -816,6 +826,7 @@ private fun MCServerOneHome(
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        Text(coreIconFor(installedCore), style = MaterialTheme.typography.titleLarge)
                         Text(
                             if (!isReady) "未连接存储位置" else if (instanceIds.isEmpty()) "暂无实例"
                             else preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId,
@@ -827,15 +838,35 @@ private fun MCServerOneHome(
                         Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                val selectedIsRunning = (ServerRuntimeState.running || ServerRuntimeState.starting) && ServerRuntimeState.activeInstanceId == selectedInstanceId
-                Text(
-                    if (selectedIsRunning) "运行中" else "离线",
+                val selectedIsActive = ServerRuntimeState.activeInstanceId == selectedInstanceId
+                val selectedStatus = when {
+                    selectedIsActive && ServerRuntimeState.starting -> "启动中"
+                    selectedIsActive && ServerRuntimeState.running -> "在线"
+                    else -> "离线"
+                }
+                val selectedStatusColor = when (selectedStatus) {
+                    "启动中" -> Color(0xFF9AA0A6)
+                    "在线" -> Color(0xFF20C96B)
+                    else -> Color(0xFFE34B4B)
+                }
+                Row(
                     modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                    color = if (selectedIsRunning) Color(0xFF20C96B) else Color(0xFFE34B4B),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Start
+                ) {
+                    androidx.compose.material3.Surface(
+                        modifier = Modifier.size(9.dp),
+                        shape = CircleShape,
+                        color = selectedStatusColor
+                    ) {}
+                    Text(
+                        selectedStatus,
+                        modifier = Modifier.padding(start = 6.dp),
+                        color = selectedStatusColor,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),
