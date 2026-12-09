@@ -33,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -221,8 +222,11 @@ private fun MCServerOneHome(
     var installedVersion by remember { mutableStateOf<String?>(null) }
     // Which instance installedVersion was loaded for; it lags behind quick instance switches.
     var installedVersionOwner by remember { mutableStateOf<String?>(null) }
-    fun versionFor(id: String): String? =
-        if (installedVersionOwner == id) installedVersion else preferences.getString("mc_version_$id", null)
+    var preloadRevision by remember { mutableStateOf(0) }
+    fun versionFor(id: String): String? {
+        preloadRevision
+        return if (installedVersionOwner == id) installedVersion else preferences.getString("mc_version_$id", null)
+    }
     var installedBuild by remember { mutableStateOf<Int?>(null) }
     var core by remember { mutableStateOf("Vanilla") }
     var isDownloading by remember { mutableStateOf(false) }
@@ -441,8 +445,37 @@ private fun MCServerOneHome(
         }
     }
 
+    // Preload each instance's version metadata as soon as the storage tree is ready.
+    // The detail page can then show the correct version immediately on fast instance switches.
+    LaunchedEffect(selectedTreeUri, instanceIds, isReady) {
+        val tree = selectedTreeUri
+        if (tree != null && isReady && instanceIds.isNotEmpty()) {
+            val cached = withContext(Dispatchers.IO) {
+                val root = DocumentFile.fromTreeUri(context, tree)
+                val servers = root?.findFile("MC Server One")?.findFile("servers")
+                instanceIds.mapNotNull { id ->
+                    val folderName = preferences.getString("instance_folder_$id", id) ?: id
+                    val folder = servers?.findFile(folderName) ?: return@mapNotNull null
+                    val jarName = folder.listFiles().firstOrNull {
+                        it.isFile && it.name?.endsWith(".jar", true) == true && parseServerJarName(it.name.orEmpty()) != null
+                    }?.name
+                    val version = jarName?.let { parseServerJarName(it)?.version }
+                    if (version != null) id to version else null
+                }
+            }
+            cached.forEach { (id, version) -> preferences.edit().putString("mc_version_$id", version).apply() }
+            preloadRevision++
+        }
+    }
+
     LaunchedEffect(selectedTreeUri, selectedInstanceId, configInstanceId, selectedTab) {
         val dataInstanceId = if (selectedTab == "detail") configInstanceId else selectedInstanceId
+        // Immediately switch the displayed metadata to this instance's cache; never show the
+        // previous instance's version while the SAF directory scan is still running.
+        installedVersionOwner = dataInstanceId
+        installedVersion = preferences.getString("mc_version_$dataInstanceId", null)
+        installedCore = preferences.getString("mc_core_$dataInstanceId", null)
+        installedBuild = preferences.getInt("mc_build_$dataInstanceId", -1).takeIf { it >= 0 }
         val tree = selectedTreeUri
         if (tree == null) {
             hasServerFolder = false
@@ -487,8 +520,12 @@ private fun MCServerOneHome(
             installedCore = recordedCore ?: detectedInfo?.core
             installedVersion = recordedVersion ?: detectedInfo?.version
             installedVersionOwner = dataInstanceId
-            installedVersion?.let { preferences.edit().putString("mc_version_$dataInstanceId", it).apply() }
             installedBuild = recordedBuild ?: detectedInfo?.build
+            preferences.edit()
+                .putString("mc_core_$dataInstanceId", installedCore)
+                .putString("mc_version_$dataInstanceId", installedVersion)
+                .putInt("mc_build_$dataInstanceId", installedBuild ?: -1)
+                .apply()
         }
     }
 
@@ -1209,8 +1246,13 @@ private fun MCServerOneHome(
                     installedCore = core
                     installedVersion = selectedVersion
                     installedVersionOwner = selectedInstanceId
-                    preferences.edit().putString("mc_version_$selectedInstanceId", selectedVersion).apply()
                     installedBuild = if (core == "Paper") selectedBuildId else null
+                    preferences.edit()
+                        .putString("mc_core_$selectedInstanceId", core)
+                        .putString("mc_version_$selectedInstanceId", selectedVersion)
+                        .putInt("mc_build_$selectedInstanceId", installedBuild ?: -1)
+                        .apply()
+                    preloadRevision++
                     detectedJarName = result.substringBefore("（")
                     showReplaceCoreDialog = false
                 } catch (error: Exception) {
