@@ -37,11 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.text.selection.Selection
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -212,7 +208,6 @@ private fun MCServerOneHome(
     val scope = rememberCoroutineScope()
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
     var selectedTab by remember { mutableStateOf("home") }
-    var consoleSelection by remember { mutableStateOf<Selection?>(null) }
     var resumeRefreshToken by remember { mutableStateOf(0) }
     var manualRefreshToken by remember { mutableStateOf(0) }
     var isManualRefreshPending by remember { mutableStateOf(false) }
@@ -876,12 +871,6 @@ private fun MCServerOneHome(
     }
 
     Scaffold(
-        modifier = Modifier.pointerInput(consoleSelection) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
-                if (consoleSelection != null) consoleSelection = null
-            }
-        },
         bottomBar = {
             NavigationBar {
                     NavigationBarItem(
@@ -1066,10 +1055,7 @@ private fun MCServerOneHome(
                                 shape = MaterialTheme.shapes.large,
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
                             ) {
-                                SelectionContainer(
-                                    selection = consoleSelection,
-                                    onSelectionChange = { consoleSelection = it }
-                                ) {
+                                SelectionContainer {
                                     Column(
                                         modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(rememberScrollState()).padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -2056,10 +2042,7 @@ private fun MCServerOneHome(
                         shape = MaterialTheme.shapes.large,
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
                     ) {
-                        SelectionContainer(
-                            selection = consoleSelection,
-                            onSelectionChange = { consoleSelection = it }
-                        ) {
+                        SelectionContainer {
                             Column(
                                 modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(rememberScrollState()).padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
