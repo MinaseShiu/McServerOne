@@ -301,6 +301,42 @@ private fun MCServerOneHome(
         }
     }
 
+    // Warm each instance's settings-file and core metadata cache while the app is idle.
+    LaunchedEffect(selectedTreeUri, instanceIds) {
+        val tree = selectedTreeUri
+        if (tree != null) {
+            instanceIds.forEach { id ->
+                val folder = preferences.getString("instance_folder_$id", id) ?: id
+                launch {
+                    runCatching { preloadServerSettingsFiles(context, tree, folder) }
+                }
+                launch {
+                    runCatching {
+                        val metadata = withContext(Dispatchers.IO) {
+                            val root = DocumentFile.fromTreeUri(context, tree)
+                            val server = root?.findFile("MC Server One")?.findFile("servers")?.findFile(folder)
+                            val jarNames = server?.listFiles()?.filter { it.isFile && it.name?.endsWith(".jar", true) == true }?.mapNotNull { it.name }.orEmpty()
+                            val info = server?.findFile("server-info.json")?.let { file ->
+                                context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { JSONObject(it.readText()) }
+                            }
+                            val detected = jarNames.firstNotNullOfOrNull { parseServerJarName(it) }
+                            Triple(
+                                info?.optString("core")?.takeIf { it.isNotBlank() } ?: detected?.core,
+                                info?.optString("minecraftVersion")?.takeIf { it.isNotBlank() } ?: detected?.version,
+                                info?.optInt("build", -1)?.takeIf { it >= 0 } ?: detected?.build
+                            )
+                        }
+                        preferences.edit()
+                            .putString("mc_core_$id", metadata.first)
+                            .putString("mc_version_$id", metadata.second)
+                            .putInt("mc_build_$id", metadata.third ?: -1)
+                            .apply()
+                    }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         val savedTree = preferences.getString("selected_tree_uri", null)
         if (!savedTree.isNullOrBlank()) {
@@ -1185,6 +1221,11 @@ private fun MCServerOneHome(
                                     selectedDeleteIds = if (id in selectedDeleteIds) selectedDeleteIds - id else selectedDeleteIds + id
                                 } else {
                                     configInstanceId = id
+                                    installedVersionOwner = id
+                                    installedVersion = preferences.getString("mc_version_$id", null)
+                                    installedCore = preferences.getString("mc_core_$id", null)
+                                    installedBuild = preferences.getInt("mc_build_$id", -1).takeIf { it >= 0 }
+                                    hasServerFolder = true
                                     renameInstanceDraft = displayName
                                     selectedTab = "detail"
                                 }
