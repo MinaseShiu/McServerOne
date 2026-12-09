@@ -1108,21 +1108,33 @@ private fun MCServerOneHome(
             }
         }
         if (tab == "detail") {
+            // Detail UI is bound directly to this instance's own persisted metadata.
+            // SAF directory inspection runs asynchronously and must not show the previous instance's state.
+            val detailCore = preferences.getString("mc_core_$configInstanceId", null)
+            val detailVersion = preferences.getString("mc_version_$configInstanceId", null)
+            val detailBuild = preferences.getInt("mc_build_$configInstanceId", -1).takeIf { it >= 0 }
+            val detailHasFolder = preferences.getBoolean("instance_has_folder_$configInstanceId", configInstanceId in instanceIds)
+            val detailHasJar = preferences.getBoolean(
+                "instance_has_jar_$configInstanceId",
+                !detailCore.isNullOrBlank() || !detailVersion.isNullOrBlank()
+            )
+            val detailJarName = preferences.getString("instance_jar_name_$configInstanceId", null)
+            val detailRecommendedJava = recommendedJavaMajor(detailVersion)
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("实例详情", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(preferences.getString("instance_name_$configInstanceId", configInstanceId) ?: configInstanceId, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text("实例编号：$configInstanceId", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(if (hasServerJar) "服务端核心已安装" else if (hasServerFolder) "实例目录已准备，尚未安装核心" else "实例目录尚未创建", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(if (detailHasJar) "服务端核心已安装" else if (detailHasFolder) "实例目录已准备，尚未安装核心" else "实例目录尚未创建", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("核心信息", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    DetailInfoRow("核心文件", detectedJarName ?: "尚未检测到 JAR 文件")
-                    DetailInfoRow("服务端核心", if (hasServerJar) installedCore ?: "未知" else "未安装")
-                    DetailInfoRow("Minecraft 版本", if (hasServerJar) versionFor(configInstanceId) ?: "未知（旧版本未记录安装信息）" else "未安装")
-                    if (installedBuild != null) DetailInfoRow("Paper Build", installedBuild.toString())
+                    DetailInfoRow("核心文件", detailJarName ?: "正在读取核心文件…")
+                    DetailInfoRow("服务端核心", if (detailHasJar) detailCore ?: "读取中…" else "未安装")
+                    DetailInfoRow("Minecraft 版本", if (detailHasJar) detailVersion ?: "读取中…" else "未安装")
+                    if (detailBuild != null) DetailInfoRow("Paper Build", detailBuild.toString())
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId)
                     DetailInfoRow(
                         "运行状态",
@@ -1130,23 +1142,41 @@ private fun MCServerOneHome(
                         else if (ServerRuntimeState.activeInstanceId != null) "其他实例运行中：" + (preferences.getString("instance_name_${ServerRuntimeState.activeInstanceId}", ServerRuntimeState.activeInstanceId) ?: ServerRuntimeState.activeInstanceId)
                         else "当前实例未运行"
                     )
-                    OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (hasServerJar) "更换服务端核心" else "前往下载服务端核心") }
+                    OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (detailHasJar) "更换服务端核心" else "前往下载服务端核心") }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("启动设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    OutlinedButton(onClick = { selectionSheet = "java" }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Java 版本：Java $configuredJavaMajor" + if (configuredJavaMajor == recommendedJavaMajor(versionFor(configInstanceId))) "（推荐）" else "")
-                        Spacer(Modifier.weight(1f))
-                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Java 版本")
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                            androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.padding(9.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("启动设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("Java 环境与服务器启动参数", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    Text("Minecraft ${versionFor(configInstanceId) ?: "当前"} 推荐 Java ${recommendedJavaMajor(versionFor(configInstanceId))}（默认自动跟随）；启动时若不兼容会提示切换。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(value = configuredXms, onValueChange = { configuredXms = it; preferences.edit().putString("jvm_xms_$configInstanceId", it).apply() }, label = { Text("最小内存 Xms（如 512M）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = configuredXmx, onValueChange = { configuredXmx = it; preferences.edit().putString("jvm_xmx_$configInstanceId", it).apply() }, label = { Text("最大内存 Xmx（如 1G）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text("自定义 JVM 参数（每行一项）") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text("服务端参数（每行一项）") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                    Text("参数预览：java -Xms$configuredXms -Xmx$configuredXmx [JVM 参数] -jar [服务端 JAR] [服务端参数]", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clickable { selectionSheet = "java" },
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text("Java 运行环境", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Java $configuredJavaMajor" + if (configuredJavaMajor == detailRecommendedJava) " · 推荐" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            }
+                            androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Java 版本")
+                        }
+                    }
+                    Text("Minecraft ${detailVersion ?: "当前"} 推荐 Java $detailRecommendedJava（默认自动跟随）；启动时若不兼容会提示切换。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(value = configuredXms, onValueChange = { configuredXms = it; preferences.edit().putString("jvm_xms_$configInstanceId", it).apply() }, label = { Text("最小内存 Xms") }, placeholder = { Text("例如 512M") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                    OutlinedTextField(value = configuredXmx, onValueChange = { configuredXmx = it; preferences.edit().putString("jvm_xmx_$configInstanceId", it).apply() }, label = { Text("最大内存 Xmx") }, placeholder = { Text("例如 1G") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                    OutlinedTextField(value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text("自定义 JVM 参数") }, placeholder = { Text("每行填写一项，可留空") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                    OutlinedTextField(value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text("服务端参数") }, placeholder = { Text("例如 nogui") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                    Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+                        Text("java -Xms$configuredXms -Xmx$configuredXmx [JVM 参数] -jar [服务端 JAR] [服务端参数]", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     OutlinedButton(onClick = {
                         configuredJavaMajor = recommendedJavaMajor(versionFor(configInstanceId))
                         configuredXms = "512M"; configuredXmx = "1G"; configuredJvmArgs = ""; configuredServerArgs = "nogui"
@@ -1202,7 +1232,11 @@ private fun MCServerOneHome(
                     IconButton(onClick = { showServerActionsMenu = true }, enabled = isReady && !isCheckingDirectory && !isDownloading) {
                         androidx.compose.material3.Icon(Icons.Filled.Add, contentDescription = "创建或删除实例")
                     }
-                    DropdownMenu(expanded = showServerActionsMenu, onDismissRequest = { showServerActionsMenu = false }) {
+                    DropdownMenu(
+                        expanded = showServerActionsMenu,
+                        onDismissRequest = { showServerActionsMenu = false },
+                        offset = androidx.compose.ui.unit.DpOffset(x = (-48).dp, y = 0.dp)
+                    ) {
                         DropdownMenuItem(
                             text = { Text("创建实例") },
                             onClick = { showServerActionsMenu = false; newInstanceName = ""; createInstanceDialog = true },
