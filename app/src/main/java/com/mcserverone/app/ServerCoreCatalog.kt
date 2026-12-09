@@ -74,9 +74,12 @@ internal object ServerCoreCatalog {
         }
     }
 
+    /** Quilt keeps its original three-argument installer lookup. */
+    fun installerArtifact(core: String, loaderVersion: String, source: String): ServerCoreArtifact =
+        installerArtifact(core, "", loaderVersion, source)
+
     /** Forge/NeoForge ship an installer JAR (run with --installServer) instead of a ready-made server JAR. */
     fun installerArtifact(core: String, minecraftVersion: String, loaderVersion: String, source: String): ServerCoreArtifact {
-        requireSafeVersion(minecraftVersion)
         requireSafeVersion(loaderVersion)
         if (core == "Quilt") {
             if (source != "official") throw IOException("Quilt 当前仅支持官方安装器下载源")
@@ -96,6 +99,7 @@ internal object ServerCoreCatalog {
         }
         // Forge Maven coordinates include both Minecraft and Forge versions.
         // NeoForge coordinates use the NeoForge version directly.
+        if (core == "Forge") requireSafeVersion(minecraftVersion)
         val artifactVersion = if (core == "Forge") "$minecraftVersion-$loaderVersion" else loaderVersion
         val file = "$prefix-$artifactVersion-installer.jar"
         val base = if (source == "bmclapi") "https://bmclapi2.bangbang93.com/maven"

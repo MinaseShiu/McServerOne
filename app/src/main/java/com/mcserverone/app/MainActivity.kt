@@ -2251,7 +2251,7 @@ private suspend fun downloadSelectedServer(
                 )
             }
             "Quilt" -> {
-                val artifact = ServerCoreCatalog.installerArtifact(selectedCore, version, loaderVersion, source)
+                val artifact = ServerCoreCatalog.installerArtifact(selectedCore, loaderVersion, source)
                 ServerDownload(
                     artifact.url, artifact.fileName,
                     "Quilt $version loader $loaderVersion · Installer " + artifact.fileName.removePrefix("quilt-installer-").removeSuffix(".jar"),
@@ -2263,7 +2263,7 @@ private suspend fun downloadSelectedServer(
                 ServerDownload(artifact.url, artifact.fileName, "CatServer Minecraft $version")
             }
             "Forge", "NeoForge" -> {
-                val artifact = ServerCoreCatalog.installerArtifact(selectedCore, loaderVersion, source)
+                val artifact = ServerCoreCatalog.installerArtifact(selectedCore, version, loaderVersion, source)
                 val url = if (source == "custom") applyCustomTemplate(customTemplate, artifact.fileName, version, loaderVersion) else artifact.url
                 ServerDownload(url, artifact.fileName, "$selectedCore $version（$loaderVersion）")
             }
