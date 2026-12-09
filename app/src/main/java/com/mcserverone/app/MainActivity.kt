@@ -781,7 +781,7 @@ private fun MCServerOneHome(
                         label = { Text("主页") }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads",
+                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "files" || selectedTab == "serverSettings",
                         onClick = { selectedTab = "instances" },
                         icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) },
                         label = { Text("服务器") }
@@ -805,7 +805,7 @@ private fun MCServerOneHome(
     ) { tab ->
     Column(
         modifier = Modifier.fillMaxSize().padding(contentPadding)
-            .then(if (tab == "instances") Modifier else Modifier.verticalScroll(rememberScrollState()))
+            .then(if (tab == "instances" || tab == "files" || tab == "serverSettings") Modifier else Modifier.verticalScroll(rememberScrollState()))
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -1041,13 +1041,36 @@ private fun MCServerOneHome(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("实例管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    DetailFeatureRow("文件管理器", "浏览、导入、导出和管理实例文件", "规划中")
-                    DetailFeatureRow("模组与插件", "按核心和游戏版本管理模组、插件", "规划中")
-                    DetailFeatureRow("世界管理", "备份、恢复、导入和导出世界", "规划中")
-                    DetailFeatureRow("服务器设置", "MOTD、玩家上限、游戏规则和属性", "规划中")
+                    OutlinedButton(
+                        onClick = { selectedTab = "files" },
+                        enabled = isReady && hasServerFolder && !isDownloading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("打开文件管理器") }
+                    OutlinedButton(
+                        onClick = { selectedTab = "serverSettings" },
+                        enabled = isReady && hasServerFolder && !isDownloading,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("打开服务器设置") }
+                    Text("文件管理器支持浏览目录、文本文件编辑、导入、导出、新建和删除。服务器设置直接编辑实例目录中的配置文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text("返回实例管理") }
+        }
+        if (tab == "files") {
+            ServerFileManagerScreen(
+                treeUri = selectedTreeUri,
+                folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId,
+                instanceId = configInstanceId,
+                onBack = { selectedTab = "detail" }
+            )
+        }
+        if (tab == "serverSettings") {
+            ServerSettingsScreen(
+                treeUri = selectedTreeUri,
+                folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId,
+                instanceId = configInstanceId,
+                onBack = { selectedTab = "detail" }
+            )
         }
         if (tab == "instances") {
             Row(
