@@ -185,7 +185,7 @@ internal fun ServerFileManagerScreen(
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     item { Text(preview.orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 3000, modifier = Modifier.padding(8.dp)) }
                 }
-            } else Text("此文件类型不支持预览，或文件超过 1 MB。可导出后使用其他应用查看。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Text("此文件类型不支持预览，或文件超过 256 KB。可导出后使用其他应用查看。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = { exportFile = selected; exportLauncher.launch(selected?.name ?: "server-file") }, modifier = Modifier.fillMaxWidth()) {
                 Text("导出文件")
             }
@@ -295,7 +295,10 @@ private val configKeyTranslations = mapOf(
     "permission-level" to "权限等级",
     "expireson" to "缓存过期时间"
 )
-private fun translatedConfigKey(key: String): String = configKeyTranslations[key.trim().trim('"')] ?: key.trim().trim('"')
+private fun translatedConfigKey(key: String): String {
+    val raw = key.trim().trim('"')
+    return configKeyTranslations.entries.firstOrNull { it.key.equals(raw, ignoreCase = true) }?.value ?: raw
+}
 
 @Composable
 internal fun ServerSettingsScreen(
@@ -384,7 +387,12 @@ internal fun ServerSettingsScreen(
                         val trimmed = line.trim()
                         val separator = listOf(line.indexOf('='), line.indexOf(':')).filter { it >= 0 }.minOrNull() ?: -1
                         val rawValue = if (separator >= 0) line.substring(separator + 1).trim() else ""
-                        val value = rawValue.removeSuffix(",").trim()
+                        val valueWithComment = rawValue.removeSuffix(",").trim()
+                        val commentIndex = valueWithComment.indexOf(" #")
+                        val inlineComment = if (commentIndex >= 0) valueWithComment.substring(commentIndex) else ""
+                        val value = if (commentIndex >= 0) valueWithComment.substring(0, commentIndex).trim() else valueWithComment
+                        val quote = value.firstOrNull()?.takeIf { (it == '"' || it == '\'') && value.length >= 2 && value.last() == it }
+                        val displayValue = if (quote != null) value.substring(1, value.length - 1) else value
                         if (trimmed.startsWith("#") || trimmed.isBlank() || separator < 0) {
                             Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
@@ -410,10 +418,12 @@ internal fun ServerSettingsScreen(
                                     Text(label, fontWeight = FontWeight.Medium)
                                     if (label != key) Text(key, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     OutlinedTextField(
-                                        value = value,
+                                        value = displayValue,
                                         onValueChange = { next ->
                                             val updated = lines.toMutableList()
-                                            updated[index] = line.substring(0, separator + 1) + next
+                                            val serialized = if (quote != null) "$quote$next$quote" else next
+                                            val comma = if (rawValue.endsWith(",")) "," else ""
+                                            updated[index] = line.substring(0, separator + 1) + " " + serialized + inlineComment + comma
                                             draft = updated.joinToString("\n")
                                         },
                                         enabled = !locked,
