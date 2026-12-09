@@ -226,10 +226,19 @@ private fun MCServerOneHome(
     var isReady by remember { mutableStateOf(hasSavedStoragePermission) }
     var isRestoringStorage by remember { mutableStateOf(hasSavedStoragePermission) }
     var hasServerFolder by remember {
-        mutableStateOf(preferences.getBoolean("instance_has_folder_${preferences.getString("selected_instance", "")}", false))
+        val savedId = preferences.getString("selected_instance", "").orEmpty()
+        val savedIds = preferences.getStringSet("instance_ids", emptySet()) ?: emptySet()
+        mutableStateOf(
+            preferences.getBoolean("instance_has_folder_$savedId", savedId.isNotBlank() && savedId in savedIds)
+        )
     }
     var hasServerJar by remember {
-        mutableStateOf(preferences.getBoolean("instance_has_jar_${preferences.getString("selected_instance", "")}", false))
+        val savedId = preferences.getString("selected_instance", "").orEmpty()
+        val cachedCore = preferences.getString("mc_core_$savedId", null)
+        val cachedVersion = preferences.getString("mc_version_$savedId", null)
+        mutableStateOf(
+            preferences.getBoolean("instance_has_jar_$savedId", !cachedCore.isNullOrBlank() || !cachedVersion.isNullOrBlank())
+        )
     }
     var detectedJarName by remember {
         mutableStateOf(preferences.getString("instance_jar_name_${preferences.getString("selected_instance", "")}", null))
