@@ -409,7 +409,7 @@ internal fun ServerSettingsScreen(
                                         checked = next
                                         val updated = lines.toMutableList()
                                         val comma = if (rawValue.endsWith(",")) "," else ""
-                                        updated[index] = line.substring(0, separator + 1) + " " + next.toString() + comma
+                                        updated[index] = line.substring(0, separator + 1) + " " + next.toString() + inlineComment + comma
                                         draft = updated.joinToString("\n")
                                     })
                                 }
