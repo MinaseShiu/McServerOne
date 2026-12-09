@@ -866,8 +866,10 @@ private fun MCServerOneHome(
         }
     }
     val detailPageScrollState = rememberScrollState()
-    LaunchedEffect(selectedTab, configInstanceId) {
-        if (selectedTab == "detail") detailPageScrollState.scrollTo(0)
+    // Keep the detail page's scroll position when opening and closing nested tools.
+    // Reset only when switching to a different server instance.
+    LaunchedEffect(configInstanceId) {
+        detailPageScrollState.scrollTo(0)
     }
 
     Scaffold(
