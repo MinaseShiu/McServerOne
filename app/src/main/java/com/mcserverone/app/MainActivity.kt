@@ -795,8 +795,8 @@ private fun MCServerOneHome(
                 }
                 val selectedIsActive = ServerRuntimeState.activeInstanceId == selectedInstanceId
                 val selectedStatus = when {
-                    selectedIsActive && ServerRuntimeState.starting -> "启动中"
-                    selectedIsActive && ServerRuntimeState.running -> "在线"
+                    selectedIsActive && ServerRuntimeState.isStarting -> "启动中"
+                    selectedIsActive && ServerRuntimeState.isOnline -> "在线"
                     else -> "离线"
                 }
                 val selectedStatusColor = when (selectedStatus) {

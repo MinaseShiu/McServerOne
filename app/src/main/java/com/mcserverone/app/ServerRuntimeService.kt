@@ -24,6 +24,10 @@ import java.util.concurrent.TimeUnit
 internal object ServerRuntimeState {
     var running by mutableStateOf(false)
     var starting by mutableStateOf(false)
+    /** True once the server printed its "Done ... For help, type "help"" line, i.e. it accepts players. */
+    var ready by mutableStateOf(false)
+    val isStarting: Boolean get() = starting || (running && !ready)
+    val isOnline: Boolean get() = running && ready
     var status by mutableStateOf("服务器尚未启动")
     var activeInstanceId by mutableStateOf<String?>(null)
     var logs by mutableStateOf<List<String>>(emptyList())
@@ -59,6 +63,9 @@ internal object ServerRuntimeState {
 }
 
 class ServerRuntimeService : Service() {
+    /** Vanilla/Fabric/Forge/Paper finish startup with: Done (x.xs)! For help, type "help" */
+    private fun isServerReadyLine(line: String): Boolean = line.contains("For help, type \"help\"")
+
     private fun memoryToMb(value: String): Int? = parseMemoryMb(value)
     // The server process blocks its worker for as long as it runs, so console input and stop commands
     // use their own single thread. That also keeps commands in the order they were sent.
@@ -217,14 +224,26 @@ class ServerRuntimeService : Service() {
             ServerRuntimeState.process = child
             ServerRuntimeState.input = BufferedWriter(OutputStreamWriter(child.outputStream, Charsets.UTF_8))
             main.post {
+                ServerRuntimeState.ready = false
                 ServerRuntimeState.running = true
                 ServerRuntimeState.starting = false
-                ServerRuntimeState.status = "服务器进程已启动"
+                ServerRuntimeState.status = "服务器启动中…"
                 ServerRuntimeState.append("[MC Server One] Java 进程已启动")
             }
             updateNotification("Minecraft 服务器正在运行")
             child.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                lines.forEach { line -> ServerRuntimeState.append(line) }
+                lines.forEach { line ->
+                    ServerRuntimeState.append(line)
+                    if (!ServerRuntimeState.ready && isServerReadyLine(line)) {
+                        main.post {
+                            if (ServerRuntimeState.running && !ServerRuntimeState.ready) {
+                                ServerRuntimeState.ready = true
+                                ServerRuntimeState.status = "服务器已在线"
+                            }
+                        }
+                        updateNotification("Minecraft 服务器已在线")
+                    }
+                }
             }
             val exitCode = child.waitFor()
             launched = false
@@ -232,6 +251,7 @@ class ServerRuntimeService : Service() {
             ServerRuntimeState.input = null
             main.post {
                 ServerRuntimeState.running = false
+                ServerRuntimeState.ready = false
                 ServerRuntimeState.starting = false
                 ServerRuntimeState.status = if (stopping) "服务器已停止" else "服务器进程已退出（代码 $exitCode）"
                 ServerRuntimeState.append("[MC Server One] 进程退出，代码：$exitCode")
@@ -245,6 +265,7 @@ class ServerRuntimeService : Service() {
             ServerRuntimeState.input = null
             main.post {
                 ServerRuntimeState.running = false
+                ServerRuntimeState.ready = false
                 ServerRuntimeState.starting = false
                 ServerRuntimeState.activeInstanceId = null
             }
@@ -293,6 +314,7 @@ class ServerRuntimeService : Service() {
         main.post {
             ServerRuntimeState.status = value
             ServerRuntimeState.starting = starting
+            ServerRuntimeState.ready = false
             if (!starting) ServerRuntimeState.running = false
             ServerRuntimeState.append("[MC Server One] $value")
         }
