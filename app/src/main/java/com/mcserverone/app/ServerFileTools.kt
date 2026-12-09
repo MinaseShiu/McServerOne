@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -31,14 +34,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.UUID
 import java.io.IOException
 
 private fun isServerInstanceLocked(instanceId: String): Boolean =
@@ -69,6 +81,24 @@ private fun readDocumentText(context: Context, file: DocumentFile): String {
     if (file.length() > 1024L * 1024L) throw IOException("文件超过 1 MB，暂不支持在应用内编辑")
     return context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
         ?: throw IOException("无法读取文件")
+}
+
+private fun resolveOnlineMinecraftPlayerUuid(playerName: String): String {
+    val encoded = URLEncoder.encode(playerName, "UTF-8")
+    val connection = (URL("https://api.mojang.com/users/profiles/minecraft/$encoded").openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 8000
+        readTimeout = 8000
+        setRequestProperty("User-Agent", "MC-Server-One")
+    }
+    try {
+        if (connection.responseCode != 200) throw IOException("无法从 Mojang 查询玩家 UUID，请检查玩家名和网络连接")
+        val id = connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()).getString("id") }
+        if (id.length != 32) throw IOException("Mojang 返回的玩家 UUID 格式无效")
+        return UUID.fromString("${id.substring(0, 8)}-${id.substring(8, 12)}-${id.substring(12, 16)}-${id.substring(16, 20)}-${id.substring(20)}").toString()
+    } finally {
+        connection.disconnect()
+    }
 }
 
 private fun writeDocumentText(context: Context, file: DocumentFile, text: String) {
@@ -314,6 +344,9 @@ internal fun ServerSettingsScreen(
     var draft by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
+    var playerNameInput by remember(selected) { mutableStateOf("") }
+    var addingPlayer by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val locked = isServerInstanceLocked(instanceId)
 
     LaunchedEffect(treeUri, folderName) {
@@ -379,7 +412,96 @@ internal fun ServerSettingsScreen(
             }
             OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新配置文件") }
         } else {
-            if (selected?.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "conf", "cfg", "txt") } == true) {
+            val selectedName = selected?.name?.lowercase().orEmpty()
+            val isPlayerList = selectedName in setOf("ops.json", "whitelist.json", "banned-players.json", "banned-ips.json")
+            if (isPlayerList) {
+                val isIpList = selectedName == "banned-ips.json"
+                val entries = remember(draft) {
+                    runCatching {
+                        val array = JSONArray(draft)
+                        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                    }.getOrDefault(emptyList())
+                }
+                Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (isIpList) "输入要封禁的 IP 地址" else "输入玩家名称", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = playerNameInput,
+                            onValueChange = { playerNameInput = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            label = { Text(if (isIpList) "IP 地址" else "玩家名称") },
+                            placeholder = { Text(if (isIpList) "例如 192.168.1.10" else "输入 Minecraft 玩家名") },
+                            enabled = !locked && !addingPlayer
+                        )
+                        Button(
+                            enabled = !locked && !addingPlayer && playerNameInput.isNotBlank(),
+                            onClick = {
+                                val value = playerNameInput.trim()
+                                if (!isIpList && !value.matches(Regex("[A-Za-z0-9_]{1,16}"))) {
+                                    message = "玩家名格式无效（仅支持 1–16 位字母、数字和下划线）"
+                                } else {
+                                    addingPlayer = true
+                                    scope.launch {
+                                        try {
+                                            val uuid = if (isIpList) "" else withContext(Dispatchers.IO) { resolveOnlineMinecraftPlayerUuid(value) }
+                                            val item = JSONObject()
+                                            if (isIpList) {
+                                                item.put("ip", value)
+                                                item.put("created", java.time.Instant.now().toString())
+                                            } else {
+                                                item.put("uuid", uuid)
+                                                item.put("name", value)
+                                                if (selectedName == "ops.json") {
+                                                    item.put("level", 4)
+                                                    item.put("bypassesPlayerLimit", false)
+                                                } else if (selectedName == "banned-players.json") {
+                                                    item.put("created", java.time.Instant.now().toString())
+                                                    item.put("source", "MC Server One")
+                                                    item.put("expires", "forever")
+                                                    item.put("reason", "Banned via MC Server One")
+                                                }
+                                            }
+                                            val updated = JSONArray()
+                                            entries.forEach { updated.put(it) }
+                                            updated.put(item)
+                                            draft = updated.toString(2)
+                                            playerNameInput = ""
+                                            message = "已添加，记得点击底部“保存”写入文件"
+                                        } catch (e: Exception) {
+                                            message = e.message ?: "添加失败"
+                                        } finally { addingPlayer = false }
+                                    }
+                                }
+                            }
+                        ) { Text(if (addingPlayer) "查询中" else "添加") }
+                    }
+                    Text("当前共 ${entries.size} 条。移除或添加后，仍需点击底部“保存”才会写入文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(entries.indices.toList(), key = { index -> "${index}-${entries[index].optString("uuid")}-${entries[index].optString("ip")}" }) { index ->
+                            val item = entries[index]
+                            val displayName = item.optString("name").ifBlank { item.optString("ip", "未知条目") }
+                            Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(displayName, fontWeight = FontWeight.SemiBold)
+                                        val detail = if (isIpList) item.optString("source") else item.optString("uuid")
+                                        if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (selectedName == "ops.json") Text("权限等级：${item.optInt("level", 4)}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    TextButton(enabled = !locked, onClick = {
+                                        val updated = JSONArray()
+                                        entries.forEachIndexed { i, entry -> if (i != index) updated.put(entry) }
+                                        draft = updated.toString(2)
+                                        message = "已移除，记得点击底部“保存”"
+                                    }) { Text("移除", color = MaterialTheme.colorScheme.error) }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (selected?.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "conf", "cfg", "txt") } == true) {
                 val lines = draft.split("\n")
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(lines.indices.toList(), key = { it }) { index ->
@@ -417,20 +539,49 @@ internal fun ServerSettingsScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(label, fontWeight = FontWeight.Medium)
                                     if (label != key) Text(key, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    OutlinedTextField(
-                                        value = displayValue,
-                                        onValueChange = { next ->
-                                            val updated = lines.toMutableList()
-                                            val serialized = if (quote != null) "$quote$next$quote" else next
-                                            val comma = if (rawValue.endsWith(",")) "," else ""
-                                            updated[index] = line.substring(0, separator + 1) + " " + serialized + inlineComment + comma
-                                            draft = updated.joinToString("\n")
-                                        },
-                                        enabled = !locked,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        label = { Text("配置值") },
-                                        singleLine = true
-                                    )
+                                    if (key.equals("difficulty", ignoreCase = true)) {
+                                        var expanded by remember(draft, index) { mutableStateOf(false) }
+                                        val choices = listOf("peaceful" to "和平", "easy" to "简单", "normal" to "普通", "hard" to "困难")
+                                        Box {
+                                            OutlinedButton(
+                                                enabled = !locked,
+                                                onClick = { expanded = true },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                shape = RoundedCornerShape(14.dp)
+                                            ) {
+                                                Text(choices.firstOrNull { it.first.equals(displayValue, true) }?.second ?: displayValue)
+                                            }
+                                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                                choices.forEach { (value, label) ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(label) },
+                                                        onClick = {
+                                                            val updated = lines.toMutableList()
+                                                            updated[index] = line.substring(0, separator + 1) + " " + value + inlineComment
+                                                            draft = updated.joinToString("\n")
+                                                            expanded = false
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        OutlinedTextField(
+                                            value = displayValue,
+                                            onValueChange = { next ->
+                                                val updated = lines.toMutableList()
+                                                val serialized = if (quote != null) "$quote$next$quote" else next
+                                                val comma = if (rawValue.endsWith(",")) "," else ""
+                                                updated[index] = line.substring(0, separator + 1) + " " + serialized + inlineComment + comma
+                                                draft = updated.joinToString("\n")
+                                            },
+                                            enabled = !locked,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            label = { Text("配置值") },
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -440,7 +591,7 @@ internal fun ServerSettingsScreen(
                 OutlinedTextField(
                     value = draft, onValueChange = { draft = it },
                     enabled = !locked, modifier = Modifier.weight(1f).fillMaxWidth(),
-                    label = { Text("配置文件内容") }, minLines = 10
+                    label = { Text("配置文件内容") }, minLines = 10, shape = RoundedCornerShape(16.dp)
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
