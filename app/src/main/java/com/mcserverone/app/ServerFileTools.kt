@@ -211,6 +211,7 @@ internal fun ServerFileManagerScreen(
     var preview by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var exportFile by remember { mutableStateOf<DocumentFile?>(null) }
+    var searchQuery by remember(treeUri, folderName, path) { mutableStateOf("") }
     val fileListState = rememberLazyListState()
     val previewListState = rememberLazyListState()
 
@@ -306,11 +307,25 @@ internal fun ServerFileManagerScreen(
                     }
                 }
             }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                label = { Text("搜索当前目录") },
+                placeholder = { Text("输入文件名或文件夹名") }
+            )
+            val visibleEntries = entries.filter { it.name.contains(searchQuery, ignoreCase = true) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("目录内容", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("${visibleEntries.size} 项", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             LazyColumn(state = fileListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(entries, key = { it.file.uri.toString() }, contentType = { if (it.isDirectory) "directory" else "file" }) { entry ->
+                items(visibleEntries, key = { it.file.uri.toString() }, contentType = { if (it.isDirectory) "directory" else "file" }) { entry ->
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable {
-                            if (entry.isDirectory) path = path + entry.name else selected = entry.file
+                            if (entry.isDirectory) { path = path + entry.name; searchQuery = "" } else selected = entry.file
                         },
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
