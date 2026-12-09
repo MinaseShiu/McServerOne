@@ -29,6 +29,11 @@ private fun installerOwnLogTail(directory: File, installerName: String, maxChars
     return "\n--- ${file.name} ---\n" + body.takeLast(maxChars)
 }
 
+/** Short-lived, CPU-bound installer JVM: C1-only JIT warms up faster, and Serial GC avoids GC threads on phones. */
+private fun installerJvmFlags(javaMajor: Int): Array<String> =
+    if (javaMajor >= 17) arrayOf("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xshare:auto")
+    else arrayOf("-XX:TieredStopAtLevel=1")
+
 private fun acquireInstallerWakeLock(context: Context): android.os.PowerManager.WakeLock? = try {
     (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
         .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "mcserverone:installer")
@@ -55,6 +60,7 @@ internal fun runLoaderInstaller(
     val builder = ProcessBuilder(
         File(runtime, "bin/java").absolutePath,
         "-Xmx1G",
+        *installerJvmFlags(javaMajor),
         "-Djava.io.tmpdir=${temp.absolutePath}",
         "-Duser.home=${home.absolutePath}",
         "-Djava.awt.headless=true",
@@ -75,10 +81,11 @@ internal fun runLoaderInstaller(
         }
     }.apply { isDaemon = true; start() }
     val tail = StringBuilder()
+    val startedNanos = System.nanoTime()
     try {
         process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
             lines.forEach { line ->
-                log.appendInstallerLine(line)
+                log.appendInstallerLine("[+" + (System.nanoTime() - startedNanos) / 100_000_000 / 10.0 + "s] " + line)
                 tail.append(line).append('\n'); if (tail.length > 3000) tail.delete(0, tail.length - 3000)
                 onLine(line)
             }
@@ -118,6 +125,7 @@ internal fun runQuiltInstaller(
     val builder = ProcessBuilder(
         File(runtime, "bin/java").absolutePath,
         "-Xmx1G",
+        *installerJvmFlags(17),
         "-Djava.io.tmpdir=${temp.absolutePath}",
         "-Duser.home=${home.absolutePath}",
         "-Djava.awt.headless=true",
@@ -139,10 +147,11 @@ internal fun runQuiltInstaller(
         }
     }.apply { isDaemon = true; start() }
     val tail = StringBuilder()
+    val startedNanos = System.nanoTime()
     try {
         process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
             lines.forEach { line ->
-                log.appendInstallerLine(line)
+                log.appendInstallerLine("[+" + (System.nanoTime() - startedNanos) / 100_000_000 / 10.0 + "s] " + line)
                 tail.append(line).append('\n'); if (tail.length > 3000) tail.delete(0, tail.length - 3000)
                 onLine(line)
             }
