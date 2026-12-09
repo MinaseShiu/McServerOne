@@ -537,12 +537,17 @@ private fun MCServerOneHome(
     }
 
     val downloadInstanceId = downloadTargetId ?: selectedInstanceId
+    // The "服务器" tab reopens the sub-page (detail/downloads/files/...) the user left, not always the list.
+    var lastServerTab by remember { mutableStateOf("instances") }
+    LaunchedEffect(selectedTab) {
+        if (selectedTab in setOf("instances", "detail", "downloads", "files", "serverSettings")) lastServerTab = selectedTab
+    }
     val homeDownloadBusy = isDownloading && downloadingInstanceId == selectedInstanceId
     LaunchedEffect(selectedTab) {
         if (selectedTab != "downloads" && !isDownloading) downloadTargetId = null
     }
 
-    LaunchedEffect(selectedTreeUri, selectedInstanceId, configInstanceId, downloadInstanceId, selectedTab) {
+    LaunchedEffect(selectedTreeUri, selectedInstanceId, configInstanceId, downloadInstanceId, selectedTab, isDownloading) {
         val dataInstanceId = when (selectedTab) {
             "detail" -> configInstanceId
             "downloads" -> downloadInstanceId
@@ -554,6 +559,9 @@ private fun MCServerOneHome(
         installedVersion = preferences.getString("mc_version_$dataInstanceId", null)
         installedCore = preferences.getString("mc_core_$dataInstanceId", null)
         installedBuild = preferences.getInt("mc_build_$dataInstanceId", -1).takeIf { it >= 0 }
+        // While an installer runs, the instance folder holds half-installed files (e.g. a vanilla
+        // server.jar). Keep the cached core info instead of detecting "Vanilla" from them.
+        if (isDownloading && dataInstanceId == downloadingInstanceId) return@LaunchedEffect
         val tree = selectedTreeUri
         if (tree == null) {
             hasServerFolder = false
@@ -919,7 +927,9 @@ private fun MCServerOneHome(
                     )
                     NavigationBarItem(
                         selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "files" || selectedTab == "serverSettings",
-                        onClick = { selectedTab = "instances" },
+                        onClick = {
+                            selectedTab = if (selectedTab in setOf("instances", "detail", "downloads", "files", "serverSettings")) "instances" else lastServerTab
+                        },
                         icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) },
                         label = { Text("服务器") }
                     )
@@ -958,7 +968,7 @@ private fun MCServerOneHome(
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
                 Card(
-                    modifier = Modifier.weight(2f).clickable(enabled = isReady && instanceIds.isNotEmpty() && !homeDownloadBusy) { showInstanceSheet = true },
+                    modifier = Modifier.weight(2f).clickable(enabled = isReady && instanceIds.isNotEmpty()) { showInstanceSheet = true },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = MaterialTheme.shapes.large
                 ) {
@@ -1034,6 +1044,19 @@ private fun MCServerOneHome(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+            if (isDownloading) {
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "正在为 " + (preferences.getString("instance_name_$downloadingInstanceId", downloadingInstanceId) ?: "实例") + " 安装核心",
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        if (progress < 0f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        Text(if (progress < 0f) status.take(90) else "${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
+            }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
@@ -1043,12 +1066,6 @@ private fun MCServerOneHome(
                         isCheckingDirectory -> {
                             Text("正在准备实例目录…", color = MaterialTheme.colorScheme.onPrimaryContainer)
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
-                        homeDownloadBusy -> {
-                            Text("正在下载服务器核心", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            if (progress < 0f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                            Text(if (progress < 0f) status else "${(progress * 100).toInt()}%", color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                         !isReady -> {
                             Text("首先连接服务器存储位置", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -1183,7 +1200,6 @@ private fun MCServerOneHome(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("核心信息", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    DetailInfoRow("核心文件", detailJarName ?: "正在读取核心文件…")
                     DetailInfoRow("服务端核心", if (detailHasJar) detailCore ?: "读取中…" else "未安装")
                     DetailInfoRow("Minecraft 版本", if (detailHasJar) detailVersion ?: "读取中…" else "未安装")
                     if (detailBuild != null) DetailInfoRow("Paper Build", detailBuild.toString())
