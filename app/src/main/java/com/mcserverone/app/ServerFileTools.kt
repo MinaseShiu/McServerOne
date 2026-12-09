@@ -512,7 +512,7 @@ internal fun ServerSettingsScreen(
                                         if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         if (selectedName == "ops.json") Text("权限等级：${item.optInt("level", 4)}", style = MaterialTheme.typography.bodySmall)
                                     }
-                                    TextButton(enabled = !locked, onClick = {
+                                    TextButton(enabled = !locked && validListJson, onClick = {
                                         val updated = JSONArray()
                                         entries.forEachIndexed { i, entry -> if (i != index) updated.put(entry) }
                                         draft = updated.toString(2)
