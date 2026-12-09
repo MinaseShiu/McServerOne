@@ -339,22 +339,22 @@ internal fun ServerSettingsScreen(
             }
             OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新配置文件") }
         } else {
-            if (selected?.name.equals("server.properties", true) || selected?.name.equals("eula.txt", true)) {
+            if (selected?.name?.substringAfterLast('.', "")?.lowercase() in setOf("properties", "yml", "yaml", "conf", "cfg", "txt")) {
                 val lines = draft.split("\n")
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(lines.indices.toList(), key = { it }) { index ->
                         val line = lines[index]
                         val trimmed = line.trim()
-                        val eq = line.indexOf('=')
-                        val value = if (eq >= 0) line.substring(eq + 1).trim() else ""
-                        if (eq >= 0 && (value.equals("true", true) || value.equals("false", true))) {
+                        val separator = listOf(line.indexOf('='), line.indexOf(':')).filter { it >= 0 }.minOrNull() ?: -1
+                        val value = if (separator >= 0) line.substring(separator + 1).trim() else ""
+                        if (separator >= 0 && (value.equals("true", true) || value.equals("false", true))) {
                             var checked by remember(draft, index) { mutableStateOf(value.equals("true", true)) }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(line.substring(0, eq), modifier = Modifier.weight(1f))
+                                Text(line.substring(0, separator).trim(), modifier = Modifier.weight(1f))
                                 Switch(checked = checked, enabled = !locked, onCheckedChange = { next ->
                                     checked = next
                                     val updated = lines.toMutableList()
-                                    updated[index] = line.substring(0, eq + 1) + next.toString()
+                                    updated[index] = line.substring(0, separator + 1) + next.toString()
                                     draft = updated.joinToString("\n")
                                 })
                             }
