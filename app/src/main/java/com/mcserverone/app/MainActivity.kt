@@ -771,6 +771,8 @@ private fun MCServerOneHome(
         )
     }
 
+    val detailPageScrollState = rememberScrollState()
+
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -805,7 +807,7 @@ private fun MCServerOneHome(
     ) { tab ->
     Column(
         modifier = Modifier.fillMaxSize().padding(contentPadding)
-            .then(if (tab == "instances" || tab == "files" || tab == "serverSettings") Modifier else Modifier.verticalScroll(rememberScrollState()))
+            .then(if (tab == "instances" || tab == "files" || tab == "serverSettings") Modifier else Modifier.verticalScroll(detailPageScrollState))
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
