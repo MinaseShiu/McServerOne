@@ -9,7 +9,9 @@ import java.net.URL
 internal data class ServerCoreArtifact(
     val url: String,
     val fileName: String,
-    val loaderVersion: String
+    val loaderVersion: String,
+    val checksum: String = "",
+    val checksumAlgorithm: String = ""
 )
 
 /**
@@ -23,6 +25,7 @@ internal object ServerCoreCatalog {
     fun gameVersions(core: String): List<String> = when (core) {
         "Fabric" -> readVersionArray("https://meta.fabricmc.net/v2/versions/game", "version")
         "Quilt" -> readVersionArray("https://meta.quiltmc.org/v3/versions/game", "version")
+        "CatServer" -> catServerArtifacts().keys.sortedWith(minecraftVersionComparator().reversed())
         "Forge" -> forgeVersionMap().keys.sortedWith(minecraftVersionComparator().reversed())
         "NeoForge" -> neoForgeVersionMap().keys.sortedWith(minecraftVersionComparator().reversed())
         else -> throw IOException("暂不支持查询 $core 的游戏版本")
@@ -64,9 +67,9 @@ internal object ServerCoreCatalog {
                     loaderVersion
                 )
             }
-            "Quilt" -> throw IOException(
-                "Quilt 官方 Meta API 没有 /server/jar 下载接口（该地址会返回 HTTP 404）。Quilt 官方安装需要下载 Installer 并运行 Java 安装器；当前应用尚未接入安装器执行引擎，因此已阻止错误下载。"
-            )
+            "Quilt" -> throw IOException("Quilt 需要使用官方安装器完成服务端安装")
+            "CatServer" -> catServerArtifacts()[minecraftVersion]
+                ?: throw IOException("CatServer 暂无 Minecraft $minecraftVersion 的官方构建")
             else -> throw IOException("$core 需要专用安装器，当前 Android 安装执行引擎尚未接入")
         }
     }
@@ -74,6 +77,17 @@ internal object ServerCoreCatalog {
     /** Forge/NeoForge ship an installer JAR (run with --installServer) instead of a ready-made server JAR. */
     fun installerArtifact(core: String, loaderVersion: String, source: String): ServerCoreArtifact {
         requireSafeVersion(loaderVersion)
+        if (core == "Quilt") {
+            if (source != "official") throw IOException("Quilt 当前仅支持官方安装器下载源")
+            val versions = JSONArray(httpGet("https://meta.quiltmc.org/v3/versions/installer"))
+            if (versions.length() == 0) throw IOException("Quilt 官方暂未返回安装器版本")
+            val latest = versions.getJSONObject(0)
+            val installerVersion = latest.optString("version")
+            val url = latest.optString("url")
+            if (installerVersion.isBlank() || url.isBlank()) throw IOException("Quilt 安装器元数据不完整")
+            val sha256 = latest.optJSONObject("hashes")?.optString("sha256").orEmpty()
+            return ServerCoreArtifact(url, "quilt-installer-$installerVersion.jar", loaderVersion, sha256, if (sha256.isBlank()) "" else "SHA-256")
+        }
         val (mavenPath, prefix) = when (core) {
             "Forge" -> "net/minecraftforge/forge" to "forge"
             "NeoForge" -> "net/neoforged/neoforge" to "neoforge"
@@ -83,6 +97,39 @@ internal object ServerCoreCatalog {
         val base = if (source == "bmclapi") "https://bmclapi2.bangbang93.com/maven"
         else if (core == "Forge") "https://maven.minecraftforge.net" else "https://maven.neoforged.net/releases"
         return ServerCoreArtifact("$base/$mavenPath/$loaderVersion/$file", file, loaderVersion)
+    }
+
+
+    @Volatile private var catServerCache: Map<String, ServerCoreArtifact>? = null
+
+    /** CatServer publishes ready-to-run JARs as GitHub Release assets. */
+    private fun catServerArtifacts(): Map<String, ServerCoreArtifact> = catServerCache ?: run {
+        val releases = JSONArray(httpGet("https://api.github.com/repos/Luohuayu/CatServer/releases?per_page=100"))
+        val result = LinkedHashMap<String, ServerCoreArtifact>()
+        val versionPattern = Regex("\\((1\\.\\d+(?:\\.\\d+)?)\\)")
+        for (i in 0 until releases.length()) {
+            val release = releases.getJSONObject(i)
+            if (release.optBoolean("draft", false) || release.optBoolean("prerelease", false)) continue
+            val releaseName = release.optString("name") + " " + release.optString("tag_name")
+            val minecraftVersion = versionPattern.find(releaseName)?.groupValues?.get(1) ?: continue
+            val assets = release.optJSONArray("assets") ?: continue
+            val asset = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull {
+                it.optString("name").endsWith(".jar", ignoreCase = true) &&
+                    it.optString("browser_download_url").startsWith("https://github.com/Luohuayu/CatServer/releases/download/")
+            } ?: continue
+            val url = asset.optString("browser_download_url")
+            val fileName = asset.optString("name")
+            if (url.isNotBlank() && fileName.isNotBlank()) result[minecraftVersion] = ServerCoreArtifact(url, fileName, "")
+        }
+        if (result.isEmpty()) throw IOException("CatServer 官方 Releases 暂无可用的服务端 JAR")
+        catServerCache = result
+        result
+    }
+
+    fun catServerArtifact(minecraftVersion: String): ServerCoreArtifact {
+        requireSafeVersion(minecraftVersion)
+        return catServerArtifacts()[minecraftVersion]
+            ?: throw IOException("CatServer 暂无 Minecraft $minecraftVersion 的官方构建")
     }
 
     @Volatile private var forgeCache: Map<String, List<String>>? = null
