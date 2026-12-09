@@ -1,0 +1,6 @@
+/* Preloaded into the bundled JVM: turn off Android heap pointer tagging (TBI)
+ * before HotSpot allocates, because HotSpot 8 truncates tagged pointers. */
+extern int mallopt(int param, int value);
+__attribute__((constructor(101), used)) static void mcs_disable_heap_tagging(void) {
+    mallopt(-204 /* M_BIONIC_SET_HEAP_TAGGING_LEVEL */, 0 /* M_HEAP_TAGGING_LEVEL_NONE */);
+}
