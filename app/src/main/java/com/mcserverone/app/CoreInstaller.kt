@@ -5,6 +5,23 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+/** Full installer output is kept next to the instance so a failed install can always be inspected. */
+internal const val INSTALLER_LOG_NAME = "mc-server-one-installer.log"
+
+private fun startInstallerLog(directory: File, header: String): File? = try {
+    File(directory, INSTALLER_LOG_NAME).also { it.writeText(header + "\n", Charsets.UTF_8) }
+} catch (_: Exception) { null }
+
+private fun File?.appendInstallerLine(line: String) {
+    try { this?.appendText(line + "\n", Charsets.UTF_8) } catch (_: Exception) { }
+}
+
+private fun acquireInstallerWakeLock(context: Context): android.os.PowerManager.WakeLock? = try {
+    (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+        .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "mcserverone:installer")
+        .apply { acquire(35L * 60 * 1000) }
+} catch (_: Exception) { null }
+
 /**
  * Runs the official Forge / NeoForge installer (`java -jar installer.jar --installServer`) inside the
  * instance directory and returns the launch target to store for the instance:
@@ -32,25 +49,37 @@ internal fun runLoaderInstaller(
         "--installServer"
     ).directory(directory).redirectErrorStream(true)
     configureJavaEnvironment(context, builder.environment(), runtime, home, temp, isJava8Runtime(runtime)) { }
-    val process = builder.start()
+    val log = startInstallerLog(directory, "命令：" + builder.command().joinToString(" ") + "\n工作目录：" + directory.absolutePath)
+    val wakeLock = acquireInstallerWakeLock(context)
+    val process = try { builder.start() } catch (error: Exception) {
+        wakeLock?.release()
+        throw IOException("无法启动安装器：${error.message ?: error.javaClass.simpleName}", error)
+    }
     val watchdog = Thread {
         try {
             if (!process.waitFor(30, TimeUnit.MINUTES)) process.destroyForcibly()
         } catch (_: InterruptedException) {
         }
     }.apply { isDaemon = true; start() }
+    val tail = StringBuilder()
     try {
         process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-            lines.forEach { onLine(it) }
+            lines.forEach { line ->
+                log.appendInstallerLine(line)
+                tail.append(line).append('\n'); if (tail.length > 3000) tail.delete(0, tail.length - 3000)
+                onLine(line)
+            }
         }
         val exit = process.waitFor()
-        if (exit != 0) throw IOException("安装器退出码 $exit，详见实例目录中的 $installerName.log")
+        log.appendInstallerLine("退出码：$exit")
+        if (exit != 0) throw IOException("安装器退出码 $exit。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
     } finally {
         watchdog.interrupt()
         process.destroy()
+        wakeLock?.release()
     }
     return findLaunchTarget(directory)
-        ?: throw IOException("安装器已结束，但没有找到可启动的文件（unix_args.txt 或 forge-*.jar）")
+        ?: throw IOException("安装器退出码为 0，但目录 ${directory.absolutePath} 中没有找到可启动文件（unix_args.txt 或 forge-*.jar）。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
 }
 
 
@@ -84,20 +113,32 @@ internal fun runQuiltInstaller(
         "--download-server", "--install-dir=."
     ).directory(directory).redirectErrorStream(true)
     configureJavaEnvironment(context, builder.environment(), runtime, home, temp, isJava8Runtime(runtime)) { }
-    val process = builder.start()
+    val log = startInstallerLog(directory, "命令：" + builder.command().joinToString(" ") + "\n工作目录：" + directory.absolutePath)
+    val wakeLock = acquireInstallerWakeLock(context)
+    val process = try { builder.start() } catch (error: Exception) {
+        wakeLock?.release()
+        throw IOException("无法启动 Quilt 安装器：${error.message ?: error.javaClass.simpleName}", error)
+    }
     val watchdog = Thread {
         try {
             if (!process.waitFor(30, TimeUnit.MINUTES)) process.destroyForcibly()
         } catch (_: InterruptedException) {
         }
     }.apply { isDaemon = true; start() }
+    val tail = StringBuilder()
     try {
         process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-            lines.forEach { onLine(it) }
+            lines.forEach { line ->
+                log.appendInstallerLine(line)
+                tail.append(line).append('\n'); if (tail.length > 3000) tail.delete(0, tail.length - 3000)
+                onLine(line)
+            }
         }
         val exit = process.waitFor()
-        if (exit != 0) throw IOException("Quilt 安装器退出码 $exit")
+        log.appendInstallerLine("退出码：$exit")
+        if (exit != 0) throw IOException("Quilt 安装器退出码 $exit。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
     } finally {
+        wakeLock?.release()
         watchdog.interrupt()
         process.destroy()
     }
@@ -105,7 +146,10 @@ internal fun runQuiltInstaller(
     val vanillaServer = File(directory, "server.jar")
     val libraries = File(directory, "libraries")
     if (!launcher.isFile || !vanillaServer.isFile || !libraries.isDirectory) {
-        throw IOException("Quilt 安装器未生成完整服务端文件，请检查网络和安装器日志")
+        throw IOException("Quilt 安装器退出码为 0，但目录 ${directory.absolutePath} 缺少文件：" +
+            listOf(launcher to "quilt-server-launch.jar", vanillaServer to "server.jar", libraries to "libraries/")
+                .filter { (f, _) -> !(f.isFile || f.isDirectory) }.joinToString { it.second } +
+            "。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
     }
     return launcher.name
 }
