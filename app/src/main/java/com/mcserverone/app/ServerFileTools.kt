@@ -465,7 +465,10 @@ internal fun ServerSettingsScreen(
                                             val item = JSONObject()
                                             if (isIpList) {
                                                 item.put("ip", value)
-                                                item.put("created", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).format(java.util.Date()))
+                                                item.put("created", java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US).format(java.util.Date()))
+                                                item.put("source", "MC Server One")
+                                                item.put("expires", "forever")
+                                                item.put("reason", "Banned via MC Server One")
                                             } else {
                                                 item.put("uuid", uuid)
                                                 item.put("name", value)
@@ -473,7 +476,7 @@ internal fun ServerSettingsScreen(
                                                     item.put("level", 4)
                                                     item.put("bypassesPlayerLimit", false)
                                                 } else if (selectedName == "banned-players.json") {
-                                                    item.put("created", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).format(java.util.Date()))
+                                                    item.put("created", java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", java.util.Locale.US).format(java.util.Date()))
                                                     item.put("source", "MC Server One")
                                                     item.put("expires", "forever")
                                                     item.put("reason", "Banned via MC Server One")
