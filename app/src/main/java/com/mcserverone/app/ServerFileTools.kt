@@ -83,7 +83,17 @@ private fun readDocumentText(context: Context, file: DocumentFile): String {
         ?: throw IOException("无法读取文件")
 }
 
-private fun resolveOnlineMinecraftPlayerUuid(playerName: String): String {
+private fun resolveMinecraftPlayerUuid(context: Context, root: DocumentFile, playerName: String): String {
+    val onlineMode = root.findFile("server.properties")?.let { file ->
+        runCatching {
+            readDocumentText(context, file).lineSequence()
+                .firstOrNull { it.trim().startsWith("online-mode=", ignoreCase = true) }
+                ?.substringAfter('=')?.trim()?.toBooleanStrictOrNull()
+        }.getOrNull()
+    } ?: true
+    if (!onlineMode) {
+        return UUID.nameUUIDFromBytes("OfflinePlayer:$playerName".toByteArray(Charsets.UTF_8)).toString()
+    }
     val encoded = URLEncoder.encode(playerName, "UTF-8")
     val connection = (URL("https://api.mojang.com/users/profiles/minecraft/$encoded").openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
@@ -445,11 +455,11 @@ internal fun ServerSettingsScreen(
                                     addingPlayer = true
                                     scope.launch {
                                         try {
-                                            val uuid = if (isIpList) "" else withContext(Dispatchers.IO) { resolveOnlineMinecraftPlayerUuid(value) }
+                                            val uuid = if (isIpList) "" else withContext(Dispatchers.IO) { resolveMinecraftPlayerUuid(context, root ?: throw IOException("实例目录不可用"), value) }
                                             val item = JSONObject()
                                             if (isIpList) {
                                                 item.put("ip", value)
-                                                item.put("created", java.time.Instant.now().toString())
+                                                item.put("created", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).format(java.util.Date()))
                                             } else {
                                                 item.put("uuid", uuid)
                                                 item.put("name", value)
@@ -457,7 +467,7 @@ internal fun ServerSettingsScreen(
                                                     item.put("level", 4)
                                                     item.put("bypassesPlayerLimit", false)
                                                 } else if (selectedName == "banned-players.json") {
-                                                    item.put("created", java.time.Instant.now().toString())
+                                                    item.put("created", java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).format(java.util.Date()))
                                                     item.put("source", "MC Server One")
                                                     item.put("expires", "forever")
                                                     item.put("reason", "Banned via MC Server One")
