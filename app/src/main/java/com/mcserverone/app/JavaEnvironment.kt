@@ -27,15 +27,16 @@ internal fun configureJavaEnvironment(
         .distinct()
         .joinToString(File.pathSeparator)
     env["LD_LIBRARY_PATH"] = libraryPath + (env["LD_LIBRARY_PATH"]?.let { File.pathSeparator + it } ?: "")
-    if (isJava8) {
-        // HotSpot 8 truncates Android's tagged heap pointers and aborts in free(); the preloaded
-        // shim switches heap tagging off inside the JVM process before it allocates anything.
+    run {
+        // Android's tagged heap pointers get truncated by the JVM (HotSpot 8, and Java 17 during
+        // network/installer work) and libc aborts in free(); the preloaded shim switches heap
+        // tagging off inside the JVM process before it allocates anything.
         val shim = installHeapTagShim(context, log)
         if (shim != null) {
             env["LD_PRELOAD"] = shim.absolutePath + (env["LD_PRELOAD"]?.let { " $it" } ?: "")
-            log("[MC Server One] 已为 Java 8 预加载 libnotag.so（关闭堆指针标记）")
+            log("[MC Server One] 已为 Java 运行环境预加载 libnotag.so（关闭堆指针标记）")
         } else {
-            log("[MC Server One] 警告：无法准备 libnotag.so，Java 8 可能崩溃")
+            log("[MC Server One] 警告：无法准备 libnotag.so，Java 可能崩溃")
         }
     }
 }
