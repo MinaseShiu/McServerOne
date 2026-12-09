@@ -189,6 +189,12 @@ private fun configFileDescription(name: String): String = when (name.lowercase()
 
 private data class ServerFileEntry(val file: DocumentFile, val name: String, val isDirectory: Boolean, val size: Long)
 
+private fun formatServerFileSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024L * 1024 -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+    else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
 @Composable
 internal fun ServerFileManagerScreen(
     treeUri: Uri?,
@@ -245,35 +251,91 @@ internal fun ServerFileManagerScreen(
         exportFile = null
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (selected == null) "文件管理器（只读）" else selected?.name ?: "文件预览", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            TextButton(onClick = {
-                if (selected != null) { selected = null; preview = null }
-                else if (path.isNotEmpty()) path = path.dropLast(1)
-                else onBack()
-            }) { Text(if (selected != null || path.isNotEmpty()) "返回" else "关闭") }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(if (selected == null) "文件管理器" else selected?.name ?: "文件预览", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("只读浏览 · 不会修改服务器文件", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f))
+                }
+                TextButton(onClick = {
+                    if (selected != null) { selected = null; preview = null }
+                    else if (path.isNotEmpty()) path = path.dropLast(1)
+                    else onBack()
+                }) { Text(if (selected != null || path.isNotEmpty()) "返回" else "关闭") }
+            }
         }
-        Text("路径：/${path.joinToString("/")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("只读模式：仅支持浏览、文本预览和导出，不会修改服务器文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+        ) {
+            Text(
+                text = "服务器  /  " + path.joinToString("  /  ").ifBlank { "根目录" },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2
+            )
+        }
+        error?.let {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }
 
         if (selected == null) {
+            if (root == null) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator()
+                        Text("正在打开服务器目录…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else if (entries.isEmpty()) {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("📂", style = MaterialTheme.typography.headlineLarge)
+                        Text("这个文件夹是空的", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("服务器文件和世界数据会显示在这里。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             LazyColumn(state = fileListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(entries, key = { it.file.uri.toString() }, contentType = { if (it.isDirectory) "directory" else "file" }) { entry ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable {
                             if (entry.isDirectory) path = path + entry.name else selected = entry.file
-                        }.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text((if (entry.isDirectory) "📁 " else "📄 ") + entry.name, fontWeight = FontWeight.Medium)
-                            Text(if (entry.isDirectory) "文件夹" else "${entry.size} 字节", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.size(42.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(if (entry.isDirectory) "📁" else "📄", style = MaterialTheme.typography.titleLarge)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(entry.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(if (entry.isDirectory) "文件夹" else formatServerFileSize(entry.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (entry.isDirectory) {
+                                Text("打开  ›", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            } else {
+                                TextButton(onClick = { exportFile = entry.file; exportLauncher.launch(entry.name) }) { Text("导出") }
+                            }
                         }
-                        if (!entry.isDirectory) TextButton(onClick = { exportFile = entry.file; exportLauncher.launch(entry.name) }) { Text("导出") }
                     }
-                    androidx.compose.material3.HorizontalDivider()
                 }
             }
         } else {
