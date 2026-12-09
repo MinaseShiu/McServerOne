@@ -831,18 +831,20 @@ internal fun ServerSettingsScreen(
                     label = { Text("配置文件内容") }, minLines = 10, shape = RoundedCornerShape(16.dp)
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !locked, onClick = {
-                    try {
-                        if (isServerInstanceLocked(instanceId)) throw IOException("服务器已启动或在线，禁止修改配置")
-                        writeDocumentText(context, selected!!, draft)
-                        message = "已保存到 ${selected?.name}"
-                    } catch (e: Exception) { message = e.message ?: "保存失败" }
-                }) { Text("保存") }
-                OutlinedButton(onClick = {
-                    try { draft = readDocumentText(context, selected!!); message = "已重新载入磁盘内容" }
-                    catch (e: Exception) { message = e.message }
-                }) { Text("重新载入") }
+            if (!isPlayerList) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !locked, onClick = {
+                        try {
+                            if (isServerInstanceLocked(instanceId)) throw IOException("服务器已启动或在线，禁止修改配置")
+                            writeDocumentText(context, selected!!, draft)
+                            message = "已保存到 ${selected?.name}"
+                        } catch (e: Exception) { message = e.message ?: "保存失败" }
+                    }) { Text("保存") }
+                    OutlinedButton(onClick = {
+                        try { draft = readDocumentText(context, selected!!); message = "已重新载入磁盘内容" }
+                        catch (e: Exception) { message = e.message }
+                    }) { Text("重新载入") }
+                }
             }
             }
         }
