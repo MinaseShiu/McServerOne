@@ -339,7 +339,7 @@ internal fun ServerSettingsScreen(
             }
             OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新配置文件") }
         } else {
-            if (selected?.name?.substringAfterLast('.', "")?.lowercase() in setOf("properties", "yml", "yaml", "conf", "cfg", "txt")) {
+            if (selected?.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "conf", "cfg", "txt") } == true) {
                 val lines = draft.split("\n")
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(lines.indices.toList(), key = { it }) { index ->
