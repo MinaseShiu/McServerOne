@@ -17,9 +17,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
@@ -29,6 +32,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -123,6 +129,46 @@ private fun documentDisplayName(context: Context, uri: Uri): String {
         if (cursor.moveToFirst()) return cursor.getString(0) ?: "imported-file"
     }
     return uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "imported-file"
+}
+
+private data class CachedServerSettings(
+    val root: DocumentFile,
+    val files: List<DocumentFile>
+)
+
+private val serverSettingsPreloadCache = java.util.concurrent.ConcurrentHashMap<String, CachedServerSettings>()
+
+private fun serverSettingsCacheKey(treeUri: Uri, folderName: String): String = "${treeUri}::${folderName}"
+
+private fun scanServerSettingsFiles(base: DocumentFile): List<DocumentFile> {
+    val result = mutableListOf<DocumentFile>()
+    val configFolders = setOf("config", "defaultconfigs", "plugins", "paper", "spigot", "bukkit", "purpur", "pufferfish", "fabric", "forge", "neoforge", "quilt", "velocity", "waterfall")
+    val configExtensions = setOf("properties", "yml", "yaml", "json", "txt", "conf", "cfg")
+    fun walk(dir: DocumentFile, depth: Int) {
+        if (result.size >= 250 || depth > 2) return
+        dir.listFiles().forEach { file ->
+            if (result.size >= 250) return@forEach
+            val name = file.name.orEmpty()
+            val normalized = name.substringBeforeLast('.', name).lowercase()
+            if (normalized == "server-info" || name.startsWith("server-info", true)) return@forEach
+            if (file.isDirectory) {
+                if (depth == 0 && name.lowercase() in configFolders) walk(file, depth + 1)
+                else if (depth == 1 && name.lowercase() in setOf("world", "default", "global")) walk(file, depth + 1)
+            } else if (name.substringAfterLast('.', "").lowercase() in configExtensions) result.add(file)
+        }
+    }
+    walk(base, 0)
+    return result.sortedBy { it.name?.lowercase().orEmpty() }
+}
+
+internal suspend fun preloadServerSettingsFiles(context: Context, treeUri: Uri, folderName: String) {
+    val key = serverSettingsCacheKey(treeUri, folderName)
+    if (serverSettingsPreloadCache.containsKey(key)) return
+    val cached = withContext(Dispatchers.IO) {
+        val root = locateInstanceFolder(context, treeUri, folderName)
+        CachedServerSettings(root, scanServerSettingsFiles(root))
+    }
+    serverSettingsPreloadCache[key] = cached
 }
 
 private data class ServerFileEntry(val file: DocumentFile, val name: String, val isDirectory: Boolean, val size: Long)
