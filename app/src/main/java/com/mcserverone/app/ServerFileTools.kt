@@ -248,7 +248,7 @@ internal fun ServerFileManagerScreen(
             try {
                 if (isServerInstanceLocked(instanceId)) throw IOException("服务器正在运行，不能修改文件")
                 if (name.isBlank() || name in listOf(".", "..") || name.contains("/") || name.contains("\\")) throw IOException("文件名无效")
-                val file = current?.createFile("text/plain", name) ?: throw IOException("创建失败或名称已存在")
+                val file = current?.createFile("application/octet-stream", name) ?: throw IOException("创建失败或名称已存在")
                 writeDocumentText(context, file, "")
                 showNewFile = false; newFileName = ""; refresh++
             } catch (e: Exception) { error = e.message }
