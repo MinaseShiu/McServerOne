@@ -1125,11 +1125,9 @@ private fun MCServerOneHome(
             val detailCore = preferences.getString("mc_core_$configInstanceId", null)
             val detailVersion = preferences.getString("mc_version_$configInstanceId", null)
             val detailBuild = preferences.getInt("mc_build_$configInstanceId", -1).takeIf { it >= 0 }
-            val detailHasFolder = preferences.getBoolean("instance_has_folder_$configInstanceId", configInstanceId in instanceIds)
-            val detailHasJar = preferences.getBoolean(
-                "instance_has_jar_$configInstanceId",
+            val detailHasFolder = preferences.getBoolean("instance_has_folder_$configInstanceId", false) || configInstanceId in instanceIds
+            val detailHasJar = preferences.getBoolean("instance_has_jar_$configInstanceId", false) ||
                 !detailCore.isNullOrBlank() || !detailVersion.isNullOrBlank()
-            )
             val detailJarName = preferences.getString("instance_jar_name_$configInstanceId", null)
             val detailRecommendedJava = recommendedJavaMajor(detailVersion)
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
