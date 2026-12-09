@@ -282,7 +282,7 @@ private fun MCServerOneHome(
             val savedUri = Uri.parse(savedTree)
             val hasPersistedAccess = try {
                 context.contentResolver.persistedUriPermissions.any {
-                    it.uri == savedUri && it.isReadPermission && it.isWritePermission
+                    it.uri.toString() == savedTree && (it.isReadPermission || it.isWritePermission)
                 }
             } catch (_: Exception) {
                 false
@@ -338,10 +338,8 @@ private fun MCServerOneHome(
                         }
                         if (actualFolders == null && isRestoringStorage) {
                             isRestoringStorage = false
-                            selectedTreeUri = null
-                            preferences.edit().remove("selected_tree_uri").apply()
-                            status = "无法读取上次的服务器存储位置，请重新选择文件夹。"
-                            isReady = false
+                            isReady = true
+                            status = "暂时无法读取 MC Server One/servers，已保留存储位置，可稍后点击检测实例刷新。"
                         }
                         if (actualFolders == null && isManualRefreshPending) {
                             status = "无法读取 MC Server One/servers 目录，未修改实例记录。"
@@ -407,10 +405,8 @@ private fun MCServerOneHome(
                     } catch (error: Exception) {
                         if (isRestoringStorage) {
                             isRestoringStorage = false
-                            selectedTreeUri = null
-                            preferences.edit().remove("selected_tree_uri").apply()
-                            isReady = false
-                            status = "恢复存储位置失败，请重新选择文件夹。"
+                            isReady = true
+                            status = "恢复存储位置时出错，已保留存储位置：" + (error.message ?: "未知错误")
                         }
                         if (isManualRefreshPending) {
                             status = "检测实例文件夹失败：${error.message ?: "无法读取存储目录"}"
