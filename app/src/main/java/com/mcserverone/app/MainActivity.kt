@@ -1032,8 +1032,9 @@ private fun MCServerOneHome(
                         }
                         isDownloading -> {
                             Text("正在下载服务器核心", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                            Text("${(progress * 100).toInt()}%", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            if (progress < 0f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                            Text(if (progress < 0f) status else "${(progress * 100).toInt()}%", color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                         !isReady -> {
                             Text("首先连接服务器存储位置", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -1659,8 +1660,9 @@ private fun MCServerOneHome(
                     Text(if (isDownloading) "正在处理…" else if (hasServerJar) "备份并替换核心" else "下载所选版本")
                 }
                 if (isDownloading) {
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    Text("${(progress * 100).toInt()}%")
+                    if (progress < 0f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    Text(if (progress < 0f) status else "${(progress * 100).toInt()}%")
                 }
                 Text(
                     "提示：下载需要网络连接和足够的存储空间。此功能只下载服务端 JAR，不会启动服务器，也不会自动同意 EULA。",
@@ -2316,27 +2318,28 @@ private suspend fun downloadSelectedServer(
         }
     }
     var launchTarget: String? = null
+    val installStartedAt = System.currentTimeMillis()
     try {
         downloadFileToDocument(context, serverFolder, info, onProgress)
         if (selectedCore == "Quilt") {
-            onProgress(0.9f, "正在运行 Quilt 官方安装器，下载服务端和 libraries 依赖可能需要几分钟……")
+            onProgress(-1f, "正在运行 Quilt 官方安装器：下载服务端和依赖库，网络慢时可能需要十几分钟……")
             launchTarget = withContext(Dispatchers.IO) {
                 try {
                     val directory = resolveServerDirectory(context, treeUri, folderName)
                     runQuiltInstaller(context, directory, info.fileName, version, loaderVersion) { line ->
-                        if (line.isNotBlank()) kotlinx.coroutines.runBlocking { onProgress(0.95f, "Quilt 安装器：" + line.take(120)) }
+                        if (line.isNotBlank()) kotlinx.coroutines.runBlocking { onProgress(-1f, "Quilt 安装器（已用 ${(System.currentTimeMillis() - installStartedAt) / 1000} 秒）：" + line.take(120)) }
                     }
                 } finally {
                     serverFolder.findFile(info.fileName)?.delete()
                 }
             }
         } else if (selectedCore == "Forge" || selectedCore == "NeoForge") {
-            onProgress(0.9f, "正在运行 $selectedCore 安装器，下载依赖可能需要几分钟……")
+            onProgress(-1f, "正在运行 $selectedCore 安装器：下载 Minecraft 服务端与依赖库，网络慢时可能需要十几分钟，请保持应用在前台……")
             launchTarget = withContext(Dispatchers.IO) {
                 try {
                     val directory = resolveServerDirectory(context, treeUri, folderName)
                     runLoaderInstaller(context, directory, info.fileName, recommendedJavaMajor(version)) { line ->
-                        if (line.isNotBlank()) kotlinx.coroutines.runBlocking { onProgress(0.95f, "安装器：" + line.take(120)) }
+                        if (line.isNotBlank()) kotlinx.coroutines.runBlocking { onProgress(-1f, "安装器（已用 ${(System.currentTimeMillis() - installStartedAt) / 1000} 秒）：" + line.take(120)) }
                     }
                 } finally {
                     serverFolder.findFile(info.fileName)?.delete()
