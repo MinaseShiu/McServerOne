@@ -924,14 +924,34 @@ private fun MCServerOneHome(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         CoreIcon(installedCore, size = 32)
-                        Text(
-                            if (!isReady) "未连接存储位置" else if (instanceIds.isEmpty()) "暂无实例"
-                            else preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId,
+                        Column(
                             modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                if (!isReady) "未连接存储位置" else if (instanceIds.isEmpty()) "暂无实例"
+                                else preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            if (isReady && selectedInstanceId.isNotBlank() && selectedInstanceId in instanceIds) {
+                                val currentCore = preferences.getString("mc_core_$selectedInstanceId", null)
+                                val currentVersion = preferences.getString("mc_version_$selectedInstanceId", null)
+                                val currentBuild = preferences.getInt("mc_build_$selectedInstanceId", -1)
+                                val versionLabel = buildList {
+                                    currentCore?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                    currentVersion?.takeIf { it.isNotBlank() }?.let { add("Minecraft $it") }
+                                    if (currentCore == "Paper" && currentBuild >= 0) add("Build $currentBuild")
+                                }.joinToString(" · ").ifBlank { "尚未安装服务端核心" }
+                                Text(
+                                    versionLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                         Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -1231,6 +1251,14 @@ private fun MCServerOneHome(
             } else {
                 instanceIds.forEach { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
+                    val instanceCore = preferences.getString("mc_core_$id", null)
+                    val instanceVersion = preferences.getString("mc_version_$id", null)
+                    val instanceBuild = preferences.getInt("mc_build_$id", -1)
+                    val instanceVersionLabel = buildList {
+                        instanceCore?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        instanceVersion?.takeIf { it.isNotBlank() }?.let { add("Minecraft $it") }
+                        if (instanceCore == "Paper" && instanceBuild >= 0) add("Build $instanceBuild")
+                    }.joinToString(" · ").ifBlank { "尚未安装服务端核心" }
                     Card(
                         modifier = Modifier.fillMaxWidth().combinedClickable(
                             onClick = {
@@ -1261,6 +1289,7 @@ private fun MCServerOneHome(
                         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(instanceVersionLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("实例配置与文件管理", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 val isActuallyRunning = id == ServerRuntimeState.activeInstanceId && (ServerRuntimeState.running || ServerRuntimeState.starting)
                                 Text(if (isActuallyRunning) "运行中" else "已停止", style = MaterialTheme.typography.labelMedium, color = if (isActuallyRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2000,6 +2029,14 @@ private fun MCServerOneHome(
                 }
                 items(instanceIds, key = { it }) { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
+                    val sheetCore = preferences.getString("mc_core_$id", null)
+                    val sheetVersion = preferences.getString("mc_version_$id", null)
+                    val sheetBuild = preferences.getInt("mc_build_$id", -1)
+                    val sheetVersionLabel = buildList {
+                        sheetCore?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        sheetVersion?.takeIf { it.isNotBlank() }?.let { add("Minecraft $it") }
+                        if (sheetCore == "Paper" && sheetBuild >= 0) add("Build $sheetBuild")
+                    }.joinToString(" · ").ifBlank { "尚未安装服务端核心" }
                     val isSelected = id == (ServerRuntimeState.activeInstanceId ?: selectedInstanceId)
                     Surface(
                         modifier = Modifier.fillMaxWidth().clickable {
@@ -2024,6 +2061,7 @@ private fun MCServerOneHome(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(sheetVersionLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(id, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (isSelected) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前实例", tint = MaterialTheme.colorScheme.primary)
