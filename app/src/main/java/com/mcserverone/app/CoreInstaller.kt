@@ -18,8 +18,13 @@ internal fun runLoaderInstaller(
     javaMajor: Int,
     onLine: (String) -> Unit
 ): String {
-    if (verifyInstalledJava(context, javaMajor) == null) throw IOException("请先在设置中安装 Java $javaMajor（安装器需要它）")
+    val runtimeStatus = runCatching { verifyInstalledJava(context, javaMajor) }.getOrNull()
+    if (runtimeStatus == null) throw IOException("Java $javaMajor Android ARM64 运行环境尚未准备完成；请重试核心安装。")
     val runtime = javaRuntimeDirectory(context, javaMajor)
+    val installerFile = File(directory, installerName).canonicalFile
+    if (!installerFile.isFile || installerFile.length() <= 0L) {
+        throw IOException("安装器文件不存在或为空：$installerName")
+    }
     val temp = File(context.filesDir, "server-runtime/tmp").apply { mkdirs() }
     val home = File(context.filesDir, "server-runtime/home").apply { mkdirs() }
     val builder = ProcessBuilder(
@@ -28,29 +33,45 @@ internal fun runLoaderInstaller(
         "-Djava.io.tmpdir=${temp.absolutePath}",
         "-Duser.home=${home.absolutePath}",
         "-Djava.awt.headless=true",
-        "-jar", installerName,
+        "-jar", installerFile.absolutePath,
         "--installServer"
     ).directory(directory).redirectErrorStream(true)
     configureJavaEnvironment(context, builder.environment(), runtime, home, temp, isJava8Runtime(runtime)) { }
-    val process = builder.start()
+    val process = try {
+        builder.start()
+    } catch (error: Exception) {
+        throw IOException("无法启动 $installerName：${error.message ?: error.javaClass.simpleName}", error)
+    }
+    val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+    val outputTail = StringBuilder()
     val watchdog = Thread {
         try {
-            if (!process.waitFor(30, TimeUnit.MINUTES)) process.destroyForcibly()
+            if (!process.waitFor(30, TimeUnit.MINUTES)) {
+                timedOut.set(true)
+                process.destroyForcibly()
+            }
         } catch (_: InterruptedException) {
         }
     }.apply { isDaemon = true; start() }
     try {
         process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-            lines.forEach { onLine(it) }
+            lines.forEach { line ->
+                synchronized(outputTail) {
+                    outputTail.append(line).append('\n')
+                    if (outputTail.length > 12000) outputTail.delete(0, outputTail.length - 12000)
+                }
+                onLine(line)
+            }
         }
         val exit = process.waitFor()
-        if (exit != 0) throw IOException("安装器退出码 $exit，详见实例目录中的 $installerName.log")
+        if (timedOut.get()) throw IOException("安装器运行超过 30 分钟，已终止。最后输出：${outputTail.toString().takeLast(2500)}")
+        if (exit != 0) throw IOException("安装器退出码 $exit。最后输出：${outputTail.toString().takeLast(2500).ifBlank { "安装器没有输出错误信息" }}")
     } finally {
         watchdog.interrupt()
         process.destroy()
     }
     return findLaunchTarget(directory)
-        ?: throw IOException("安装器已结束，但没有找到可启动的文件（unix_args.txt 或 forge-*.jar）")
+        ?: throw IOException("安装器退出成功，但没有找到可启动文件。安装器最后输出：${outputTail.toString().takeLast(2500)}")
 }
 
 
