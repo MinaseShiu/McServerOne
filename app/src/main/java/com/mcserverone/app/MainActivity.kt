@@ -53,6 +53,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.DropdownMenu
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
@@ -204,6 +206,25 @@ private fun MCServerOneHome(
     onThemeColorChange: (String) -> Unit
 ) {
     val context = LocalContext.current
+    // Warm all official server-core avatars concurrently so the selector can display
+    // cached images immediately when a core icon is first needed.
+    LaunchedEffect(Unit) {
+        listOf(
+            "https://avatars.githubusercontent.com/u/1162641?v=4",
+            "https://avatars.githubusercontent.com/u/7608950?v=4",
+            "https://avatars.githubusercontent.com/u/94729614?v=4",
+            "https://avatars.githubusercontent.com/u/4350249?v=4",
+            "https://avatars.githubusercontent.com/u/544609?v=4",
+            "https://avatars.githubusercontent.com/u/21025855?v=4",
+            "https://avatars.githubusercontent.com/u/1390178?v=4",
+            "https://avatars.githubusercontent.com/u/138629134?v=4",
+            "https://avatars.githubusercontent.com/u/78571508?v=4"
+        ).forEach { imageUrl ->
+            context.imageLoader.enqueue(
+                ImageRequest.Builder(context).data(imageUrl).crossfade(false).build()
+            )
+        }
+    }
     val clipboardManager = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     val scope = rememberCoroutineScope()
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
@@ -2548,34 +2569,31 @@ private fun writeTextFile(context: Context, parent: DocumentFile, name: String, 
 }
 
 
+private fun coreIconUrlFor(core: String?): String? = when (core?.lowercase()?.replace("-", "")?.replace("_", "")) {
+    "vanilla" -> "https://avatars.githubusercontent.com/u/1162641?v=4"
+    "paper" -> "https://avatars.githubusercontent.com/u/7608950?v=4"
+    "purpur" -> "https://avatars.githubusercontent.com/u/94729614?v=4"
+    "spigot" -> "https://avatars.githubusercontent.com/u/4350249?v=4"
+    "bukkit" -> "https://avatars.githubusercontent.com/u/544609?v=4"
+    "fabric" -> "https://avatars.githubusercontent.com/u/21025855?v=4"
+    "forge" -> "https://avatars.githubusercontent.com/u/1390178?v=4"
+    "neoforge" -> "https://avatars.githubusercontent.com/u/138629134?v=4"
+    "quilt" -> "https://avatars.githubusercontent.com/u/78571508?v=4"
+    else -> null
+}
+
 @Composable
 private fun CoreIcon(core: String?, size: Int) {
-    val normalized = core?.lowercase()?.replace("-", "")?.replace("_", "")
-    val (label, tint) = when (normalized) {
-        "vanilla" -> "VAN" to Color(0xFF6D9B58)
-        "paper" -> "PAP" to Color(0xFF4B83C3)
-        "purpur" -> "PUR" to Color(0xFF8B63B5)
-        "spigot" -> "SPI" to Color(0xFFD18A43)
-        "bukkit" -> "BUK" to Color(0xFF8A9AAB)
-        "fabric" -> "FAB" to Color(0xFFB69A55)
-        "forge" -> "FOR" to Color(0xFF9B7656)
-        "neoforge" -> "NEO" to Color(0xFF5E9C91)
-        "quilt" -> "QUI" to Color(0xFFB36F91)
-        else -> (core?.take(1)?.uppercase() ?: "◇") to MaterialTheme.colorScheme.secondary
-    }
-    Surface(
-        modifier = Modifier.size(size.dp),
-        shape = CircleShape,
-        color = tint,
-        contentColor = Color.White
-    ) {
-        Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-            Text(
-                label,
-                style = if (size <= 32) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                maxLines = 1
-            )
-        }
+    val imageUrl = coreIconUrlFor(core)
+    var imageFailed by remember(imageUrl) { mutableStateOf(false) }
+    if (imageUrl != null && !imageFailed) {
+        AsyncImage(
+            model = imageUrl,
+            contentDescription = core?.let { "$it 官方项目图标" },
+            modifier = Modifier.size(size.dp),
+            onError = { imageFailed = true }
+        )
+    } else {
+        Text(core?.take(1)?.uppercase() ?: "◇", modifier = Modifier.size(size.dp), style = MaterialTheme.typography.titleLarge)
     }
 }
