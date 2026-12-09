@@ -1,6 +1,14 @@
 package com.mcserverone.app
 
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.delay
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 
 import android.content.Context
 import android.net.Uri
@@ -300,7 +308,15 @@ internal fun ServerFileManagerScreen(
             }
         }
 
-        if (selected == null) {
+        AnimatedContent(
+            targetState = if (selected != null) "preview:${selected?.uri}" else "directory:${path.joinToString("/")}",
+            transitionSpec = {
+                (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 14 }) togetherWith
+                    (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { -it / 14 })
+            },
+            label = "nested-page-transition"
+        ) {
+            if (selected == null) {
             if (root == null) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -364,6 +380,7 @@ internal fun ServerFileManagerScreen(
                     }
                 }
             }
+        }
         } else {
             LaunchedEffect(selected) {
                 val file = selected ?: return@LaunchedEffect
@@ -520,6 +537,13 @@ internal fun ServerSettingsScreen(
     var addingPlayer by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val locked = isServerInstanceLocked(instanceId)
+    LaunchedEffect(message) {
+        val current = message
+        if (current != null && current.startsWith("已")) {
+            delay(1600)
+            if (message == current) message = null
+        }
+    }
 
     // Return from the configuration editor to the settings list first.
     BackHandler(enabled = selected != null) {
@@ -550,10 +574,18 @@ internal fun ServerSettingsScreen(
             Text(if (selected == null) "服务器设置" else selected?.name ?: "配置编辑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             TextButton(onClick = { if (selected != null) selected = null else onBack() }) { Text("返回") }
         }
-        Text("仅显示可识别的服务端配置；server-info 等运行信息文件不会列出。修改后请手动保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("仅显示可识别的服务端配置；server-info 等运行信息文件不会列出。普通配置修改后请手动保存，名单添加和移除会立即保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (locked) Text("当前服务器正在启动或在线，配置已锁定为只读。停止服务器后才能修改。", color = MaterialTheme.colorScheme.error)
-        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (selected == null) {
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("已")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
+        AnimatedContent(
+            targetState = selected?.uri?.toString() ?: "settings-list",
+            transitionSpec = {
+                (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 14 }) togetherWith
+                    (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { -it / 14 })
+            },
+            label = "nested-page-transition"
+        ) {
+            if (selected == null) {
             if (isLoadingSettings && files.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -587,6 +619,7 @@ internal fun ServerSettingsScreen(
                 }
             }
             OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新配置文件") }
+        }
         } else {
             val selectedName = selected?.name?.lowercase().orEmpty()
             val isPlayerList = selectedName in setOf("ops.json", "whitelist.json", "banned-players.json", "banned-ips.json")
@@ -651,9 +684,11 @@ internal fun ServerSettingsScreen(
                                             val updated = JSONArray()
                                             entries.forEach { updated.put(it) }
                                             updated.put(item)
-                                            draft = updated.toString(2)
+                                            val updatedText = updated.toString(2)
+                                            writeDocumentText(context, selected!!, updatedText)
+                                            draft = updatedText
                                             playerNameInput = ""
-                                            message = "已添加，记得点击底部“保存”写入文件"
+                                            message = "已添加"
                                         } catch (e: Exception) {
                                             message = e.message ?: "添加失败"
                                         } finally { addingPlayer = false }
@@ -665,7 +700,7 @@ internal fun ServerSettingsScreen(
                     }
                     Text(
                         if (!validListJson) "此 JSON 文件格式有误。为避免覆盖原内容，暂时禁止添加或移除；请先修复文件格式。"
-                        else "当前共 ${entries.size} 条。移除或添加后，仍需点击底部“保存”才会写入文件。",
+                        else "当前共 ${entries.size} 条。添加或移除会立即写入文件。",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (validListJson) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                     )
@@ -684,8 +719,15 @@ internal fun ServerSettingsScreen(
                                     TextButton(enabled = !locked && validListJson, onClick = {
                                         val updated = JSONArray()
                                         entries.forEachIndexed { i, entry -> if (i != index) updated.put(entry) }
-                                        draft = updated.toString(2)
-                                        message = "已移除，记得点击底部“保存”"
+                                        val updatedText = updated.toString(2)
+                                        try {
+                                            if (isServerInstanceLocked(instanceId)) throw IOException("服务器已启动或在线，禁止修改配置")
+                                            writeDocumentText(context, selected!!, updatedText)
+                                            draft = updatedText
+                                            message = "已移除"
+                                        } catch (e: Exception) {
+                                            message = e.message ?: "移除失败"
+                                        }
                                     }) { Text("移除", color = MaterialTheme.colorScheme.error) }
                                 }
                             }
