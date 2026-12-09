@@ -394,8 +394,10 @@ internal fun ServerSettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    var root by remember(treeUri, folderName) { mutableStateOf<DocumentFile?>(null) }
-    var files by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
+    var root by remember(treeUri, folderName) { mutableStateOf(treeUri?.let { serverSettingsPreloadCache[serverSettingsCacheKey(it, folderName)]?.root }) }
+    var files by remember(treeUri, folderName) { mutableStateOf(treeUri?.let { serverSettingsPreloadCache[serverSettingsCacheKey(it, folderName)]?.files }.orEmpty()) }
+    var isLoadingSettings by remember(treeUri, folderName) { mutableStateOf(files.isEmpty()) }
+    val settingsListState = rememberLazyListState()
     var selected by remember { mutableStateOf<DocumentFile?>(null) }
     var draft by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -406,37 +408,21 @@ internal fun ServerSettingsScreen(
     val locked = isServerInstanceLocked(instanceId)
 
     LaunchedEffect(treeUri, folderName) {
-        root = null
-        if (treeUri != null) {
+        if (root == null && treeUri != null) {
             try { root = withContext(Dispatchers.IO) { locateInstanceFolder(context, treeUri, folderName) } }
             catch (e: Exception) { message = e.message ?: "无法读取实例目录" }
-        } else message = "请先选择服务器存储位置"
+        } else if (treeUri == null) message = "请先选择服务器存储位置"
     }
     LaunchedEffect(root, refresh) {
         val base = root
         if (base != null) {
-            files = withContext(Dispatchers.IO) {
-                val result = mutableListOf<DocumentFile>()
-                val configFolders = setOf("config", "defaultconfigs", "plugins", "paper", "spigot", "bukkit", "purpur", "pufferfish", "fabric", "forge", "neoforge", "quilt", "velocity", "waterfall")
-                val configExtensions = setOf("properties", "yml", "yaml", "json", "txt", "conf", "cfg")
-                fun walk(dir: DocumentFile, depth: Int) {
-                    if (result.size >= 250 || depth > 2) return
-                    dir.listFiles().forEach { file ->
-                        if (result.size >= 250) return@forEach
-                        val name = file.name.orEmpty()
-                        val normalized = name.substringBeforeLast('.', name).lowercase()
-                        if (normalized == "server-info" || name.startsWith("server-info", true)) return@forEach
-                        if (file.isDirectory) {
-                            if (depth == 0 && name.lowercase() in configFolders) walk(file, depth + 1)
-                            else if (depth == 1 && name.lowercase() in setOf("world", "default", "global")) walk(file, depth + 1)
-                        } else if (name.substringAfterLast('.', "").lowercase() in configExtensions) {
-                            result.add(file)
-                        }
-                    }
-                }
-                walk(base, 0)
-                result.sortedBy { it.name?.lowercase().orEmpty() }
-            }
+            isLoadingSettings = files.isEmpty()
+            try {
+                val discovered = withContext(Dispatchers.IO) { scanServerSettingsFiles(base) }
+                files = discovered
+                treeUri?.let { serverSettingsPreloadCache[serverSettingsCacheKey(it, folderName)] = CachedServerSettings(base, discovered) }
+            } catch (e: Exception) { message = e.message ?: "读取配置文件失败" }
+            finally { isLoadingSettings = false }
         }
     }
 
@@ -449,8 +435,22 @@ internal fun ServerSettingsScreen(
         if (locked) Text("当前服务器正在启动或在线，配置已锁定为只读。停止服务器后才能修改。", color = MaterialTheme.colorScheme.error)
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (selected == null) {
-            if (files.isEmpty()) Text("尚未发现可编辑的配置文件。安装服务端核心后，server.properties 等文件会显示在这里。")
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (isLoadingSettings && files.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator()
+                        Text("正在读取配置文件…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else if (files.isEmpty()) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("还没有找到配置文件", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("安装服务端核心后，server.properties、ops.json、whitelist.json 等文件会显示在这里。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            LazyColumn(state = settingsListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(files, key = { it.uri.toString() }) { file ->
                     Card(Modifier.fillMaxWidth().clickable {
                         try {
