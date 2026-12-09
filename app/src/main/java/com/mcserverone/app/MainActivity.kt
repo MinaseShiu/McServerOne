@@ -2215,7 +2215,8 @@ private data class ServerDownload(
     val fileName: String,
     val versionLabel: String,
     val checksum: String = "",
-    val checksumAlgorithm: String = ""
+    val checksumAlgorithm: String = "",
+    val fallbackUrls: List<String> = emptyList()
 )
 
 private data class PaperBuild(
@@ -2256,7 +2257,8 @@ private suspend fun downloadSelectedServer(
                 ServerDownload(
                     artifact.url, artifact.fileName,
                     "Quilt $version loader $loaderVersion · Installer " + artifact.fileName.removePrefix("quilt-installer-").removeSuffix(".jar"),
-                    artifact.checksum, artifact.checksumAlgorithm
+                    artifact.checksum, artifact.checksumAlgorithm,
+                    listOfNotNull(artifact.fallbackUrl)
                 )
             }
             "CatServer" -> {
@@ -2266,7 +2268,10 @@ private suspend fun downloadSelectedServer(
             "Forge", "NeoForge" -> {
                 val artifact = ServerCoreCatalog.installerArtifact(selectedCore, version, loaderVersion, source)
                 val url = if (source == "custom") applyCustomTemplate(customTemplate, artifact.fileName, version, loaderVersion) else artifact.url
-                ServerDownload(url, artifact.fileName, "$selectedCore $version（$loaderVersion）")
+                ServerDownload(
+                    url, artifact.fileName, "$selectedCore $version（$loaderVersion）",
+                    fallbackUrls = if (source == "custom") emptyList() else listOfNotNull(artifact.fallbackUrl)
+                )
             }
             else -> throw IOException("$selectedCore 安装器执行引擎尚未接入")
         }
@@ -2508,55 +2513,67 @@ private suspend fun downloadFileToDocument(
 ) {
     withContext(Dispatchers.IO) {
         if (parent.findFile(info.fileName) != null) throw IOException("目标文件已存在，已阻止覆盖：${info.fileName}")
-        val target = parent.createFile("application/java-archive", info.fileName)
+        val urls = (listOf(info.url) + info.fallbackUrls).distinct()
+        var target = parent.createFile("application/java-archive", info.fileName)
             ?: throw IOException("无法创建服务端 JAR 文件")
-        val connection = (URL(info.url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 20000
-            readTimeout = 30000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "MCServerOne/0.4 (https://github.com/MinaseShiu/McServerOne)")
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw IOException("下载服务器返回 HTTP " + code)
-            val total = connection.contentLengthLong
-            var downloaded = 0L
-            val digest = if (info.checksum.isNotBlank()) {
-                java.security.MessageDigest.getInstance(
-                    if (info.checksumAlgorithm == "SHA-256") "SHA-256" else "SHA-1"
-                )
-            } else null
-            context.contentResolver.openOutputStream(target.uri, "w")?.use { output ->
-                connection.inputStream.use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    var count: Int
-                    while (input.read(buffer).also { count = it } >= 0) {
-                        if (count == 0) continue
-                        output.write(buffer, 0, count)
-                        digest?.update(buffer, 0, count)
-                        downloaded += count
-                        if (total > 0L) {
-                            val value = (downloaded.toFloat() / total).coerceIn(0f, 1f)
-                            onProgress(value, "正在下载 " + info.fileName + "……")
-                        }
-                    }
-                    output.flush()
-                }
-            } ?: throw IOException("无法打开目标文件进行写入")
-            if (downloaded == 0L) throw IOException("下载文件为空")
-            if (digest != null) {
-                val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                if (!actual.equals(info.checksum, ignoreCase = true)) {
-                    throw IOException("文件完整性校验失败（" + info.checksumAlgorithm + " 不匹配），已删除损坏文件")
-                }
+        for ((urlIndex, address) in urls.withIndex()) {
+            val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 20000
+                readTimeout = 30000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "MCServerOne/0.4 (https://github.com/MinaseShiu/McServerOne)")
             }
-        } catch (error: Exception) {
-            target.delete()
-            throw error
-        } finally {
-            connection.disconnect()
+            try {
+                val code = connection.responseCode
+                if (code == 404 && urlIndex < urls.lastIndex) {
+                    target.delete()
+                    target = parent.createFile("application/java-archive", info.fileName)
+                        ?: throw IOException("镜像返回 HTTP 404，且无法重新创建安装器文件")
+                    onProgress(0f, "镜像未找到 ${info.fileName}（HTTP 404），正在自动切换备用官方地址……")
+                    continue
+                }
+                if (code !in 200..299) throw IOException("下载服务器返回 HTTP $code：$address")
+                val total = connection.contentLengthLong
+                var downloaded = 0L
+                val digest = if (info.checksum.isNotBlank()) {
+                    java.security.MessageDigest.getInstance(
+                        if (info.checksumAlgorithm == "SHA-256") "SHA-256" else "SHA-1"
+                    )
+                } else null
+                context.contentResolver.openOutputStream(target.uri, "w")?.use { output ->
+                    connection.inputStream.use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        var count: Int
+                        while (input.read(buffer).also { count = it } >= 0) {
+                            if (count == 0) continue
+                            output.write(buffer, 0, count)
+                            digest?.update(buffer, 0, count)
+                            downloaded += count
+                            if (total > 0L) {
+                                val value = (downloaded.toFloat() / total).coerceIn(0f, 1f)
+                                onProgress(value, "正在下载 " + info.fileName + "……")
+                            }
+                        }
+                        output.flush()
+                    }
+                } ?: throw IOException("无法打开目标文件进行写入")
+                if (downloaded == 0L) throw IOException("下载文件为空：$address")
+                if (digest != null) {
+                    val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (!actual.equals(info.checksum, ignoreCase = true)) {
+                        throw IOException("文件完整性校验失败（" + info.checksumAlgorithm + " 不匹配），已删除损坏文件")
+                    }
+                }
+                return@withContext
+            } catch (error: Exception) {
+                target.delete()
+                throw error
+            } finally {
+                connection.disconnect()
+            }
         }
+        throw IOException("所有下载地址均无法获取 ${info.fileName}")
     }
 }
 
