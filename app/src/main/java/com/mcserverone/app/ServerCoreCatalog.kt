@@ -229,7 +229,6 @@ internal object ServerCoreCatalog {
     }
 }
 
-/** NeoForge 21.1.172 -> Minecraft 1.21.1, 21.0.5 -> 1.21, 20.4.80-beta -> 1.20.4. */
 /** Minecraft version -> displayed Forge versions (newest first), derived from exact Maven coordinates. */
 internal fun forgeVersionsByMinecraft(coordinates: List<String>): Map<String, List<String>> {
     val result = LinkedHashMap<String, MutableList<String>>()
@@ -252,7 +251,7 @@ internal fun resolveForgeMavenCoordinate(
     return coordinates.firstOrNull { it == expected }
 }
 
-/** Maps exact Forge Maven coordinates to the versions displayed by the app. */
+/** NeoForge 21.1.172 -> Minecraft 1.21.1, 21.0.5 -> 1.21, 20.4.80-beta -> 1.20.4. */
 internal fun neoForgeMinecraftVersion(neoForgeVersion: String): String? {
     val parts = neoForgeVersion.split('.', '-')
     val major = parts.getOrNull(0)?.toIntOrNull() ?: return null
