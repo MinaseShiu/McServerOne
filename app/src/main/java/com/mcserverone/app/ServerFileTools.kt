@@ -42,8 +42,8 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 private fun isServerInstanceLocked(instanceId: String): Boolean =
-    // The service claims activeInstanceId before its worker starts, closing the small startup race.
-    ServerRuntimeState.activeInstanceId == instanceId
+    ServerRuntimeState.activeInstanceId == instanceId &&
+        (ServerRuntimeState.running || ServerRuntimeState.starting || ServerRuntimeState.process?.isAlive == true)
 
 private fun locateInstanceFolder(context: Context, treeUri: Uri, folderName: String): DocumentFile {
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问服务器存储位置")
