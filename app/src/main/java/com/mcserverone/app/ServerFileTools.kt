@@ -170,8 +170,8 @@ internal fun ServerFileManagerScreen(
             LaunchedEffect(selected) {
                 val file = selected ?: return@LaunchedEffect
                 val extension = file.name?.substringAfterLast('.', "")?.lowercase()
-                preview = if (extension in setOf("txt", "properties", "json", "yml", "yaml", "conf", "cfg", "log", "md", "xml") && file.length() <= 1024L * 1024L) {
-                    try { withContext(Dispatchers.IO) { readDocumentText(context, file) } }
+                preview = if (extension in setOf("txt", "properties", "json", "yml", "yaml", "conf", "cfg", "log", "md", "xml")) {
+                    try { withContext(Dispatchers.IO) { if (file.length() > 1024L * 1024L) null else readDocumentText(context, file) } }
                     catch (e: Exception) { error = e.message ?: "读取失败"; null }
                 } else null
             }
@@ -186,6 +186,29 @@ internal fun ServerFileManagerScreen(
         }
     }
 }
+
+private val configKeyTranslations = mapOf(
+    "motd" to "服务器描述", "server-port" to "服务器端口", "server-ip" to "服务器绑定地址",
+    "max-players" to "最大玩家数", "online-mode" to "正版身份验证", "white-list" to "启用白名单",
+    "whitelist" to "启用白名单", "difficulty" to "游戏难度", "gamemode" to "默认游戏模式",
+    "level-name" to "世界存档名称", "level-seed" to "世界种子", "level-type" to "世界类型",
+    "view-distance" to "视距", "simulation-distance" to "模拟距离", "spawn-protection" to "出生点保护半径",
+    "pvp" to "允许玩家互相攻击", "allow-flight" to "允许飞行", "allow-nether" to "允许进入下界",
+    "enable-command-block" to "启用命令方块", "enable-rcon" to "启用远程控制台",
+    "rcon.password" to "远程控制台密码", "rcon.port" to "远程控制台端口",
+    "enable-query" to "启用服务器查询", "query.port" to "查询协议端口",
+    "spawn-animals" to "生成动物", "spawn-monsters" to "生成敌对生物", "spawn-npcs" to "生成村民等 NPC",
+    "generate-structures" to "生成建筑结构", "hardcore" to "极限模式", "force-gamemode" to "强制默认游戏模式",
+    "resource-pack" to "资源包下载地址", "resource-pack-sha1" to "资源包 SHA-1 校验值",
+    "require-resource-pack" to "强制使用资源包", "player-idle-timeout" to "挂机踢出时间",
+    "op-permission-level" to "管理员默认权限等级", "function-permission-level" to "函数权限等级",
+    "network-compression-threshold" to "网络压缩阈值", "max-world-size" to "世界最大边界",
+    "max-tick-time" to "单刻最大耗时", "enable-status" to "显示服务器状态",
+    "hide-online-players" to "隐藏在线玩家列表", "prevent-proxy-connections" to "阻止代理连接",
+    "enforce-whitelist" to "强制执行白名单", "accepts-transfers" to "接受玩家转移",
+    "use-native-transport" to "使用原生网络传输", "enabled" to "启用"
+)
+private fun translatedConfigKey(key: String): String = configKeyTranslations[key.trim().trim('"')] ?: key.trim().trim('"')
 
 @Composable
 internal fun ServerSettingsScreen(
@@ -217,8 +240,10 @@ internal fun ServerSettingsScreen(
                 val result = mutableListOf<DocumentFile>()
                 fun walk(dir: DocumentFile, depth: Int) {
                     dir.listFiles().forEach { file ->
-                        if (file.isDirectory && depth < 3 && file.name !in setOf("world", "logs", "libraries", "cache")) walk(file, depth + 1)
-                        else if (file.isFile && file.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "json", "txt", "conf", "cfg") } == true) result.add(file)
+                        val name = file.name.orEmpty()
+                        if (name.equals("server-info", true) || name.startsWith("server-info.", true)) return@forEach
+                        if (file.isDirectory && depth < 3 && name !in setOf("world", "logs", "libraries", "cache", "server-info")) walk(file, depth + 1)
+                        else if (file.isFile && name.substringAfterLast('.', "").lowercase() in setOf("properties", "yml", "yaml", "json", "txt", "conf", "cfg")) result.add(file)
                     }
                 }
                 walk(base, 0)
@@ -264,26 +289,44 @@ internal fun ServerSettingsScreen(
                         val separator = listOf(line.indexOf('='), line.indexOf(':')).filter { it >= 0 }.minOrNull() ?: -1
                         val rawValue = if (separator >= 0) line.substring(separator + 1).trim() else ""
                         val value = rawValue.removeSuffix(",").trim()
-                        if (separator >= 0 && (value.equals("true", true) || value.equals("false", true))) {
-                            var checked by remember(draft, index) { mutableStateOf(value.equals("true", true)) }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(line.substring(0, separator).trim(), modifier = Modifier.weight(1f))
-                                Switch(checked = checked, enabled = !locked, onCheckedChange = { next ->
-                                    checked = next
-                                    val updated = lines.toMutableList()
-                                    val comma = if (rawValue.endsWith(",")) "," else ""
-                                    updated[index] = line.substring(0, separator + 1) + " " + next.toString() + comma
-                                    draft = updated.joinToString("\n")
-                                })
-                            }
-                        } else if (trimmed.startsWith("#") || trimmed.isBlank()) {
-                            OutlinedTextField(value = line, onValueChange = { next ->
-                                val updated = lines.toMutableList(); updated[index] = next; draft = updated.joinToString("\n")
-                            }, enabled = !locked, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        if (trimmed.startsWith("#") || trimmed.isBlank() || separator < 0) {
+                            Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
-                            OutlinedTextField(value = line, onValueChange = { next ->
-                                val updated = lines.toMutableList(); updated[index] = next; draft = updated.joinToString("\n")
-                            }, enabled = !locked, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            val key = line.substring(0, separator).trim().trim('"')
+                            val label = translatedConfigKey(key)
+                            if (value.equals("true", true) || value.equals("false", true)) {
+                                var checked by remember(draft, index) { mutableStateOf(value.equals("true", true)) }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(label, fontWeight = FontWeight.Medium)
+                                        if (label != key) Text(key, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(checked = checked, enabled = !locked, onCheckedChange = { next ->
+                                        checked = next
+                                        val updated = lines.toMutableList()
+                                        val comma = if (rawValue.endsWith(",")) "," else ""
+                                        updated[index] = line.substring(0, separator + 1) + " " + next.toString() + comma
+                                        draft = updated.joinToString("\n")
+                                    })
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(label, fontWeight = FontWeight.Medium)
+                                    if (label != key) Text(key, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    OutlinedTextField(
+                                        value = value,
+                                        onValueChange = { next ->
+                                            val updated = lines.toMutableList()
+                                            updated[index] = line.substring(0, separator + 1) + next
+                                            draft = updated.joinToString("\n")
+                                        },
+                                        enabled = !locked,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("配置值") },
+                                        singleLine = true
+                                    )
+                                }
+                            }
                         }
                     }
                 }
