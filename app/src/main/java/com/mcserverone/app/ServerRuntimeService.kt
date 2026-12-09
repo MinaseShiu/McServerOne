@@ -97,6 +97,8 @@ class ServerRuntimeService : Service() {
                     stopSelf(startId)
                 } else {
                     ServerRuntimeState.activeInstanceId = instanceId
+                    ServerRuntimeState.starting = true
+                    ServerRuntimeState.ready = false
                     worker.execute { launch(java, runtime, working, jar, xms, xmx, jvmArgs, serverArgs) }
                 }
             }
