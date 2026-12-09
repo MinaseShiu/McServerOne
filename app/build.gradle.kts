@@ -23,8 +23,8 @@ android {
         targetSdk = 28
         // CI provides GITHUB_RUN_NUMBER, so every build gets a higher versionCode and a visible build number.
         val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
-        versionCode = ciRunNumber ?: 3
-        versionName = if (ciRunNumber != null) "0.2.0.$ciRunNumber" else "0.2.0-local"
+        versionCode = ciRunNumber ?: 4
+        versionName = if (ciRunNumber != null) "0.3.0.$ciRunNumber" else "0.3.0-local"
 
         ndk {
             abiFilters += setOf("arm64-v8a")
