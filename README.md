@@ -33,11 +33,12 @@
 | Fabric | 支持加载器版本查询与服务端下载 |
 | Forge | 支持安装器下载及运行安装器生成服务端文件 |
 | NeoForge | 支持安装器下载及运行安装器生成服务端文件 |
-| Quilt | 可查询版本和加载器版本；**安装器执行引擎尚未接入，暂不能完成安装** |
+| Quilt | 支持查询 Minecraft / Loader 版本；通过官方 Quilt Installer 安装服务端、下载 server.jar 和 libraries，并生成 quilt-server-launch.jar |
+| CatServer | 从官方 GitHub Releases 获取可用版本及服务端 JAR；目前提供的版本以官方发布附件为准（当前查到 1.12.2、1.16.5、1.18.2） |
 
-Forge 和 NeoForge 安装时需要下载官方安装器并在设备上运行，安装过程还可能继续从上游站点下载依赖，因此需要网络连接和合适的 Java 运行环境。具体可用版本取决于上游发布情况。
+Forge 和 NeoForge 安装时需要下载官方安装器并在设备上运行，安装过程还可能继续从上游站点下载依赖，因此需要网络连接和合适的 Java 运行环境。Quilt 同样使用官方命令行安装器，当前安装器需要 Java 17；即使目标 Minecraft 版本使用较旧的 Java，安装阶段仍需先安装 Java 17。CatServer 使用官方 GitHub Releases 的现成服务端 JAR。具体可用版本取决于上游发布情况。
 
-下载源选项包括官方源、部分核心适用的 BMCLAPI 镜像，以及自定义下载地址模板。不同核心可用的下载源并不完全相同。
+下载源选项包括官方源、部分核心适用的 BMCLAPI 镜像，以及自定义下载地址模板。不同核心可用的下载源并不完全相同：Quilt 当前使用官方 Meta / Maven 服务；CatServer 当前使用官方 GitHub Releases。
 
 ### Java 运行环境
 
@@ -126,8 +127,9 @@ CI 产物会使用构建编号生成版本号，格式为 `0.5.0.<构建编号>`
 
 - 目前仅面向 Android ARM64（`arm64-v8a`），不提供 x86 / x86_64 构建。
 - Java 25 尚未集成。
-- Quilt 当前只能查询版本信息，尚不能通过应用完成安装。
-- Forge / NeoForge 安装过程依赖上游安装器和网络环境，可能因上游服务、依赖下载或设备兼容性而失败。
+- Quilt 安装依赖官方 Meta、Maven 和安装器运行期间所需的上游资源；安装器本身需要 Java 17。
+- Forge / NeoForge / Quilt 安装过程依赖上游安装器和网络环境，可能因上游服务、依赖下载或设备兼容性而失败。
+- CatServer 仅能安装官方 Releases 已发布服务端 JAR 对应的 Minecraft 版本；上游未发布的版本不会显示为可下载。
 - Android 厂商的后台限制、内存管理和省电策略可能影响长时间运行的服务端。
 - 应用界面目前以简体中文为主；基于 JSON 语言文件的可替换多语言系统尚未实现。
 
