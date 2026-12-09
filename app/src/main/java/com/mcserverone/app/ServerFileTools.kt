@@ -188,6 +188,8 @@ internal fun ServerFileManagerScreen(
     var preview by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var exportFile by remember { mutableStateOf<DocumentFile?>(null) }
+    val fileListState = rememberLazyListState()
+    val previewListState = rememberLazyListState()
 
     LaunchedEffect(treeUri, folderName) {
         root = null; path = emptyList(); selected = null; preview = null
@@ -241,7 +243,7 @@ internal fun ServerFileManagerScreen(
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
         if (selected == null) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LazyColumn(state = fileListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(entries, key = { it.file.uri.toString() }, contentType = { if (it.isDirectory) "directory" else "file" }) { entry ->
                     Row(
                         Modifier.fillMaxWidth().clickable {
@@ -268,7 +270,7 @@ internal fun ServerFileManagerScreen(
                 } else null
             }
             if (preview != null) {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(state = previewListState, modifier = Modifier.weight(1f).fillMaxWidth()) {
                     item { Text(preview.orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 3000, modifier = Modifier.padding(8.dp)) }
                 }
             } else Text("此文件类型不支持预览，或文件超过 256 KB。可导出后使用其他应用查看。", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -398,6 +400,7 @@ internal fun ServerSettingsScreen(
     var files by remember(treeUri, folderName) { mutableStateOf(treeUri?.let { serverSettingsPreloadCache[serverSettingsCacheKey(it, folderName)]?.files }.orEmpty()) }
     var isLoadingSettings by remember(treeUri, folderName) { mutableStateOf(files.isEmpty()) }
     val settingsListState = rememberLazyListState()
+    val settingsEditorListState = rememberLazyListState()
     var selected by remember { mutableStateOf<DocumentFile?>(null) }
     var draft by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -574,7 +577,7 @@ internal fun ServerSettingsScreen(
                 }
             } else if (selected?.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "conf", "cfg", "txt") } == true) {
                 val lines = draft.split("\n")
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LazyColumn(state = settingsEditorListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(lines.indices.toList(), key = { it }) { index ->
                         val line = lines[index]
                         val trimmed = line.trim()
