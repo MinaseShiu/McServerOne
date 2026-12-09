@@ -804,7 +804,9 @@ private fun MCServerOneHome(
         label = "bottom-navigation-content"
     ) { tab ->
     Column(
-        modifier = Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
+        modifier = Modifier.fillMaxSize().padding(contentPadding)
+            .then(if (tab == "instances") Modifier else Modifier.verticalScroll(rememberScrollState()))
+            .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (tab == "home") {
@@ -1089,9 +1091,21 @@ private fun MCServerOneHome(
             if (isDeleteSelectionMode) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("已选择 ${selectedDeleteIds.size} 项", fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() }) { Text("取消") }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = { showBatchDeleteDialog = true },
+                            enabled = selectedDeleteIds.isNotEmpty(),
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) { Text("删除") }
+                        TextButton(onClick = { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() }) { Text("取消") }
+                    }
                 }
             }
+            // Only the instance cards scroll; the header, refresh and delete bar stay fixed.
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
             if (instanceIds.isEmpty()) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1142,17 +1156,6 @@ private fun MCServerOneHome(
                     }
                 }
             }
-            if (isDeleteSelectionMode) {
-                Box(modifier = Modifier.fillMaxWidth().height(76.dp)) {
-                    FloatingActionButton(
-                        onClick = { showBatchDeleteDialog = true },
-                        modifier = Modifier.align(androidx.compose.ui.Alignment.CenterEnd),
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ) {
-                        androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = "删除所选实例")
-                    }
-                }
             }
         }
 
