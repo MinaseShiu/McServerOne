@@ -1245,7 +1245,8 @@ private fun MCServerOneHome(
                     DropdownMenu(
                         expanded = showServerActionsMenu,
                         onDismissRequest = { showServerActionsMenu = false },
-                        offset = androidx.compose.ui.unit.DpOffset(x = (-48).dp, y = 0.dp)
+                        modifier = Modifier.width(160.dp),
+                        offset = androidx.compose.ui.unit.DpOffset(x = (-160).dp, y = 0.dp)
                     ) {
                         DropdownMenuItem(
                             text = { Text("创建实例") },
