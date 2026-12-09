@@ -11,7 +11,8 @@ internal data class ServerCoreArtifact(
     val fileName: String,
     val loaderVersion: String,
     val checksum: String = "",
-    val checksumAlgorithm: String = ""
+    val checksumAlgorithm: String = "",
+    val fallbackUrl: String? = null
 )
 
 /**
@@ -90,7 +91,13 @@ internal object ServerCoreCatalog {
             val url = latest.optString("url")
             if (installerVersion.isBlank() || url.isBlank()) throw IOException("Quilt 安装器元数据不完整")
             val sha256 = latest.optJSONObject("hashes")?.optString("sha256").orEmpty()
-            return ServerCoreArtifact(url, "quilt-installer-$installerVersion.jar", loaderVersion, sha256, if (sha256.isBlank()) "" else "SHA-256")
+            val fileName = "quilt-installer-$installerVersion.jar"
+            val canonicalUrl = "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/$installerVersion/$fileName"
+            return ServerCoreArtifact(
+                url, fileName, loaderVersion, sha256,
+                if (sha256.isBlank()) "" else "SHA-256",
+                if (url != canonicalUrl) canonicalUrl else null
+            )
         }
         val (mavenPath, prefix) = when (core) {
             "Forge" -> "net/minecraftforge/forge" to "forge"
@@ -100,11 +107,19 @@ internal object ServerCoreCatalog {
         // Forge Maven coordinates include both Minecraft and Forge versions.
         // NeoForge coordinates use the NeoForge version directly.
         if (core == "Forge") requireSafeVersion(minecraftVersion)
-        val artifactVersion = if (core == "Forge") "$minecraftVersion-$loaderVersion" else loaderVersion
+        // Resolve Forge coordinates from the actual Maven metadata. Some historical Forge
+        // releases append an additional Minecraft suffix, so guessing the coordinate from
+        // the displayed loader version can produce a valid-looking URL that returns 404.
+        val artifactVersion = if (core == "Forge") {
+            resolveForgeMavenCoordinate(minecraftVersion, loaderVersion, forgeMavenCoordinates())
+                ?: throw IOException("Forge Maven 中不存在 Minecraft $minecraftVersion / Forge $loaderVersion 对应的安装器坐标")
+        } else loaderVersion
         val file = "$prefix-$artifactVersion-installer.jar"
-        val base = if (source == "bmclapi") "https://bmclapi2.bangbang93.com/maven"
-        else if (core == "Forge") "https://maven.minecraftforge.net" else "https://maven.neoforged.net/releases"
-        return ServerCoreArtifact("$base/$mavenPath/$artifactVersion/$file", file, loaderVersion)
+        val officialBase = if (core == "Forge") "https://maven.minecraftforge.net" else "https://maven.neoforged.net/releases"
+        val base = if (source == "bmclapi") "https://bmclapi2.bangbang93.com/maven" else officialBase
+        val artifactUrl = "$base/$mavenPath/$artifactVersion/$file"
+        val fallback = if (source == "bmclapi") "$officialBase/$mavenPath/$artifactVersion/$file" else null
+        return ServerCoreArtifact(artifactUrl, file, loaderVersion, fallbackUrl = fallback)
     }
 
 
@@ -143,18 +158,23 @@ internal object ServerCoreCatalog {
     @Volatile private var forgeCache: Map<String, List<String>>? = null
     @Volatile private var neoForgeCache: Map<String, List<String>>? = null
 
-    /** Minecraft version -> Forge versions (newest first), from the official promotions index. */
+    /** Complete Forge Maven versions, used as the source of truth for both listing and downloads. */
+    @Volatile private var forgeMavenCache: List<String>? = null
+
+    private fun forgeMavenCoordinates(): List<String> = forgeMavenCache ?: run {
+        val xml = httpGet("https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml")
+        val versions = Regex("<version>\\s*([^<]+?)\\s*</version>")
+            .findAll(xml).map { it.groupValues[1].trim() }
+            .filter { it.matches(Regex("[A-Za-z0-9._+-]+")) }
+            .distinct().toList()
+        if (versions.isEmpty()) throw IOException("Forge Maven 未返回任何可用版本坐标")
+        forgeMavenCache = versions
+        versions
+    }
+
+    /** Minecraft version -> displayed Forge versions (newest first), derived from exact Maven coordinates. */
     private fun forgeVersionMap(): Map<String, List<String>> = forgeCache ?: run {
-        val json = JSONObject(httpGet("https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json"))
-        val result = LinkedHashMap<String, List<String>>()
-        val keys = json.keys()
-        while (keys.hasNext()) {
-            val mc = keys.next()
-            val array = json.optJSONArray(mc) ?: continue
-            val versions = (0 until array.length()).map { array.getString(it) }
-                .filter { it.matches(Regex("[A-Za-z0-9._+-]+")) }
-            if (versions.isNotEmpty()) result[mc] = versions.asReversed()
-        }
+        val result = forgeVersionsByMinecraft(forgeMavenCoordinates())
         forgeCache = result
         result
     }
