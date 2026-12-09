@@ -85,6 +85,8 @@ private fun documentDisplayName(context: Context, uri: Uri): String {
     return uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "imported-file"
 }
 
+private data class ServerFileEntry(val file: DocumentFile, val name: String, val isDirectory: Boolean, val size: Long)
+
 @Composable
 internal fun ServerFileManagerScreen(
     treeUri: Uri?,
@@ -95,7 +97,7 @@ internal fun ServerFileManagerScreen(
     val context = LocalContext.current
     var root by remember(treeUri, folderName) { mutableStateOf<DocumentFile?>(null) }
     var path by remember(treeUri, folderName) { mutableStateOf<List<String>>(emptyList()) }
-    var entries by remember { mutableStateOf<List<Pair<DocumentFile, Pair<String, Long>>>>(emptyList()) }
+    var entries by remember { mutableStateOf<List<ServerFileEntry>>(emptyList()) }
     var selected by remember { mutableStateOf<DocumentFile?>(null) }
     var preview by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -113,8 +115,14 @@ internal fun ServerFileManagerScreen(
         try {
             entries = withContext(Dispatchers.IO) {
                 resolveChildDirectory(base, path).listFiles().map { file ->
-                    file to (file.name.orEmpty() to if (file.isFile) file.length() else 0L)
-                }.sortedWith(compareBy({ !it.first.isDirectory }, { it.second.first.lowercase() }))
+                    val directory = file.isDirectory
+                    ServerFileEntry(
+                        file = file,
+                        name = file.name.orEmpty(),
+                        isDirectory = directory,
+                        size = if (directory) 0L else file.length()
+                    )
+                }.sortedWith(compareBy<ServerFileEntry>({ !it.isDirectory }, { it.name.lowercase() }))
             }
             error = null
         } catch (e: Exception) { error = e.message ?: "读取目录失败" }
@@ -148,22 +156,20 @@ internal fun ServerFileManagerScreen(
 
         if (selected == null) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(entries, key = { it.first.uri.toString() }) { entry ->
-                    val file = entry.first
-                    val name = entry.second.first
-                    val size = entry.second.second
-                    Card(Modifier.fillMaxWidth().clickable {
-                        if (file.isDirectory) path = path + name
-                        else selected = file
-                    }) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text((if (file.isDirectory) "📁 " else "📄 ") + name, fontWeight = FontWeight.Medium)
-                                Text(if (file.isDirectory) "文件夹" else "${size} 字节", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (!file.isDirectory) TextButton(onClick = { exportFile = file; exportLauncher.launch(name) }) { Text("导出") }
+                items(entries, key = { it.file.uri.toString() }, contentType = { if (it.isDirectory) "directory" else "file" }) { entry ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            if (entry.isDirectory) path = path + entry.name else selected = entry.file
+                        }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text((if (entry.isDirectory) "📁 " else "📄 ") + entry.name, fontWeight = FontWeight.Medium)
+                            Text(if (entry.isDirectory) "文件夹" else "${entry.size} 字节", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        if (!entry.isDirectory) TextButton(onClick = { exportFile = entry.file; exportLauncher.launch(entry.name) }) { Text("导出") }
                     }
+                    androidx.compose.material3.HorizontalDivider()
                 }
             }
         } else {
@@ -171,13 +177,13 @@ internal fun ServerFileManagerScreen(
                 val file = selected ?: return@LaunchedEffect
                 val extension = file.name?.substringAfterLast('.', "")?.lowercase()
                 preview = if (extension in setOf("txt", "properties", "json", "yml", "yaml", "conf", "cfg", "log", "md", "xml")) {
-                    try { withContext(Dispatchers.IO) { if (file.length() > 1024L * 1024L) null else readDocumentText(context, file) } }
+                    try { withContext(Dispatchers.IO) { if (file.length() > 256L * 1024L) null else readDocumentText(context, file) } }
                     catch (e: Exception) { error = e.message ?: "读取失败"; null }
                 } else null
             }
             if (preview != null) {
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                    item { Text(preview.orEmpty(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp)) }
+                    item { Text(preview.orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 3000, modifier = Modifier.padding(8.dp)) }
                 }
             } else Text("此文件类型不支持预览，或文件超过 1 MB。可导出后使用其他应用查看。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = { exportFile = selected; exportLauncher.launch(selected?.name ?: "server-file") }, modifier = Modifier.fillMaxWidth()) {
@@ -241,12 +247,21 @@ internal fun ServerSettingsScreen(
         if (base != null) {
             files = withContext(Dispatchers.IO) {
                 val result = mutableListOf<DocumentFile>()
+                val configFolders = setOf("config", "defaultconfigs", "plugins", "paper", "spigot", "bukkit", "purpur", "pufferfish", "fabric", "forge", "neoforge", "quilt", "velocity", "waterfall")
+                val configExtensions = setOf("properties", "yml", "yaml", "json", "txt", "conf", "cfg")
                 fun walk(dir: DocumentFile, depth: Int) {
+                    if (result.size >= 250 || depth > 2) return
                     dir.listFiles().forEach { file ->
+                        if (result.size >= 250) return@forEach
                         val name = file.name.orEmpty()
-                        if (name.equals("server-info", true) || name.startsWith("server-info.", true)) return@forEach
-                        if (file.isDirectory && depth < 3 && name !in setOf("world", "logs", "libraries", "cache", "server-info")) walk(file, depth + 1)
-                        else if (file.isFile && name.substringAfterLast('.', "").lowercase() in setOf("properties", "yml", "yaml", "json", "txt", "conf", "cfg")) result.add(file)
+                        val normalized = name.substringBeforeLast('.', name).lowercase()
+                        if (normalized == "server-info" || name.startsWith("server-info", true)) return@forEach
+                        if (file.isDirectory) {
+                            if (depth == 0 && name.lowercase() in configFolders) walk(file, depth + 1)
+                            else if (depth == 1 && name.lowercase() in setOf("world", "default", "global")) walk(file, depth + 1)
+                        } else if (name.substringAfterLast('.', "").lowercase() in configExtensions) {
+                            result.add(file)
+                        }
                     }
                 }
                 walk(base, 0)
@@ -260,7 +275,7 @@ internal fun ServerSettingsScreen(
             Text(if (selected == null) "服务器设置" else selected?.name ?: "配置编辑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             TextButton(onClick = { if (selected != null) selected = null else onBack() }) { Text("返回") }
         }
-        Text("配置直接读写当前实例目录中的文件；修改后必须手动保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("仅显示可识别的服务端配置；server-info 等运行信息文件不会列出。修改后请手动保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (locked) Text("当前服务器正在启动或在线，配置已锁定为只读。停止服务器后才能修改。", color = MaterialTheme.colorScheme.error)
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (selected == null) {
@@ -283,7 +298,7 @@ internal fun ServerSettingsScreen(
             }
             OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新配置文件") }
         } else {
-            if (selected?.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "conf", "cfg", "txt", "json") } == true) {
+            if (selected?.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "conf", "cfg", "txt") } == true) {
                 val lines = draft.split("\n")
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(lines.indices.toList(), key = { it }) { index ->
