@@ -550,6 +550,9 @@ private fun MCServerOneHome(
                     ?: jarNames.firstOrNull { parseServerJarName(it) != null } ?: jarNames.firstOrNull()
                 Pair(Triple(serverFolder != null && serverFolder.isDirectory, jarName != null, jarName), metadata)
             }
+            // A SAF read for the previously opened instance may finish after a fast switch.
+            // Do not let that stale result overwrite the newly selected instance's UI state.
+            if (installedVersionOwner != dataInstanceId) return@LaunchedEffect
             val basicState = folderState.first
             hasServerFolder = basicState.first
             hasServerJar = basicState.second
@@ -2050,6 +2053,11 @@ private fun MCServerOneHome(
                                 selectedInstanceId = id
                                 instanceName = displayName
                                 renameInstanceDraft = displayName
+                                // Switch the visible metadata in the same frame as the instance selection.
+                                installedVersionOwner = id
+                                installedVersion = preferences.getString("mc_version_$id", null)
+                                installedCore = preferences.getString("mc_core_$id", null)
+                                installedBuild = preferences.getInt("mc_build_$id", -1).takeIf { it >= 0 }
                                 preferences.edit().putString("selected_instance", id).apply()
                             }
                             showInstanceSheet = false
