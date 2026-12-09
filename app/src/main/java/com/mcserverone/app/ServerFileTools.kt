@@ -310,12 +310,14 @@ internal fun ServerFileManagerScreen(
 
         AnimatedContent(
             targetState = if (selected != null) "preview:${selected?.uri}" else "directory:${path.joinToString("/")}",
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             transitionSpec = {
                 (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 14 }) togetherWith
                     (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { -it / 14 })
             },
             label = "nested-page-transition"
         ) { page ->
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (page.startsWith("directory:")) {
             if (root == null) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -396,6 +398,7 @@ internal fun ServerFileManagerScreen(
             } else Text("此文件类型不支持预览，或文件超过 256 KB。可导出后使用其他应用查看。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = { exportFile = selected; exportLauncher.launch(selected?.name ?: "server-file") }, modifier = Modifier.fillMaxWidth()) {
                 Text("导出文件")
+            }
             }
         }
         }
@@ -579,12 +582,14 @@ internal fun ServerSettingsScreen(
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("已")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
         AnimatedContent(
             targetState = selected?.uri?.toString() ?: "settings-list",
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             transitionSpec = {
                 (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 14 }) togetherWith
                     (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { -it / 14 })
             },
             label = "nested-page-transition"
         ) { page ->
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (page == "settings-list") {
             if (isLoadingSettings && files.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -838,6 +843,7 @@ internal fun ServerSettingsScreen(
                     try { draft = readDocumentText(context, selected!!); message = "已重新载入磁盘内容" }
                     catch (e: Exception) { message = e.message }
                 }) { Text("重新载入") }
+            }
             }
         }
         }
