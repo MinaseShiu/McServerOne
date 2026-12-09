@@ -858,20 +858,12 @@ private fun MCServerOneHome(
     ) { tab ->
     Column(
         modifier = Modifier.fillMaxSize().padding(contentPadding)
-            .then(if (tab == "instances" || tab == "files" || tab == "serverSettings") Modifier else Modifier.verticalScroll(detailPageScrollState))
+            .then(if (tab == "instances" || tab == "files" || tab == "serverSettings" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (tab == "home") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Spacer(Modifier.weight(1f))
-                Text("MC Server One", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-            }
+            Text("MC Server One", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         } else if (tab == "settings") {
             Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
@@ -933,6 +925,10 @@ private fun MCServerOneHome(
                     )
                 }
             }
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
@@ -1042,6 +1038,7 @@ private fun MCServerOneHome(
                         }
                     }
                 }
+            }
             }
         }
         if (tab == "detail") {
@@ -1491,6 +1488,10 @@ private fun MCServerOneHome(
 
         }
         if (tab == "settings") {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("应用设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -1582,6 +1583,7 @@ private fun MCServerOneHome(
                     Text("应用版本：${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("当前可安装 Vanilla、Paper、Fabric、Forge 与 NeoForge；Quilt 需要安装器引擎，暂未开放。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
             }
         }
         if (createInstanceDialog) {
