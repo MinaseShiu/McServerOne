@@ -16,6 +16,19 @@ private fun File?.appendInstallerLine(line: String) {
     try { this?.appendText(line + "\n", Charsets.UTF_8) } catch (_: Exception) { }
 }
 
+/** The Forge/NeoForge installer writes the real exception to installer.log / <installer>.log, not to stdout. */
+private fun installerOwnLogTail(directory: File, installerName: String, maxChars: Int = 3500): String {
+    val candidates = listOf(File(directory, "installer.log"), File(directory, "$installerName.log"))
+    val file = candidates.filter { it.isFile }.maxByOrNull { it.lastModified() } ?: return ""
+    val text = try { file.readText(Charsets.UTF_8) } catch (_: Exception) { return "" }
+    val interesting = text.lines().filter {
+        it.contains("Exception") || it.contains("Error") || it.contains("error") || it.contains("Caused by") ||
+            it.contains("Failed") || it.contains("failed") || it.trimStart().startsWith("at ").not() && it.contains("problem")
+    }.joinToString("\n")
+    val body = if (interesting.isNotBlank()) interesting else text
+    return "\n--- ${file.name} ---\n" + body.takeLast(maxChars)
+}
+
 private fun acquireInstallerWakeLock(context: Context): android.os.PowerManager.WakeLock? = try {
     (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
         .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "mcserverone:installer")
@@ -72,7 +85,7 @@ internal fun runLoaderInstaller(
         }
         val exit = process.waitFor()
         log.appendInstallerLine("退出码：$exit")
-        if (exit != 0) throw IOException("安装器退出码 $exit。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
+        if (exit != 0) throw IOException("安装器退出码 $exit。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + installerOwnLogTail(directory, installerName) + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
     } finally {
         watchdog.interrupt()
         process.destroy()
