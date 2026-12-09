@@ -131,7 +131,7 @@ class ServerRuntimeService : Service() {
             stopSelf()
             return
         }
-        val jar = File(working, jarName)
+        val jar = File(working, jarName.removePrefix("@"))
         if (!jar.isFile) {
             updateStatus("找不到服务端 JAR：${jar.absolutePath}")
             stopSelf()
@@ -186,40 +186,20 @@ class ServerRuntimeService : Service() {
                 add("-Djava.io.tmpdir=${temp.absolutePath}")
                 add("-Duser.home=${home.absolutePath}")
                 add("-Djava.awt.headless=true")
-                add("-jar")
-                add(jar.absolutePath)
+                if (jarName.startsWith("@")) {
+                    // Modern Forge/NeoForge: java [jvm args] @libraries/.../unix_args.txt [server args]
+                    add(jarName)
+                } else {
+                    add("-jar")
+                    add(jar.absolutePath)
+                }
                 addAll(serverArgs)
             }
             ServerRuntimeState.append("[MC Server One] 启动命令：" + command.joinToString(" "))
             val builder = ProcessBuilder(command)
                 .directory(working)
                 .redirectErrorStream(true)
-            builder.environment().apply {
-                put("JAVA_HOME", runtime.absolutePath)
-                put("HOME", home.absolutePath)
-                put("TMPDIR", temp.absolutePath)
-                val libraryPath = runtime.walkTopDown().maxDepth(4)
-                    .filter { directory ->
-                        directory.isDirectory && directory.listFiles()?.any { file ->
-                            file.isFile && file.name.endsWith(".so")
-                        } == true
-                    }
-                    .map { it.absolutePath }
-                    .distinct()
-                    .joinToString(File.pathSeparator)
-                put("LD_LIBRARY_PATH", libraryPath + (get("LD_LIBRARY_PATH")?.let { File.pathSeparator + it } ?: ""))
-                if (isJava8) {
-                    // HotSpot 8 truncates Android's tagged heap pointers and aborts in free(); the preloaded
-                    // shim switches heap tagging off inside the JVM process before it allocates anything.
-                    val shim = installHeapTagShim()
-                    if (shim != null) {
-                        put("LD_PRELOAD", shim.absolutePath + (get("LD_PRELOAD")?.let { " $it" } ?: ""))
-                        ServerRuntimeState.append("[MC Server One] 已为 Java 8 预加载 libnotag.so（关闭堆指针标记）")
-                    } else {
-                        ServerRuntimeState.append("[MC Server One] 警告：无法准备 libnotag.so，Java 8 可能崩溃")
-                    }
-                }
-            }
+            configureJavaEnvironment(this, builder.environment(), runtime, home, temp, isJava8) { ServerRuntimeState.append(it) }
             val child = builder.start()
             ServerRuntimeState.process = child
             ServerRuntimeState.input = BufferedWriter(OutputStreamWriter(child.outputStream, Charsets.UTF_8))
@@ -417,24 +397,5 @@ class ServerRuntimeService : Service() {
         const val EXTRA_JVM_ARGS = "jvm_args"
         const val EXTRA_SERVER_ARGS = "server_args"
         private const val NOTIFICATION_ID = 4101
-    }
-
-    private fun installHeapTagShim(): File? = try {
-        val target = File(filesDir, "native/libnotag.so")
-        target.parentFile?.mkdirs()
-        assets.open("native/libnotag.so").use { input ->
-            val bytes = input.readBytes()
-            if (!target.isFile || target.length() != bytes.size.toLong()) {
-                val tmp = File(target.parentFile, "libnotag.so.tmp")
-                tmp.writeBytes(bytes)
-                if (!tmp.renameTo(target)) { tmp.delete(); throw java.io.IOException("rename failed") }
-            }
-        }
-        target.setReadable(true, false)
-        target.setExecutable(true, false)
-        target
-    } catch (error: Exception) {
-        ServerRuntimeState.append("[MC Server One] libnotag.so 准备失败：" + (error.message ?: error.javaClass.simpleName))
-        null
     }
 }
