@@ -331,6 +331,7 @@ private fun MCServerOneHome(
                             .putString("mc_version_$id", metadata.second)
                             .putInt("mc_build_$id", metadata.third ?: -1)
                             .apply()
+                        preloadRevision++
                     }
                 }
             }
@@ -478,29 +479,6 @@ private fun MCServerOneHome(
                 }
                 delay(2500)
             }
-        }
-    }
-
-    // Preload each instance's version metadata as soon as the storage tree is ready.
-    // The detail page can then show the correct version immediately on fast instance switches.
-    LaunchedEffect(selectedTreeUri, instanceIds, isReady) {
-        val tree = selectedTreeUri
-        if (tree != null && isReady && instanceIds.isNotEmpty()) {
-            val cached = withContext(Dispatchers.IO) {
-                val root = DocumentFile.fromTreeUri(context, tree)
-                val servers = root?.findFile("MC Server One")?.findFile("servers")
-                instanceIds.mapNotNull { id ->
-                    val folderName = preferences.getString("instance_folder_$id", id) ?: id
-                    val folder = servers?.findFile(folderName) ?: return@mapNotNull null
-                    val jarName = folder.listFiles().firstOrNull {
-                        it.isFile && it.name?.endsWith(".jar", true) == true && parseServerJarName(it.name.orEmpty()) != null
-                    }?.name
-                    val version = jarName?.let { parseServerJarName(it)?.version }
-                    if (version != null) id to version else null
-                }
-            }
-            cached.forEach { (id, version) -> preferences.edit().putString("mc_version_$id", version).apply() }
-            preloadRevision++
         }
     }
 
