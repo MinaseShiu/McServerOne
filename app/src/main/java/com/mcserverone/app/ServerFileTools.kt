@@ -339,14 +339,15 @@ internal fun ServerSettingsScreen(
             }
             OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新配置文件") }
         } else {
-            if (selected?.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "conf", "cfg", "txt") } == true) {
+            if (selected?.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "conf", "cfg", "txt", "json") } == true) {
                 val lines = draft.split("\n")
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(lines.indices.toList(), key = { it }) { index ->
                         val line = lines[index]
                         val trimmed = line.trim()
                         val separator = listOf(line.indexOf('='), line.indexOf(':')).filter { it >= 0 }.minOrNull() ?: -1
-                        val value = if (separator >= 0) line.substring(separator + 1).trim() else ""
+                        val rawValue = if (separator >= 0) line.substring(separator + 1).trim() else ""
+                        val value = rawValue.removeSuffix(",").trim()
                         if (separator >= 0 && (value.equals("true", true) || value.equals("false", true))) {
                             var checked by remember(draft, index) { mutableStateOf(value.equals("true", true)) }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -354,7 +355,8 @@ internal fun ServerSettingsScreen(
                                 Switch(checked = checked, enabled = !locked, onCheckedChange = { next ->
                                     checked = next
                                     val updated = lines.toMutableList()
-                                    updated[index] = line.substring(0, separator + 1) + next.toString()
+                                    val comma = if (rawValue.endsWith(",")) "," else ""
+                                    updated[index] = line.substring(0, separator + 1) + " " + next.toString() + comma
                                     draft = updated.joinToString("\n")
                                 })
                             }
