@@ -17,7 +17,7 @@ import java.nio.file.Paths
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-internal val SUPPORTED_JAVA_VERSIONS = listOf(8, 17, 21)
+internal val SUPPORTED_JAVA_VERSIONS = listOf(8, 17, 21, 25)
 
 private data class JavaRuntimeSpec(
     val major: Int,
@@ -40,6 +40,11 @@ private val JAVA_RUNTIME_SPECS = mapOf(
         21,
         "https://github.com/Unxkki/nlauncher-jre-android/releases/download/jre21-21.0.12.8-nl1/jre21-android-arm64.tar.xz",
         "60f96068aa26f8d36241de8ff82b13484ee3a4c2033bda6aa1a0008fef7ff869"
+    ),
+    25 to JavaRuntimeSpec(
+        25,
+        "https://github.com/Project-crafting/openjdk-android-hostcraft/releases/download/openjdk-2026.11.01-0456/jre-25-aarch64.tar.xz",
+        "4e423dc5054e4afc7ef3fe4c64dedad78935361fecdebeef647b4ef8bbd88593"
     )
 )
 
