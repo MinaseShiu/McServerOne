@@ -2309,16 +2309,28 @@ private suspend fun downloadSelectedServer(
                 }
             }
         } else if (selectedCore == "Forge" || selectedCore == "NeoForge") {
-            onProgress(0.9f, "正在运行 $selectedCore 安装器，下载依赖可能需要几分钟……")
-            launchTarget = withContext(Dispatchers.IO) {
-                try {
-                    val directory = resolveServerDirectory(context, treeUri, folderName)
-                    runLoaderInstaller(context, directory, info.fileName, recommendedJavaMajor(version)) { line ->
-                        if (line.isNotBlank()) kotlinx.coroutines.runBlocking { onProgress(0.95f, "安装器：" + line.take(120)) }
-                    }
-                } finally {
-                    serverFolder.findFile(info.fileName)?.delete()
+            val installerJavaMajor = requiredJavaMajor(version)
+            if (installerJavaMajor !in SUPPORTED_JAVA_VERSIONS) {
+                throw IOException("$selectedCore $version 需要 Java $installerJavaMajor；当前 Android 运行环境暂不支持该 Java 版本。")
+            }
+            onProgress(0.82f, "正在检查 $selectedCore 安装器所需的 Java $installerJavaMajor……")
+            val javaReady = runCatching { verifyInstalledJava(context, installerJavaMajor) }.getOrNull()
+            if (javaReady == null) {
+                onProgress(0.83f, "尚未安装 Java $installerJavaMajor，正在自动下载并配置 Android ARM64 运行环境……")
+                installJavaRuntime(context, installerJavaMajor) { value, message ->
+                    onProgress(0.83f + value.coerceIn(0f, 1f) * 0.07f, message)
                 }
+            }
+            onProgress(0.91f, "正在运行 $selectedCore 官方安装器并下载依赖，请稍候……")
+            launchTarget = withContext(Dispatchers.IO) {
+                val directory = resolveServerDirectory(context, treeUri, folderName)
+                val installedTarget = runLoaderInstaller(context, directory, info.fileName, installerJavaMajor) { line ->
+                    if (line.isNotBlank()) kotlinx.coroutines.runBlocking {
+                        onProgress(0.92f, "$selectedCore 安装器：" + line.take(160))
+                    }
+                }
+                serverFolder.findFile(info.fileName)?.delete()
+                installedTarget
             }
         }
         val metadata = JSONObject().apply {
@@ -2338,7 +2350,14 @@ private suspend fun downloadSelectedServer(
         writeServerInfo(context, serverFolder, metadata.toString(2))
         if (!backupExisting) backups.forEach { (temporaryName, _) -> serverFolder.findFile(temporaryName)?.delete() }
     } catch (error: Exception) {
-        serverFolder.findFile(info.fileName)?.delete()
+        val installerFile = serverFolder.findFile(info.fileName)
+        if (selectedCore in listOf("Forge", "NeoForge") && installerFile != null) {
+            // Keep a failed installer for diagnosis, but remove the .jar suffix so it is not
+            // mistaken for an installed server core by instance scanning.
+            installerFile.renameTo(info.fileName + ".failed-installer")
+        } else {
+            installerFile?.delete()
+        }
         var restoreFailed = false
         backups.asReversed().forEach { (backup, original) ->
             val saved = serverFolder.findFile(backup)
