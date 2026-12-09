@@ -617,7 +617,7 @@ private fun MCServerOneHome(
                 when (core) {
                     "Vanilla" -> getVanillaVersions()
                     "Paper" -> getPaperVersions()
-                    "Fabric", "Quilt", "Forge", "NeoForge" -> ServerCoreCatalog.gameVersions(core)
+                    "Fabric", "Quilt", "Forge", "NeoForge", "CatServer" -> ServerCoreCatalog.gameVersions(core)
                     else -> emptyList()
                 }
             }
@@ -1546,9 +1546,16 @@ private fun MCServerOneHome(
                 Text(versionLoadMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (core == "Quilt") {
                     Text(
-                        "Quilt 官方安装需要运行 Installer。当前版本尚未接入 Java 安装器执行引擎，因此暂不能完成 Quilt 核心安装；版本列表和加载器版本仍可查询。",
-                        color = MaterialTheme.colorScheme.error,
+                        "Quilt 使用官方 Installer 安装，会下载 quilt-server-launch.jar、Minecraft server.jar 和所需 libraries。安装器需要 Java 17；服务器运行时 Java 仍按 Minecraft 版本选择。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (core == "CatServer") {
+                    Text(
+                        "CatServer 是 Forge + Bukkit/Spigot 混合核心。官方 Releases 目前提供 1.12.2、1.16.5 和 1.18.2 的现成服务端 JAR；当前仅使用官方 GitHub 下载源。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (core == "Fabric" || core == "Quilt" || core == "Forge" || core == "NeoForge") {
@@ -1598,6 +1605,13 @@ private fun MCServerOneHome(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                if (core in listOf("Quilt", "CatServer") && downloadSource != "official") {
+                    Text(
+                        "$core 当前仅验证了官方来源，请切换到“官方源（推荐）”后下载。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 if (core == "Paper" && downloadSource == "bmclapi") {
                     Text(
                         "BMCLAPI 预设源不支持 Paper；请为 Paper 选择官方源或自定义模板。",
@@ -1613,11 +1627,11 @@ private fun MCServerOneHome(
                     enabled = isReady && instanceIds.isNotEmpty() && !isDownloading && selectedVersion.isNotBlank() &&
                         !isLoadingVersions &&
                         (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
-                        ((core != "Fabric" && core != "Forge" && core != "NeoForge") || (!isLoadingLoaderVersions && selectedLoaderVersion.isNotBlank())) &&
-                        core != "Quilt" &&
+                        ((core !in listOf("Fabric", "Quilt", "Forge", "NeoForge")) || (!isLoadingLoaderVersions && selectedLoaderVersion.isNotBlank())) &&
                         (downloadSource != "custom" || customDownloadTemplate.contains("{file}")) &&
                         (core != "Paper" || downloadSource != "bmclapi") &&
-                        (core != "Fabric" || downloadSource != "bmclapi"),
+                        (core != "Fabric" || downloadSource != "bmclapi") &&
+                        (core !in listOf("Quilt", "CatServer") || downloadSource == "official"),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (isDownloading) "正在处理…" else if (hasServerJar) "备份并替换核心" else "下载所选版本")
@@ -1729,7 +1743,7 @@ private fun MCServerOneHome(
                     Text("关于 MC Server One", style = MaterialTheme.typography.titleSmall)
                     Text("面向 Android ARM64 的 Minecraft Java 服务端管理工具。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("应用版本：${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("当前可安装 Vanilla、Paper、Fabric、Forge 与 NeoForge；Quilt 需要安装器引擎，暂未开放。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("当前支持 Vanilla、Paper、Fabric、Forge、NeoForge、Quilt 和 CatServer 的服务端安装。Quilt 使用官方安装器，CatServer 版本以官方 Releases 附件为准。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
                 Spacer(Modifier.height(8.dp))
@@ -1976,7 +1990,7 @@ private fun MCServerOneHome(
                     }
             } else {
                     val choices = when (selectionSheet) {
-                        "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt")
+                        "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt", "CatServer")
                         "loader" -> loaderVersions.filter { loaderSearch.isBlank() || it.contains(loaderSearch.trim(), ignoreCase = true) }
                         "build" -> paperBuilds.filter {
                             buildSearch.isBlank() || it.id.toString().contains(buildSearch.trim(), ignoreCase = true) ||
@@ -1991,8 +2005,10 @@ private fun MCServerOneHome(
                         item { Text("没有找到匹配项，请更换搜索内容。", color = MaterialTheme.colorScheme.error) }
                     }
                     items(choices) { choice ->
-                        val disabled = selectionSheet == "source" && choice.startsWith("BMCLAPI") &&
-                            core !in listOf("Vanilla", "Forge", "NeoForge")
+                        val disabled = selectionSheet == "source" && (
+                            (choice.startsWith("BMCLAPI") && core !in listOf("Vanilla", "Forge", "NeoForge")) ||
+                                (choice.startsWith("自定义") && core in listOf("Quilt", "CatServer"))
+                            )
                         Surface(
                             Modifier.fillMaxWidth().clickable(enabled = !disabled) {
                                 when (selectionSheet) {
@@ -2227,12 +2243,24 @@ private suspend fun downloadSelectedServer(
         when (selectedCore) {
             "Vanilla" -> getVanillaDownload(version, source, customTemplate)
             "Paper" -> getPaperDownload(version, buildId, source, customTemplate)
-            "Fabric", "Quilt" -> {
+            "Fabric" -> {
                 val artifact = ServerCoreCatalog.serverArtifact(selectedCore, version, loaderVersion)
                 ServerDownload(
                     artifact.url, artifact.fileName,
                     "$selectedCore $version loader ${artifact.loaderVersion}"
                 )
+            }
+            "Quilt" -> {
+                val artifact = ServerCoreCatalog.installerArtifact(selectedCore, loaderVersion, source)
+                ServerDownload(
+                    artifact.url, artifact.fileName,
+                    "Quilt $version loader $loaderVersion · Installer " + artifact.fileName.removePrefix("quilt-installer-").removeSuffix(".jar"),
+                    artifact.checksum, artifact.checksumAlgorithm
+                )
+            }
+            "CatServer" -> {
+                val artifact = ServerCoreCatalog.catServerArtifact(version)
+                ServerDownload(artifact.url, artifact.fileName, "CatServer Minecraft $version")
             }
             "Forge", "NeoForge" -> {
                 val artifact = ServerCoreCatalog.installerArtifact(selectedCore, loaderVersion, source)
@@ -2268,7 +2296,19 @@ private suspend fun downloadSelectedServer(
     var launchTarget: String? = null
     try {
         downloadFileToDocument(context, serverFolder, info, onProgress)
-        if (selectedCore == "Forge" || selectedCore == "NeoForge") {
+        if (selectedCore == "Quilt") {
+            onProgress(0.9f, "正在运行 Quilt 官方安装器，下载服务端和 libraries 依赖可能需要几分钟……")
+            launchTarget = withContext(Dispatchers.IO) {
+                try {
+                    val directory = resolveServerDirectory(context, treeUri, folderName)
+                    runQuiltInstaller(context, directory, info.fileName, version, loaderVersion) { line ->
+                        if (line.isNotBlank()) kotlinx.coroutines.runBlocking { onProgress(0.95f, "Quilt 安装器：" + line.take(120)) }
+                    }
+                } finally {
+                    serverFolder.findFile(info.fileName)?.delete()
+                }
+            }
+        } else if (selectedCore == "Forge" || selectedCore == "NeoForge") {
             onProgress(0.9f, "正在运行 $selectedCore 安装器，下载依赖可能需要几分钟……")
             launchTarget = withContext(Dispatchers.IO) {
                 try {
@@ -2286,7 +2326,7 @@ private suspend fun downloadSelectedServer(
             put("core", selectedCore)
             put("minecraftVersion", version)
             if (selectedCore == "Paper") put("build", buildId)
-            if (selectedCore != "Vanilla" && selectedCore != "Paper") put("loaderVersion", loaderVersion)
+            if (selectedCore !in listOf("Vanilla", "Paper", "CatServer")) put("loaderVersion", loaderVersion)
             val target = launchTarget
             if (target != null) put("launchTarget", target)
             put("jarFile", target ?: info.fileName)
