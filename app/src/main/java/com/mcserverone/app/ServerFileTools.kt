@@ -127,7 +127,7 @@ internal fun ServerFileManagerScreen(
                     context.contentResolver.openOutputStream(uri, "wt")?.use { output -> input.copyTo(output) }
                         ?: throw IOException("无法写入导出目标")
                 } ?: throw IOException("无法读取源文件")
-                error = "已导出：§{source.name}"
+                error = "已导出：${source.name}"
             } catch (e: Exception) { error = e.message ?: "导出失败" }
         }
         exportFile = null
@@ -142,7 +142,7 @@ internal fun ServerFileManagerScreen(
                 else onBack()
             }) { Text(if (selected != null || path.isNotEmpty()) "返回" else "关闭") }
         }
-        Text("路径：/§{path.joinToString("/")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("路径：/${path.joinToString("/")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("只读模式：仅支持浏览、文本预览和导出，不会修改服务器文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
@@ -159,7 +159,7 @@ internal fun ServerFileManagerScreen(
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text((if (file.isDirectory) "📁 " else "📄 ") + name, fontWeight = FontWeight.Medium)
-                                Text(if (file.isDirectory) "文件夹" else "§{size} 字节", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (file.isDirectory) "文件夹" else "${size} 字节", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             if (!file.isDirectory) TextButton(onClick = { exportFile = file; exportLauncher.launch(name) }) { Text("导出") }
                         }
