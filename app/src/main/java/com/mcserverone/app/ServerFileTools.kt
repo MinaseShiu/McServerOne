@@ -63,7 +63,7 @@ private fun resolveChildDirectory(root: DocumentFile, segments: List<String>): D
 }
 
 private fun isEditableTextFile(name: String?): Boolean =
-    name?.substringAfterLast('.', "")?.lowercase() in setOf("txt", "properties", "json", "yml", "yaml", "conf", "cfg", "log", "md", "xml")
+    name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("txt", "properties", "json", "yml", "yaml", "conf", "cfg", "log", "md", "xml") } == true
 
 private fun readDocumentText(context: Context, file: DocumentFile): String {
     if (file.length() > 1024L * 1024L) throw IOException("文件超过 1 MB，暂不支持在应用内编辑")
@@ -302,7 +302,7 @@ internal fun ServerSettingsScreen(
                 fun walk(dir: DocumentFile, depth: Int) {
                     dir.listFiles().forEach { file ->
                         if (file.isDirectory && depth < 3 && file.name !in setOf("world", "logs", "libraries", "cache")) walk(file, depth + 1)
-                        else if (file.isFile && file.name?.substringAfterLast('.', "")?.lowercase() in setOf("properties", "yml", "yaml", "json", "txt", "conf", "cfg")) result.add(file)
+                        else if (file.isFile && file.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "json", "txt", "conf", "cfg") } == true) result.add(file)
                     }
                 }
                 walk(base, 0)
