@@ -93,59 +93,31 @@ internal fun ServerFileManagerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val locked = isServerInstanceLocked(instanceId)
     var root by remember(treeUri, folderName) { mutableStateOf<DocumentFile?>(null) }
-    var path by remember { mutableStateOf<List<String>>(emptyList()) }
-    var entries by remember { mutableStateOf<List<DocumentFile>>(emptyList()) }
-    var current by remember { mutableStateOf<DocumentFile?>(null) }
-    var refresh by remember { mutableStateOf(0) }
+    var path by remember(treeUri, folderName) { mutableStateOf<List<String>>(emptyList()) }
+    var entries by remember { mutableStateOf<List<Pair<DocumentFile, Pair<String, Long>>>>(emptyList()) }
+    var selected by remember { mutableStateOf<DocumentFile?>(null) }
+    var preview by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var selectedFile by remember { mutableStateOf<DocumentFile?>(null) }
-    var editorText by remember { mutableStateOf("") }
-    var showNewFolder by remember { mutableStateOf(false) }
-    var newFolderName by remember { mutableStateOf("") }
-    var showNewFile by remember { mutableStateOf(false) }
-    var newFileName by remember { mutableStateOf("") }
-    var pendingDelete by remember { mutableStateOf<DocumentFile?>(null) }
     var exportFile by remember { mutableStateOf<DocumentFile?>(null) }
 
     LaunchedEffect(treeUri, folderName) {
-        root = null
+        root = null; path = emptyList(); selected = null; preview = null
         if (treeUri != null) {
-            try {
-                root = withContext(Dispatchers.IO) { locateInstanceFolder(context, treeUri, folderName) }
-                error = null
-            } catch (e: Exception) { error = e.message ?: "无法打开实例目录" }
+            try { root = withContext(Dispatchers.IO) { locateInstanceFolder(context, treeUri, folderName) }; error = null }
+            catch (e: Exception) { error = e.message ?: "无法打开实例目录" }
         } else error = "请先选择服务器存储位置"
     }
-    LaunchedEffect(root, path, refresh) {
-        val base = root
-        if (base != null) {
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    val directory = resolveChildDirectory(base, path)
-                    directory to directory.listFiles().sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { it.name?.lowercase().orEmpty() }))
-                }
-                current = result.first
-                entries = result.second
-                error = null
-            } catch (e: Exception) { error = e.message ?: "读取目录失败" }
-        }
-    }
-
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && !locked) {
-            try {
-                val name = documentDisplayName(context, uri).replace("/", "_").replace("\\", "_")
-                val target = current?.createFile("application/octet-stream", name)
-                    ?: throw IOException("无法在当前目录创建文件（可能重名）")
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    context.contentResolver.openOutputStream(target.uri, "wt")?.use { output -> input.copyTo(output) }
-                        ?: throw IOException("无法写入目标文件")
-                } ?: throw IOException("无法读取导入文件")
-                refresh++
-            } catch (e: Exception) { error = e.message ?: "导入失败" }
-        }
+    LaunchedEffect(root, path) {
+        val base = root ?: return@LaunchedEffect
+        try {
+            entries = withContext(Dispatchers.IO) {
+                resolveChildDirectory(base, path).listFiles().map { file ->
+                    file to (file.name.orEmpty() to if (file.isFile) file.length() else 0L)
+                }.sortedWith(compareBy({ !it.first.isDirectory }, { it.second.first.lowercase() }))
+            }
+            error = null
+        } catch (e: Exception) { error = e.message ?: "读取目录失败" }
     }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val source = exportFile
@@ -155,120 +127,64 @@ internal fun ServerFileManagerScreen(
                     context.contentResolver.openOutputStream(uri, "wt")?.use { output -> input.copyTo(output) }
                         ?: throw IOException("无法写入导出目标")
                 } ?: throw IOException("无法读取源文件")
-                error = "已导出：${source.name}"
+                error = "已导出：§{source.name}"
             } catch (e: Exception) { error = e.message ?: "导出失败" }
         }
         exportFile = null
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (selectedFile == null) "文件管理器" else selectedFile?.name ?: "文件编辑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(if (selected == null) "文件管理器（只读）" else selected?.name ?: "文件预览", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             TextButton(onClick = {
-                if (selectedFile != null) selectedFile = null
+                if (selected != null) { selected = null; preview = null }
                 else if (path.isNotEmpty()) path = path.dropLast(1)
                 else onBack()
-            }) { Text(if (selectedFile != null || path.isNotEmpty()) "返回" else "关闭") }
+            }) { Text(if (selected != null || path.isNotEmpty()) "返回" else "关闭") }
         }
-        Text("路径：/${path.joinToString("/")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (locked) Text("服务器正在启动或在线：当前实例文件只读，不能新建、导入、删除或保存。", color = MaterialTheme.colorScheme.error)
+        Text("路径：/§{path.joinToString("/")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("只读模式：仅支持浏览、文本预览和导出，不会修改服务器文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-        if (selectedFile != null) {
-            OutlinedTextField(
-                value = editorText, onValueChange = { editorText = it },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                label = { Text("文件内容") }, minLines = 8
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !locked, onClick = {
-                    try {
-                        if (isServerInstanceLocked(instanceId)) throw IOException("服务器已启动，禁止修改文件")
-                        writeDocumentText(context, selectedFile!!, editorText)
-                        error = "保存成功"
-                    } catch (e: Exception) { error = e.message ?: "保存失败" }
-                }) { Text("保存文件") }
-                OutlinedButton(onClick = { exportFile = selectedFile; exportLauncher.launch(selectedFile?.name ?: "server-file.txt") }) { Text("导出") }
-            }
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = !locked && current != null, onClick = { showNewFolder = true }) { Text("新建文件夹") }
-                OutlinedButton(enabled = !locked && current != null, onClick = { showNewFile = true }) { Text("新建文件") }
-                OutlinedButton(enabled = !locked && current != null, onClick = { importLauncher.launch(arrayOf("*/*")) }) { Text("导入文件") }
-            }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(entries, key = { it.uri.toString() }) { item ->
+        if (selected == null) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(entries, key = { it.first.uri.toString() }) { entry ->
+                    val file = entry.first
+                    val name = entry.second.first
+                    val size = entry.second.second
                     Card(Modifier.fillMaxWidth().clickable {
-                        if (item.isDirectory) path = path + (item.name ?: return@clickable)
-                        else {
-                            try {
-                                editorText = readDocumentText(context, item)
-                                selectedFile = item
-                                error = null
-                            } catch (e: Exception) { error = e.message ?: "文件无法作为文本打开" }
-                        }
+                        if (file.isDirectory) path = path + name
+                        else selected = file
                     }) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
-                                Text((if (item.isDirectory) "📁 " else "📄 ") + (item.name ?: "(未命名)"), fontWeight = FontWeight.Medium)
-                                Text(if (item.isDirectory) "文件夹" else "${item.length()} 字节", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text((if (file.isDirectory) "📁 " else "📄 ") + name, fontWeight = FontWeight.Medium)
+                                Text(if (file.isDirectory) "文件夹" else "§{size} 字节", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (!item.isDirectory) {
-                                TextButton(onClick = { exportFile = item; exportLauncher.launch(item.name ?: "server-file") }) { Text("导出") }
-                                TextButton(enabled = !locked, onClick = { pendingDelete = item }) { Text("删除") }
-                            }
+                            if (!file.isDirectory) TextButton(onClick = { exportFile = file; exportLauncher.launch(name) }) { Text("导出") }
                         }
                     }
                 }
             }
+        } else {
+            LaunchedEffect(selected) {
+                val file = selected ?: return@LaunchedEffect
+                val extension = file.name?.substringAfterLast('.', "")?.lowercase()
+                preview = if (extension in setOf("txt", "properties", "json", "yml", "yaml", "conf", "cfg", "log", "md", "xml") && file.length() <= 1024L * 1024L) {
+                    try { withContext(Dispatchers.IO) { readDocumentText(context, file) } }
+                    catch (e: Exception) { error = e.message ?: "读取失败"; null }
+                } else null
+            }
+            if (preview != null) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                    item { Text(preview.orEmpty(), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(8.dp)) }
+                }
+            } else Text("此文件类型不支持预览，或文件超过 1 MB。可导出后使用其他应用查看。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = { exportFile = selected; exportLauncher.launch(selected?.name ?: "server-file") }, modifier = Modifier.fillMaxWidth()) {
+                Text("导出文件")
+            }
         }
     }
-
-    if (showNewFolder) AlertDialog(
-        onDismissRequest = { showNewFolder = false },
-        title = { Text("新建文件夹") },
-        text = { OutlinedTextField(newFolderName, { newFolderName = it }, label = { Text("文件夹名称") }, singleLine = true) },
-        confirmButton = { Button(onClick = {
-            val name = newFolderName.trim()
-            try {
-                if (isServerInstanceLocked(instanceId)) throw IOException("服务器正在运行，不能修改文件")
-                if (name.isBlank() || name in listOf(".", "..") || name.contains("/") || name.contains("\\")) throw IOException("文件夹名称无效")
-                if (current?.findFile(name) != null || current?.createDirectory(name) == null) throw IOException("创建失败或名称已存在")
-                showNewFolder = false; newFolderName = ""; refresh++
-            } catch (e: Exception) { error = e.message }
-        }) { Text("创建") } },
-        dismissButton = { TextButton(onClick = { showNewFolder = false }) { Text("取消") } }
-    )
-    if (showNewFile) AlertDialog(
-        onDismissRequest = { showNewFile = false },
-        title = { Text("新建文本文件") },
-        text = { OutlinedTextField(newFileName, { newFileName = it }, label = { Text("文件名，例如 notes.txt") }, singleLine = true) },
-        confirmButton = { Button(onClick = {
-            val name = newFileName.trim()
-            try {
-                if (isServerInstanceLocked(instanceId)) throw IOException("服务器正在运行，不能修改文件")
-                if (name.isBlank() || name in listOf(".", "..") || name.contains("/") || name.contains("\\")) throw IOException("文件名无效")
-                val file = current?.createFile("application/octet-stream", name) ?: throw IOException("创建失败或名称已存在")
-                writeDocumentText(context, file, "")
-                showNewFile = false; newFileName = ""; refresh++
-            } catch (e: Exception) { error = e.message }
-        }) { Text("创建") } },
-        dismissButton = { TextButton(onClick = { showNewFile = false }) { Text("取消") } }
-    )
-    pendingDelete?.let { file -> AlertDialog(
-        onDismissRequest = { pendingDelete = null },
-        title = { Text("删除文件？") },
-        text = { Text("确定删除 ${file.name}？此操作无法撤销。") },
-        confirmButton = { Button(onClick = {
-            try {
-                if (isServerInstanceLocked(instanceId)) throw IOException("服务器正在运行，禁止删除文件")
-                if (!file.delete()) throw IOException("存储提供程序拒绝删除")
-                refresh++; error = "文件已删除"
-            } catch (e: Exception) { error = e.message }
-            pendingDelete = null
-        }) { Text("删除") } },
-        dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } }
-    ) }
 }
 
 @Composable
