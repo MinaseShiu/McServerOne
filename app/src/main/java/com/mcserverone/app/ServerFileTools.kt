@@ -315,8 +315,8 @@ internal fun ServerFileManagerScreen(
                     (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { -it / 14 })
             },
             label = "nested-page-transition"
-        ) {
-            if (selected == null) {
+        ) { page ->
+            if (page.startsWith("directory:")) {
             if (root == null) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -584,8 +584,8 @@ internal fun ServerSettingsScreen(
                     (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { -it / 14 })
             },
             label = "nested-page-transition"
-        ) {
-            if (selected == null) {
+        ) { page ->
+            if (page == "settings-list") {
             if (isLoadingSettings && files.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
