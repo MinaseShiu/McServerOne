@@ -53,6 +53,17 @@ internal fun runLoaderInstaller(
         } catch (_: InterruptedException) {
         }
     }.apply { isDaemon = true; start() }
+    val heartbeatStopped = java.util.concurrent.atomic.AtomicBoolean(false)
+    val heartbeat = Thread {
+        var elapsedSeconds = 15
+        while (!heartbeatStopped.get()) {
+            try { Thread.sleep(15000) } catch (_: InterruptedException) { break }
+            if (!heartbeatStopped.get()) {
+                onLine("安装器仍在运行约 ${elapsedSeconds} 秒；正在下载或处理服务端依赖，当前没有新的安装器日志。")
+                elapsedSeconds += 15
+            }
+        }
+    }.apply { isDaemon = true; start() }
     try {
         process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
             lines.forEach { line ->
@@ -67,6 +78,8 @@ internal fun runLoaderInstaller(
         if (timedOut.get()) throw IOException("安装器运行超过 30 分钟，已终止。最后输出：${outputTail.toString().takeLast(2500)}")
         if (exit != 0) throw IOException("安装器退出码 $exit。最后输出：${outputTail.toString().takeLast(2500).ifBlank { "安装器没有输出错误信息" }}")
     } finally {
+        heartbeatStopped.set(true)
+        heartbeat.interrupt()
         watchdog.interrupt()
         process.destroy()
     }
@@ -108,8 +121,18 @@ internal fun runQuiltInstaller(
     val process = builder.start()
     val watchdog = Thread {
         try {
-            if (!process.waitFor(30, TimeUnit.MINUTES)) process.destroyForcibly()
+            if (!process.waitFor(30, TimeUnit.MINUTES)) { timedOut.set(true); process.destroyForcibly() }
         } catch (_: InterruptedException) {
+        }
+    }.apply { isDaemon = true; start() }
+    val heartbeat = Thread {
+        var elapsedSeconds = 15
+        while (!heartbeatStopped.get()) {
+            try { Thread.sleep(15000) } catch (_: InterruptedException) { break }
+            if (!heartbeatStopped.get()) {
+                onLine("Quilt 安装器仍在运行约 ${elapsedSeconds} 秒；正在下载服务端或 libraries 依赖。")
+                elapsedSeconds += 15
+            }
         }
     }.apply { isDaemon = true; start() }
     try {
@@ -117,8 +140,11 @@ internal fun runQuiltInstaller(
             lines.forEach { onLine(it) }
         }
         val exit = process.waitFor()
+        if (timedOut.get()) throw IOException("Quilt 安装器运行超过 30 分钟，已终止。")
         if (exit != 0) throw IOException("Quilt 安装器退出码 $exit")
     } finally {
+        heartbeatStopped.set(true)
+        heartbeat.interrupt()
         watchdog.interrupt()
         process.destroy()
     }
