@@ -211,13 +211,29 @@ private fun MCServerOneHome(
     var resumeRefreshToken by remember { mutableStateOf(0) }
     var manualRefreshToken by remember { mutableStateOf(0) }
     var isManualRefreshPending by remember { mutableStateOf(false) }
-    var selectedTreeUri by remember { mutableStateOf<Uri?>(null) }
+    val savedTreeUriAtLaunch = remember { preferences.getString("selected_tree_uri", null) }
+    val hasSavedStoragePermission = remember(savedTreeUriAtLaunch) {
+        !savedTreeUriAtLaunch.isNullOrBlank() && runCatching {
+            context.contentResolver.persistedUriPermissions.any {
+                it.uri.toString() == savedTreeUriAtLaunch && (it.isReadPermission || it.isWritePermission)
+            }
+        }.getOrDefault(false)
+    }
+    var selectedTreeUri by remember {
+        mutableStateOf(if (hasSavedStoragePermission) Uri.parse(savedTreeUriAtLaunch) else null)
+    }
     var status by remember { mutableStateOf("欢迎使用 MC Server One。先选择服务器文件的保存位置。") }
-    var isReady by remember { mutableStateOf(false) }
-    var isRestoringStorage by remember { mutableStateOf(false) }
-    var hasServerFolder by remember { mutableStateOf(false) }
-    var hasServerJar by remember { mutableStateOf(false) }
-    var detectedJarName by remember { mutableStateOf<String?>(null) }
+    var isReady by remember { mutableStateOf(hasSavedStoragePermission) }
+    var isRestoringStorage by remember { mutableStateOf(hasSavedStoragePermission) }
+    var hasServerFolder by remember {
+        mutableStateOf(preferences.getBoolean("instance_has_folder_${preferences.getString("selected_instance", "")}", false))
+    }
+    var hasServerJar by remember {
+        mutableStateOf(preferences.getBoolean("instance_has_jar_${preferences.getString("selected_instance", "")}", false))
+    }
+    var detectedJarName by remember {
+        mutableStateOf(preferences.getString("instance_jar_name_${preferences.getString("selected_instance", "")}", null))
+    }
     var installedCore by remember { mutableStateOf<String?>(null) }
     var installedVersion by remember { mutableStateOf<String?>(null) }
     // Which instance installedVersion was loaded for; it lags behind quick instance switches.
@@ -352,9 +368,12 @@ private fun MCServerOneHome(
             if (hasPersistedAccess) {
                 selectedTreeUri = savedUri
                 isRestoringStorage = true
-                isReady = false
+                isReady = true
                 status = "已恢复服务器存储位置，正在同步实例文件夹…"
             } else {
+                selectedTreeUri = null
+                isReady = false
+                isRestoringStorage = false
                 preferences.edit().remove("selected_tree_uri").apply()
                 status = "原存储位置的系统授权已失效，请重新选择保存位置。"
             }
@@ -526,6 +545,11 @@ private fun MCServerOneHome(
             hasServerFolder = basicState.first
             hasServerJar = basicState.second
             detectedJarName = basicState.third
+            preferences.edit()
+                .putBoolean("instance_has_folder_$dataInstanceId", basicState.first)
+                .putBoolean("instance_has_jar_$dataInstanceId", basicState.second)
+                .putString("instance_jar_name_$dataInstanceId", basicState.third)
+                .apply()
             val metadata = folderState.second
             val recordedCore = metadata?.optString("core")?.takeIf { it.isNotBlank() }
             val recordedVersion = metadata?.optString("minecraftVersion")?.takeIf { it.isNotBlank() }
@@ -822,6 +846,13 @@ private fun MCServerOneHome(
         )
     }
 
+    val appVersionName = remember {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
+        } catch (error: Exception) {
+            "?"
+        }
+    }
     val detailPageScrollState = rememberScrollState()
 
     Scaffold(
@@ -1039,6 +1070,8 @@ private fun MCServerOneHome(
                     }
                 }
             }
+                Spacer(Modifier.height(8.dp))
+                Text("MC Server One · Android Edition · v$appVersionName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (tab == "detail") {
@@ -1584,6 +1617,8 @@ private fun MCServerOneHome(
                     Text("当前可安装 Vanilla、Paper、Fabric、Forge 与 NeoForge；Quilt 需要安装器引擎，暂未开放。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+                Spacer(Modifier.height(8.dp))
+                Text("MC Server One · Android Edition · v$appVersionName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (createInstanceDialog) {
@@ -1749,15 +1784,6 @@ private fun MCServerOneHome(
             )
         }
 
-        Spacer(Modifier.height(8.dp))
-        val appVersionName = remember {
-            try {
-                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
-            } catch (error: Exception) {
-                "?"
-            }
-        }
-        Text("MC Server One · Android Edition · v$appVersionName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     }
     }
