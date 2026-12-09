@@ -206,7 +206,10 @@ private val configKeyTranslations = mapOf(
     "max-tick-time" to "单刻最大耗时", "enable-status" to "显示服务器状态",
     "hide-online-players" to "隐藏在线玩家列表", "prevent-proxy-connections" to "阻止代理连接",
     "enforce-whitelist" to "强制执行白名单", "accepts-transfers" to "接受玩家转移",
-    "use-native-transport" to "使用原生网络传输", "enabled" to "启用"
+    "use-native-transport" to "使用原生网络传输", "enabled" to "启用",
+    "uuid" to "玩家 UUID", "name" to "玩家名称", "level" to "管理员权限等级",
+    "bypassesPlayerLimit" to "可绕过玩家人数限制", "permission-level" to "权限等级",
+    "max-players" to "最大玩家数", "online-mode" to "正版身份验证"
 )
 private fun translatedConfigKey(key: String): String = configKeyTranslations[key.trim().trim('"')] ?: key.trim().trim('"')
 
