@@ -509,8 +509,6 @@ internal fun ServerSettingsScreen(
     var playerNameInput by remember(selected) { mutableStateOf("") }
     var addingPlayer by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val listScrollState = rememberLazyListState()
-    val editorScrollState = rememberLazyListState()
     val locked = isServerInstanceLocked(instanceId)
 
     LaunchedEffect(treeUri, folderName) {
