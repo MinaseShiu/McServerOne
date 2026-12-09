@@ -472,6 +472,13 @@ private val configKeyTranslations = mapOf(
     // ops.json / whitelist.json / user cache
     "uuid" to "玩家 UUID",
     "name" to "玩家名称",
+    "ops" to "操作员（OP）：拥有管理服务器权限的玩家名单",
+    "op" to "操作员：拥有服务器管理权限的玩家",
+    "whitelist" to "白名单：仅允许名单中的玩家加入",
+    "banned-players" to "封禁玩家名单：禁止指定玩家加入",
+    "banned-ips" to "封禁 IP 名单：禁止指定网络地址连接",
+    "players" to "玩家列表",
+    "operators" to "操作员列表",
     "level" to "管理员权限等级",
     "bypassesplayerlimit" to "可绕过服务器人数限制",
     "permission-level" to "权限等级",
