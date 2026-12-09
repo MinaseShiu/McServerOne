@@ -1421,6 +1421,7 @@ private fun MCServerOneHome(
                     showReplaceCoreDialog = false
                 } catch (error: Exception) {
                     status = "安装失败：${error.message ?: "网络或存储错误"}"
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                 } finally {
                     isDownloading = false
                 }
@@ -2314,11 +2315,17 @@ private suspend fun downloadSelectedServer(
                 throw IOException("$selectedCore $version 需要 Java $installerJavaMajor；当前 Android 运行环境暂不支持该 Java 版本。")
             }
             onProgress(0.82f, "正在检查 $selectedCore 安装器所需的 Java $installerJavaMajor……")
-            val javaReady = runCatching { verifyInstalledJava(context, installerJavaMajor) }.getOrNull()
+            val javaReady = withContext(Dispatchers.IO) {
+                runCatching { verifyInstalledJava(context, installerJavaMajor) }.getOrNull()
+            }
             if (javaReady == null) {
                 onProgress(0.83f, "尚未安装 Java $installerJavaMajor，正在自动下载并配置 Android ARM64 运行环境……")
-                installJavaRuntime(context, installerJavaMajor) { value, message ->
-                    onProgress(0.83f + value.coerceIn(0f, 1f) * 0.07f, message)
+                withContext(Dispatchers.IO) {
+                    installJavaRuntime(context, installerJavaMajor) { value, message ->
+                        kotlinx.coroutines.runBlocking {
+                            onProgress(0.83f + value.coerceIn(0f, 1f) * 0.07f, message)
+                        }
+                    }
                 }
             }
             onProgress(0.91f, "正在运行 $selectedCore 官方安装器并下载依赖，请稍候……")
