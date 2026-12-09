@@ -18,11 +18,26 @@ class ForgeCatalogTest {
         assertEquals(listOf("1.20.1", "1.12.2", "1.9", "1.7.10"), sorted)
     }
 
+    @Test fun forgeCoordinatesComeFromPublishedMavenMetadata() {
+        val coordinates = listOf(
+            "1.7.10-10.13.4.1614-1.7.10",
+            "1.12.2-14.23.5.2860",
+            "1.20.1-47.4.0"
+        )
+        val versions = forgeVersionsByMinecraft(coordinates)
+        assertEquals(listOf("14.23.5.2860"), versions["1.12.2"])
+        assertEquals(listOf("10.13.4.1614-1.7.10"), versions["1.7.10"])
+        assertEquals("1.7.10-10.13.4.1614-1.7.10",
+            resolveForgeMavenCoordinate("1.7.10", "10.13.4.1614-1.7.10", coordinates))
+        assertEquals("1.20.1-47.4.0",
+            resolveForgeMavenCoordinate("1.20.1", "47.4.0", coordinates))
+        assertEquals(null, resolveForgeMavenCoordinate("1.20.1", "missing", coordinates))
+    }
+
     @Test fun installerUrlsFollowSource() {
-        val official = ServerCoreCatalog.installerArtifact("Forge", "1.12.2", "14.23.5.2860", "official")
-        assertEquals("https://maven.minecraftforge.net/net/minecraftforge/forge/1.12.2-14.23.5.2860/forge-1.12.2-14.23.5.2860-installer.jar", official.url)
         val mirror = ServerCoreCatalog.installerArtifact("NeoForge", "1.21.1", "21.1.172", "bmclapi")
         assertEquals("https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/21.1.172/neoforge-21.1.172-installer.jar", mirror.url)
+        assertEquals("https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.172/neoforge-21.1.172-installer.jar", mirror.fallbackUrl)
         val neoForge26 = ServerCoreCatalog.installerArtifact("NeoForge", "26.1", "26.1.3", "official")
         assertEquals("https://maven.neoforged.net/releases/net/neoforged/neoforge/26.1.3/neoforge-26.1.3-installer.jar", neoForge26.url)
     }
