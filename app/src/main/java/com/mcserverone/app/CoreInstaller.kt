@@ -119,6 +119,8 @@ internal fun runQuiltInstaller(
     ).directory(directory).redirectErrorStream(true)
     configureJavaEnvironment(context, builder.environment(), runtime, home, temp, isJava8Runtime(runtime)) { }
     val process = builder.start()
+    val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+    val heartbeatStopped = java.util.concurrent.atomic.AtomicBoolean(false)
     val watchdog = Thread {
         try {
             if (!process.waitFor(30, TimeUnit.MINUTES)) { timedOut.set(true); process.destroyForcibly() }
