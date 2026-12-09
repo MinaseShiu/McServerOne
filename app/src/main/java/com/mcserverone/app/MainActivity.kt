@@ -362,7 +362,7 @@ private fun MCServerOneHome(
                         val metadata = withContext(Dispatchers.IO) {
                             val root = DocumentFile.fromTreeUri(context, tree)
                             val server = root?.findFile("MC Server One")?.findFile("servers")?.findFile(folder)
-                            val jarNames = server?.listFiles()?.filter { it.isFile && it.name?.endsWith(".jar", true) == true }?.mapNotNull { it.name }.orEmpty()
+                            val jarNames = server?.listFiles()?.filter { it.isFile && it.name?.endsWith(".jar", true) == true && it.name?.contains("installer", true) != true }?.mapNotNull { it.name }.orEmpty()
                             val info = server?.findFile("server-info.json")?.let { file ->
                                 context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { JSONObject(it.readText()) }
                             }
@@ -556,7 +556,7 @@ private fun MCServerOneHome(
                 val folderName = preferences.getString("instance_folder_$dataInstanceId", dataInstanceId) ?: dataInstanceId
                 val serverFolder = serversFolder?.findFile(folderName)
                 val jarNames = serverFolder?.listFiles()
-                    ?.filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
+                    ?.filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true && it.name?.contains("installer", ignoreCase = true) != true }
                     ?.mapNotNull { it.name }
                     .orEmpty()
                 val metadata = serverFolder?.findFile("server-info.json")?.let { file ->
@@ -2330,7 +2330,7 @@ private suspend fun downloadSelectedServer(
                         if (line.isNotBlank()) kotlinx.coroutines.runBlocking { onProgress(-1f, "Quilt 安装器（已用 ${(System.currentTimeMillis() - installStartedAt) / 1000} 秒）：" + line.take(120)) }
                     }
                 } finally {
-                    serverFolder.findFile(info.fileName)?.delete()
+                    removeInstallerFiles(context, treeUri, folderName, serverFolder, info.fileName)
                 }
             }
         } else if (selectedCore == "Forge" || selectedCore == "NeoForge") {
@@ -2342,7 +2342,7 @@ private suspend fun downloadSelectedServer(
                         if (line.isNotBlank()) kotlinx.coroutines.runBlocking { onProgress(-1f, "安装器（已用 ${(System.currentTimeMillis() - installStartedAt) / 1000} 秒）：" + line.take(120)) }
                     }
                 } finally {
-                    serverFolder.findFile(info.fileName)?.delete()
+                    removeInstallerFiles(context, treeUri, folderName, serverFolder, info.fileName)
                 }
             }
         }
@@ -2381,6 +2381,18 @@ private suspend fun downloadSelectedServer(
         throw error
     }
     return (launchTarget ?: info.fileName) + "（" + info.versionLabel + "）"
+}
+
+/** The installer is only needed once; delete it (and its side logs) so it is never mistaken for the server core. */
+private fun removeInstallerFiles(context: Context, treeUri: Uri, folderName: String, serverFolder: DocumentFile, installerName: String) {
+    try {
+        val directory = resolveServerDirectory(context, treeUri, folderName)
+        File(directory, installerName).delete()
+        File(directory, "$installerName.log").delete()
+    } catch (_: Exception) { }
+    // Fall back to the storage provider if the direct delete did not work.
+    serverFolder.findFile(installerName)?.delete()
+    serverFolder.findFile("$installerName.log")?.delete()
 }
 
 private fun getVanillaVersions(): List<String> {
