@@ -277,6 +277,10 @@ private fun MCServerOneHome(
     var core by remember { mutableStateOf("Vanilla") }
     var isDownloading by remember { mutableStateOf(false) }
     var installFailureMessage by remember { mutableStateOf<String?>(null) }
+    // The instance a core download/install is running for, and the instance the downloads page targets.
+    // They are independent of the home-page selection so installing for B never disturbs a running A.
+    var downloadingInstanceId by remember { mutableStateOf<String?>(null) }
+    var downloadTargetId by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var javaRuntimeStatus by remember { mutableStateOf("正在检测 Java 环境…") }
     var isInstallingJava by remember { mutableStateOf(false) }
@@ -532,8 +536,18 @@ private fun MCServerOneHome(
         }
     }
 
-    LaunchedEffect(selectedTreeUri, selectedInstanceId, configInstanceId, selectedTab) {
-        val dataInstanceId = if (selectedTab == "detail") configInstanceId else selectedInstanceId
+    val downloadInstanceId = downloadTargetId ?: selectedInstanceId
+    val homeDownloadBusy = isDownloading && downloadingInstanceId == selectedInstanceId
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != "downloads" && !isDownloading) downloadTargetId = null
+    }
+
+    LaunchedEffect(selectedTreeUri, selectedInstanceId, configInstanceId, downloadInstanceId, selectedTab) {
+        val dataInstanceId = when (selectedTab) {
+            "detail" -> configInstanceId
+            "downloads" -> downloadInstanceId
+            else -> selectedInstanceId
+        }
         // Immediately switch the displayed metadata to this instance's cache; never show the
         // previous instance's version while the SAF directory scan is still running.
         installedVersionOwner = dataInstanceId
@@ -944,7 +958,7 @@ private fun MCServerOneHome(
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
                 Card(
-                    modifier = Modifier.weight(2f).clickable(enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { showInstanceSheet = true },
+                    modifier = Modifier.weight(2f).clickable(enabled = isReady && instanceIds.isNotEmpty() && !homeDownloadBusy) { showInstanceSheet = true },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = MaterialTheme.shapes.large
                 ) {
@@ -1030,7 +1044,7 @@ private fun MCServerOneHome(
                             Text("正在准备实例目录…", color = MaterialTheme.colorScheme.onPrimaryContainer)
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
-                        isDownloading -> {
+                        homeDownloadBusy -> {
                             Text("正在下载服务器核心", color = MaterialTheme.colorScheme.onPrimaryContainer)
                             if (progress < 0f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
@@ -1058,7 +1072,7 @@ private fun MCServerOneHome(
                         !hasServerJar -> {
                             Text("等待安装服务端核心", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text("实例目录已就绪。选择 Minecraft 版本和核心类型后即可下载。", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Button(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth()) {
+                            Button(onClick = { downloadTargetId = null; selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth()) {
                                 Text("选择版本并下载核心")
                             }
                         }
@@ -1127,7 +1141,7 @@ private fun MCServerOneHome(
                                         context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
                                     } else startCurrentServer()
                                 },
-                                enabled = !isDownloading && !isCheckingDirectory,
+                                enabled = !homeDownloadBusy && !isCheckingDirectory,
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                                     containerColor = if (ServerRuntimeState.running || ServerRuntimeState.starting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
@@ -1180,7 +1194,7 @@ private fun MCServerOneHome(
                         else if (ServerRuntimeState.activeInstanceId != null) "其他实例运行中：" + (preferences.getString("instance_name_${ServerRuntimeState.activeInstanceId}", ServerRuntimeState.activeInstanceId) ?: ServerRuntimeState.activeInstanceId)
                         else "当前实例未运行"
                     )
-                    OutlinedButton(onClick = { selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (detailHasJar) "更换服务端核心" else "前往下载服务端核心") }
+                    OutlinedButton(onClick = { downloadTargetId = configInstanceId; selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (detailHasJar) "更换服务端核心" else "前往下载服务端核心") }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -1227,12 +1241,12 @@ private fun MCServerOneHome(
                     Text("实例管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     OutlinedButton(
                         onClick = { selectedTab = "files" },
-                        enabled = isReady && hasServerFolder && !isDownloading,
+                        enabled = isReady && hasServerFolder && !homeDownloadBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("打开文件管理器") }
                     OutlinedButton(
                         onClick = { selectedTab = "serverSettings" },
-                        enabled = isReady && hasServerFolder && !isDownloading,
+                        enabled = isReady && hasServerFolder && !homeDownloadBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("打开服务器设置") }
                     Text("文件管理器支持浏览目录、文本文件编辑、导入、导出、新建和删除。服务器设置直接编辑实例目录中的配置文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1267,7 +1281,7 @@ private fun MCServerOneHome(
                     Text("管理你的 Minecraft 实例", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Box {
-                    IconButton(onClick = { showServerActionsMenu = true }, enabled = isReady && !isCheckingDirectory && !isDownloading) {
+                    IconButton(onClick = { showServerActionsMenu = true }, enabled = isReady && !isCheckingDirectory && !homeDownloadBusy) {
                         androidx.compose.material3.Icon(Icons.Filled.Add, contentDescription = "创建或删除实例")
                     }
                     DropdownMenu(
@@ -1295,7 +1309,7 @@ private fun MCServerOneHome(
             }
             OutlinedButton(
                 onClick = { if (!isReady) openStoragePicker() else { isManualRefreshPending = true; manualRefreshToken++ } },
-                enabled = !isCheckingDirectory && !isDownloading,
+                enabled = !isCheckingDirectory && !homeDownloadBusy,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (!isReady) "选择服务器存储位置" else if (isManualRefreshPending) "正在同步…" else "刷新服务器列表")
@@ -1393,13 +1407,16 @@ private fun MCServerOneHome(
                 status = "请先选择保存位置。"
                 return
             }
+            val targetInstance = downloadInstanceId
+            showReplaceCoreDialog = false
             scope.launch {
+                downloadingInstanceId = targetInstance
                 isDownloading = true
                 progress = 0f
                 status = if (hasServerJar) "正在更换旧核心并安装 $core……" else "正在查询 $core 版本并下载……"
                 try {
                     val result = downloadSelectedServer(
-                        context, uri, selectedInstanceId, core, selectedVersion, selectedBuildId,
+                        context, uri, downloadInstanceId, core, selectedVersion, selectedBuildId,
                         selectedLoaderVersion, hasServerJar, backupOldCore, downloadSource, customDownloadTemplate
                     ) { value, message ->
                         progress = value
@@ -1411,12 +1428,12 @@ private fun MCServerOneHome(
                     hasServerJar = true
                     installedCore = core
                     installedVersion = selectedVersion
-                    installedVersionOwner = selectedInstanceId
+                    installedVersionOwner = downloadInstanceId
                     installedBuild = if (core == "Paper") selectedBuildId else null
                     preferences.edit()
-                        .putString("mc_core_$selectedInstanceId", core)
-                        .putString("mc_version_$selectedInstanceId", selectedVersion)
-                        .putInt("mc_build_$selectedInstanceId", installedBuild ?: -1)
+                        .putString("mc_core_$downloadInstanceId", core)
+                        .putString("mc_version_$downloadInstanceId", selectedVersion)
+                        .putInt("mc_build_$downloadInstanceId", installedBuild ?: -1)
                         .apply()
                     preloadRevision++
                     detectedJarName = result.substringBefore("（")
@@ -1426,6 +1443,7 @@ private fun MCServerOneHome(
                     installFailureMessage = status
                 } finally {
                     isDownloading = false
+                    downloadingInstanceId = null
                 }
             }
         }
@@ -1546,7 +1564,8 @@ private fun MCServerOneHome(
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (hasServerJar) "替换实例服务端核心" else "下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(if (hasServerJar) "将为当前实例备份现有核心，再安装所选核心。世界、模组、插件和配置文件不会主动删除。" else "选择核心、Minecraft 版本和下载源后，将对应服务端文件安装到 $selectedInstanceId。")
+                Text("目标实例：" + (preferences.getString("instance_name_$downloadInstanceId", downloadInstanceId) ?: downloadInstanceId), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(if (hasServerJar) "将为当前实例备份现有核心，再安装所选核心。世界、模组、插件和配置文件不会主动删除。" else "选择核心、Minecraft 版本和下载源后，将对应服务端文件安装到 $downloadInstanceId。")
                 OutlinedButton(onClick = { selectionSheet = "core" }, enabled = !isDownloading, modifier = Modifier.fillMaxWidth()) {
                     Text("当前核心类型：$core")
                     Spacer(Modifier.weight(1f))
@@ -1796,10 +1815,17 @@ private fun MCServerOneHome(
                                     withContext(Dispatchers.IO) { createServerSkeleton(context, selectedTreeUri!!, newId, cleanName, cleanName) }
                                     val updated = (instanceIds + newId).sorted()
                                     instanceIds = updated
-                                    selectedInstanceId = newId
-                                    instanceName = cleanName
-                                    renameInstanceDraft = cleanName
-                                    preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("selected_instance", newId).putString("instance_name_$newId", cleanName).putString("instance_folder_$newId", cleanName).apply()
+                                    // A running/starting server keeps the home selection; the new instance is
+                                    // only the target of the downloads page.
+                                    val serverBusy = ServerRuntimeState.running || ServerRuntimeState.starting
+                                    if (!serverBusy) {
+                                        selectedInstanceId = newId
+                                        instanceName = cleanName
+                                        renameInstanceDraft = cleanName
+                                    }
+                                    downloadTargetId = newId
+                                    preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("instance_name_$newId", cleanName).putString("instance_folder_$newId", cleanName).apply()
+                                    if (!serverBusy) preferences.edit().putString("selected_instance", newId).apply()
                                     status = "实例 " + cleanName + "（" + newId + "）已创建。"
                                     hasServerFolder = true
                                     selectedTab = "downloads"
