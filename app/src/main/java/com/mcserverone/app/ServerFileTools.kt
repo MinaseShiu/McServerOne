@@ -62,6 +62,9 @@ private fun resolveChildDirectory(root: DocumentFile, segments: List<String>): D
     return current
 }
 
+private fun isEditableTextFile(name: String?): Boolean =
+    name?.substringAfterLast('.', "")?.lowercase() in setOf("txt", "properties", "json", "yml", "yaml", "conf", "cfg", "log", "md", "xml")
+
 private fun readDocumentText(context: Context, file: DocumentFile): String {
     if (file.length() > 1024L * 1024L) throw IOException("文件超过 1 MB，暂不支持在应用内编辑")
     return context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
