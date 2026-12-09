@@ -747,7 +747,7 @@ private fun MCServerOneHome(
 
     BackHandler(enabled = selectedTab != "home" && selectionSheet.isEmpty()) {
         selectedTab = when (selectedTab) {
-            "downloads" -> "detail"
+            "downloads", "files", "serverSettings" -> "detail"
             "detail" -> "instances"
             else -> "home"
         }
