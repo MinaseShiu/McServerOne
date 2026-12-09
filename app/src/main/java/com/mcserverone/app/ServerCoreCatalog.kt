@@ -75,7 +75,8 @@ internal object ServerCoreCatalog {
     }
 
     /** Forge/NeoForge ship an installer JAR (run with --installServer) instead of a ready-made server JAR. */
-    fun installerArtifact(core: String, loaderVersion: String, source: String): ServerCoreArtifact {
+    fun installerArtifact(core: String, minecraftVersion: String, loaderVersion: String, source: String): ServerCoreArtifact {
+        requireSafeVersion(minecraftVersion)
         requireSafeVersion(loaderVersion)
         if (core == "Quilt") {
             if (source != "official") throw IOException("Quilt 当前仅支持官方安装器下载源")
@@ -93,10 +94,13 @@ internal object ServerCoreCatalog {
             "NeoForge" -> "net/neoforged/neoforge" to "neoforge"
             else -> throw IOException("$core 不是安装器类核心")
         }
-        val file = "$prefix-$loaderVersion-installer.jar"
+        // Forge Maven coordinates include both Minecraft and Forge versions.
+        // NeoForge coordinates use the NeoForge version directly.
+        val artifactVersion = if (core == "Forge") "$minecraftVersion-$loaderVersion" else loaderVersion
+        val file = "$prefix-$artifactVersion-installer.jar"
         val base = if (source == "bmclapi") "https://bmclapi2.bangbang93.com/maven"
         else if (core == "Forge") "https://maven.minecraftforge.net" else "https://maven.neoforged.net/releases"
-        return ServerCoreArtifact("$base/$mavenPath/$loaderVersion/$file", file, loaderVersion)
+        return ServerCoreArtifact("$base/$mavenPath/$artifactVersion/$file", file, loaderVersion)
     }
 
 
@@ -207,6 +211,9 @@ internal fun neoForgeMinecraftVersion(neoForgeVersion: String): String? {
     val major = parts.getOrNull(0)?.toIntOrNull() ?: return null
     val minor = parts.getOrNull(1)?.toIntOrNull() ?: return null
     if (major < 20) return null
+    // NeoForge switched to Minecraft's year-based version scheme at 26.1.
+    // 26.1.x targets Minecraft 26.1, not the legacy 1.26.1 format.
+    if (major >= 26) return "$major.$minor"
     return if (minor == 0) "1.$major" else "1.$major.$minor"
 }
 

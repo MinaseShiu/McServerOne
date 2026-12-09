@@ -8,6 +8,8 @@ class ForgeCatalogTest {
         assertEquals("1.21.1", neoForgeMinecraftVersion("21.1.172"))
         assertEquals("1.21", neoForgeMinecraftVersion("21.0.5"))
         assertEquals("1.20.4", neoForgeMinecraftVersion("20.4.80-beta"))
+        assertEquals("26.1", neoForgeMinecraftVersion("26.1.3"))
+        assertEquals("26.1", neoForgeMinecraftVersion("26.1.12-beta"))
         assertEquals(null, neoForgeMinecraftVersion("garbage"))
     }
 
@@ -17,9 +19,11 @@ class ForgeCatalogTest {
     }
 
     @Test fun installerUrlsFollowSource() {
-        val official = ServerCoreCatalog.installerArtifact("Forge", "1.12.2-14.23.5.2860", "official")
+        val official = ServerCoreCatalog.installerArtifact("Forge", "1.12.2", "14.23.5.2860", "official")
         assertEquals("https://maven.minecraftforge.net/net/minecraftforge/forge/1.12.2-14.23.5.2860/forge-1.12.2-14.23.5.2860-installer.jar", official.url)
-        val mirror = ServerCoreCatalog.installerArtifact("NeoForge", "21.1.172", "bmclapi")
+        val mirror = ServerCoreCatalog.installerArtifact("NeoForge", "1.21.1", "21.1.172", "bmclapi")
         assertEquals("https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/21.1.172/neoforge-21.1.172-installer.jar", mirror.url)
+        val neoForge26 = ServerCoreCatalog.installerArtifact("NeoForge", "26.1", "26.1.3", "official")
+        assertEquals("https://maven.neoforged.net/releases/net/neoforged/neoforge/26.1.3/neoforge-26.1.3-installer.jar", neoForge26.url)
     }
 }

@@ -2251,7 +2251,7 @@ private suspend fun downloadSelectedServer(
                 )
             }
             "Quilt" -> {
-                val artifact = ServerCoreCatalog.installerArtifact(selectedCore, loaderVersion, source)
+                val artifact = ServerCoreCatalog.installerArtifact(selectedCore, version, loaderVersion, source)
                 ServerDownload(
                     artifact.url, artifact.fileName,
                     "Quilt $version loader $loaderVersion · Installer " + artifact.fileName.removePrefix("quilt-installer-").removeSuffix(".jar"),
