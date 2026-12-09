@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -169,6 +170,21 @@ internal suspend fun preloadServerSettingsFiles(context: Context, treeUri: Uri, 
         CachedServerSettings(root, scanServerSettingsFiles(root))
     }
     serverSettingsPreloadCache[key] = cached
+}
+
+private fun configFileDescription(name: String): String = when (name.lowercase()) {
+    "server.properties" -> "服务器基础参数：人数、难度、白名单、端口等"
+    "ops.json" -> "操作员（OP）名单：拥有管理服务器权限的玩家"
+    "whitelist.json" -> "白名单：只有名单中的玩家可以加入"
+    "banned-players.json" -> "封禁玩家名单：禁止指定玩家加入"
+    "banned-ips.json" -> "封禁 IP 名单：禁止指定网络地址连接"
+    "bukkit.yml" -> "Bukkit 服务端设置"
+    "spigot.yml" -> "Spigot 服务端设置"
+    "paper-global.yml" -> "Paper 全局性能与功能设置"
+    "paper-world-defaults.yml" -> "Paper 世界默认设置"
+    "purpur.yml" -> "Purpur 扩展功能设置"
+    "velocity.toml" -> "Velocity 代理服务器设置"
+    else -> "服务端配置文件 · 点击查看和编辑"
 }
 
 private data class ServerFileEntry(val file: DocumentFile, val name: String, val isDirectory: Boolean, val size: Long)
@@ -408,6 +424,8 @@ internal fun ServerSettingsScreen(
     var playerNameInput by remember(selected) { mutableStateOf("") }
     var addingPlayer by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val listScrollState = rememberLazyListState()
+    val editorScrollState = rememberLazyListState()
     val locked = isServerInstanceLocked(instanceId)
 
     LaunchedEffect(treeUri, folderName) {
@@ -464,7 +482,8 @@ internal fun ServerSettingsScreen(
                     }) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
                             Text(file.name ?: "未命名配置", fontWeight = FontWeight.SemiBold)
-                            Text(file.uri.path ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(configFileDescription(file.name.orEmpty()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(file.uri.path?.substringAfterLast("/") ?: "实例配置文件", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                         }
                     }
                 }
