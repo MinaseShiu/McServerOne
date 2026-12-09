@@ -11,6 +11,7 @@ import android.os.Build
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -218,6 +219,10 @@ private fun MCServerOneHome(
     var detectedJarName by remember { mutableStateOf<String?>(null) }
     var installedCore by remember { mutableStateOf<String?>(null) }
     var installedVersion by remember { mutableStateOf<String?>(null) }
+    // Which instance installedVersion was loaded for; it lags behind quick instance switches.
+    var installedVersionOwner by remember { mutableStateOf<String?>(null) }
+    fun versionFor(id: String): String? =
+        if (installedVersionOwner == id) installedVersion else preferences.getString("mc_version_$id", null)
     var installedBuild by remember { mutableStateOf<Int?>(null) }
     var core by remember { mutableStateOf("Vanilla") }
     var isDownloading by remember { mutableStateOf(false) }
@@ -234,7 +239,7 @@ private fun MCServerOneHome(
         mutableStateOf(preferences.getString("selected_instance", null)?.takeIf { it in instanceIds } ?: instanceIds.firstOrNull().orEmpty())
     }
     var configInstanceId by remember { mutableStateOf(selectedInstanceId) }
-    var configuredJavaMajor by remember(configInstanceId, installedVersion) { mutableStateOf(effectiveJavaMajor(preferences, configInstanceId, installedVersion)) }
+    var configuredJavaMajor by remember(configInstanceId, versionFor(configInstanceId)) { mutableStateOf(effectiveJavaMajor(preferences, configInstanceId, versionFor(configInstanceId))) }
     var javaPromptRecommended by remember { mutableStateOf<Int?>(null) }
     var configuredXms by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_xms_$configInstanceId", "512M") ?: "512M") }
     var configuredXmx by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_xmx_$configInstanceId", "1G") ?: "1G") }
@@ -481,6 +486,8 @@ private fun MCServerOneHome(
             val detectedInfo = basicState.third?.let { parseServerJarName(it) }
             installedCore = recordedCore ?: detectedInfo?.core
             installedVersion = recordedVersion ?: detectedInfo?.version
+            installedVersionOwner = dataInstanceId
+            installedVersion?.let { preferences.edit().putString("mc_version_$dataInstanceId", it).apply() }
             installedBuild = recordedBuild ?: detectedInfo?.build
         }
     }
@@ -689,10 +696,10 @@ private fun MCServerOneHome(
                         openStoragePicker()
                         return@launch
                     }
-                    val selectedJavaMajor = effectiveJavaMajor(preferences, selectedInstanceId, installedVersion)
-                    if (requiredJavaMajor(installedVersion) > 21) throw IOException("当前 Minecraft 版本需要 Java ${requiredJavaMajor(installedVersion)}，应用暂不支持")
-                    if (!isJavaCompatible(selectedJavaMajor, installedVersion)) {
-                        javaPromptRecommended = recommendedJavaMajor(installedVersion)
+                    val selectedJavaMajor = effectiveJavaMajor(preferences, selectedInstanceId, versionFor(selectedInstanceId))
+                    if (requiredJavaMajor(versionFor(selectedInstanceId)) > 21) throw IOException("当前 Minecraft 版本需要 Java ${requiredJavaMajor(versionFor(selectedInstanceId))}，应用暂不支持")
+                    if (!isJavaCompatible(selectedJavaMajor, versionFor(selectedInstanceId))) {
+                        javaPromptRecommended = recommendedJavaMajor(versionFor(selectedInstanceId))
                         return@launch
                     }
                     val javaCheck = withContext(Dispatchers.IO) { verifyInstalledJava(context, selectedJavaMajor) }
@@ -706,7 +713,7 @@ private fun MCServerOneHome(
                         it.trim().equals("eula=true", ignoreCase = true)
                     }
                     if (accepted) {
-                        val runtime = javaRuntimeDirectory(context, effectiveJavaMajor(preferences, selectedInstanceId, installedVersion))
+                        val runtime = javaRuntimeDirectory(context, effectiveJavaMajor(preferences, selectedInstanceId, versionFor(selectedInstanceId)))
                         val intent = Intent(context, ServerRuntimeService::class.java).apply {
                             action = ServerRuntimeService.ACTION_START
                             putExtra(ServerRuntimeService.EXTRA_JAVA, File(runtime, "bin/java").absolutePath)
@@ -738,12 +745,20 @@ private fun MCServerOneHome(
         }
     }
 
+    BackHandler(enabled = selectedTab != "home" && selectionSheet.isEmpty()) {
+        selectedTab = when (selectedTab) {
+            "downloads" -> "detail"
+            "detail" -> "instances"
+            else -> "home"
+        }
+    }
+
     javaPromptRecommended?.let { recommended ->
-        val current = effectiveJavaMajor(preferences, selectedInstanceId, installedVersion)
+        val current = effectiveJavaMajor(preferences, selectedInstanceId, versionFor(selectedInstanceId))
         AlertDialog(
             onDismissRequest = { javaPromptRecommended = null },
             title = { Text("Java 版本不兼容") },
-            text = { Text("Minecraft ${installedVersion ?: "当前版本"} 不兼容 Java $current，推荐使用 Java $recommended。是否改用 Java $recommended 并启动？") },
+            text = { Text("Minecraft ${versionFor(selectedInstanceId) ?: "当前版本"} 不兼容 Java $current，推荐使用 Java $recommended。是否改用 Java $recommended 并启动？") },
             confirmButton = {
                 TextButton(onClick = {
                     preferences.edit().remove("java_user_set_$selectedInstanceId").putInt("java_major_$selectedInstanceId", recommended).apply()
@@ -988,7 +1003,7 @@ private fun MCServerOneHome(
                     Text("核心信息", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     DetailInfoRow("核心文件", detectedJarName ?: "尚未检测到 JAR 文件")
                     DetailInfoRow("服务端核心", if (hasServerJar) installedCore ?: "未知" else "未安装")
-                    DetailInfoRow("Minecraft 版本", if (hasServerJar) installedVersion ?: "未知（旧版本未记录安装信息）" else "未安装")
+                    DetailInfoRow("Minecraft 版本", if (hasServerJar) versionFor(configInstanceId) ?: "未知（旧版本未记录安装信息）" else "未安装")
                     if (installedBuild != null) DetailInfoRow("Paper Build", installedBuild.toString())
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId)
                     DetailInfoRow(
@@ -1003,28 +1018,19 @@ private fun MCServerOneHome(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("启动设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        SUPPORTED_JAVA_VERSIONS.forEach { major ->
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.weight(1f).clickable {
-                                configuredJavaMajor = major
-                                preferences.edit().putInt("java_major_$configInstanceId", major).putBoolean("java_user_set_$configInstanceId", true).apply()
-                            }) {
-                                RadioButton(selected = configuredJavaMajor == major, onClick = {
-                                    configuredJavaMajor = major
-                                    preferences.edit().putInt("java_major_$configInstanceId", major).putBoolean("java_user_set_$configInstanceId", true).apply()
-                                })
-                                Text("$major")
-                            }
-                        }
+                    OutlinedButton(onClick = { selectionSheet = "java" }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Java 版本：Java $configuredJavaMajor" + if (configuredJavaMajor == recommendedJavaMajor(versionFor(configInstanceId))) "（推荐）" else "")
+                        Spacer(Modifier.weight(1f))
+                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Java 版本")
                     }
-                    Text("Minecraft ${installedVersion ?: "当前"} 推荐 Java ${recommendedJavaMajor(installedVersion)}（默认自动跟随）；启动时若不兼容会提示切换。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Minecraft ${versionFor(configInstanceId) ?: "当前"} 推荐 Java ${recommendedJavaMajor(versionFor(configInstanceId))}（默认自动跟随）；启动时若不兼容会提示切换。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(value = configuredXms, onValueChange = { configuredXms = it; preferences.edit().putString("jvm_xms_$configInstanceId", it).apply() }, label = { Text("最小内存 Xms（如 512M）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = configuredXmx, onValueChange = { configuredXmx = it; preferences.edit().putString("jvm_xmx_$configInstanceId", it).apply() }, label = { Text("最大内存 Xmx（如 1G）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text("自定义 JVM 参数（每行一项）") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text("服务端参数（每行一项）") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                     Text("参数预览：java -Xms$configuredXms -Xmx$configuredXmx [JVM 参数] -jar [服务端 JAR] [服务端参数]", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = {
-                        configuredJavaMajor = recommendedJavaMajor(installedVersion)
+                        configuredJavaMajor = recommendedJavaMajor(versionFor(configInstanceId))
                         configuredXms = "512M"; configuredXmx = "1G"; configuredJvmArgs = ""; configuredServerArgs = "nogui"
                         preferences.edit().remove("java_user_set_$configInstanceId").putInt("java_major_$configInstanceId", configuredJavaMajor).putString("jvm_xms_$configInstanceId", configuredXms).putString("jvm_xmx_$configInstanceId", configuredXmx).putString("jvm_args_$configInstanceId", "").putString("server_args_$configInstanceId", "nogui").apply()
                     }, modifier = Modifier.fillMaxWidth()) { Text("恢复默认启动参数") }
@@ -1174,6 +1180,8 @@ private fun MCServerOneHome(
                     hasServerJar = true
                     installedCore = core
                     installedVersion = selectedVersion
+                    installedVersionOwner = selectedInstanceId
+                    preferences.edit().putString("mc_version_$selectedInstanceId", selectedVersion).apply()
                     installedBuild = if (core == "Paper") selectedBuildId else null
                     detectedJarName = result.substringBefore("（")
                     showReplaceCoreDialog = false
@@ -1221,7 +1229,7 @@ private fun MCServerOneHome(
                                 if (eulaIndex >= 0) eulaLines[eulaIndex] = "eula=true"
                                 else eulaLines.add("eula=true")
                                 eulaFile.writeText(eulaLines.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
-                                val runtime = javaRuntimeDirectory(context, effectiveJavaMajor(preferences, selectedInstanceId, installedVersion))
+                                val runtime = javaRuntimeDirectory(context, effectiveJavaMajor(preferences, selectedInstanceId, versionFor(selectedInstanceId)))
                                 val intent = Intent(context, ServerRuntimeService::class.java).apply {
                                     action = ServerRuntimeService.ACTION_START
                                     putExtra(ServerRuntimeService.EXTRA_JAVA, File(runtime, "bin/java").absolutePath)
@@ -1669,6 +1677,7 @@ private fun MCServerOneHome(
                 "version" -> "选择 Minecraft 版本"
                 "loader" -> if (core == "Forge" || core == "NeoForge") "选择 $core 版本" else "选择加载器版本"
                 "build" -> "选择 Paper Build"
+                "java" -> "选择 Java 版本"
                 else -> "选择下载源"
             },
             onDismiss = { selectionSheet = "" },
@@ -1741,6 +1750,9 @@ private fun MCServerOneHome(
                             buildSearch.isBlank() || it.id.toString().contains(buildSearch.trim(), ignoreCase = true) ||
                                 it.channel.contains(buildSearch.trim(), ignoreCase = true)
                         }.map { "Build ${it.id}（${it.channel}）" }
+                        "java" -> SUPPORTED_JAVA_VERSIONS.map { major ->
+                            "Java $major" + if (major == recommendedJavaMajor(versionFor(configInstanceId))) "（推荐）" else ""
+                        }
                         else -> listOf("官方源（推荐）", "BMCLAPI 镜像（Vanilla / Forge / NeoForge）", "自定义下载地址模板")
                     }
                     if ((selectionSheet == "loader" || selectionSheet == "build") && choices.isEmpty()) {
@@ -1753,6 +1765,10 @@ private fun MCServerOneHome(
                             Modifier.fillMaxWidth().clickable(enabled = !disabled) {
                                 when (selectionSheet) {
                                     "core" -> core = choice
+                                    "java" -> Regex("Java (\\d+)").find(choice)?.groupValues?.get(1)?.toIntOrNull()?.let { major ->
+                                        configuredJavaMajor = major
+                                        preferences.edit().putInt("java_major_$configInstanceId", major).putBoolean("java_user_set_$configInstanceId", true).apply()
+                                    }
                                     "loader" -> selectedLoaderVersion = choice
                                     "build" -> selectedBuildId = Regex("Build (\\d+)").find(choice)?.groupValues?.get(1)?.toIntOrNull() ?: -1
                                     "source" -> {
