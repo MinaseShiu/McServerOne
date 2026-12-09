@@ -426,9 +426,12 @@ internal fun ServerSettingsScreen(
             val isPlayerList = selectedName in setOf("ops.json", "whitelist.json", "banned-players.json", "banned-ips.json")
             if (isPlayerList) {
                 val isIpList = selectedName == "banned-ips.json"
+                val validListJson = remember(draft) {
+                    draft.isBlank() || runCatching { JSONArray(draft); true }.getOrDefault(false)
+                }
                 val entries = remember(draft) {
                     runCatching {
-                        val array = JSONArray(draft)
+                        val array = JSONArray(draft.ifBlank { "[]" })
                         (0 until array.length()).mapNotNull { array.optJSONObject(it) }
                     }.getOrDefault(emptyList())
                 }
@@ -446,12 +449,15 @@ internal fun ServerSettingsScreen(
                             enabled = !locked && !addingPlayer
                         )
                         Button(
-                            enabled = !locked && !addingPlayer && playerNameInput.isNotBlank(),
+                            enabled = !locked && !addingPlayer && validListJson && playerNameInput.isNotBlank(),
                             onClick = {
                                 val value = playerNameInput.trim()
                                 if (!isIpList && !value.matches(Regex("[A-Za-z0-9_]{1,16}"))) {
                                     message = "玩家名格式无效（仅支持 1–16 位字母、数字和下划线）"
                                 } else {
+                                    if (entries.any { (if (isIpList) it.optString("ip") else it.optString("name")).equals(value, ignoreCase = true) }) {
+                                        message = "该条目已经存在"
+                                    } else {
                                     addingPlayer = true
                                     scope.launch {
                                         try {
@@ -483,11 +489,17 @@ internal fun ServerSettingsScreen(
                                             message = e.message ?: "添加失败"
                                         } finally { addingPlayer = false }
                                     }
+                                    }
                                 }
                             }
                         ) { Text(if (addingPlayer) "查询中" else "添加") }
                     }
-                    Text("当前共 ${entries.size} 条。移除或添加后，仍需点击底部“保存”才会写入文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (!validListJson) "此 JSON 文件格式有误。为避免覆盖原内容，暂时禁止添加或移除；请先修复文件格式。"
+                        else "当前共 ${entries.size} 条。移除或添加后，仍需点击底部“保存”才会写入文件。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (validListJson) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                    )
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(entries.indices.toList(), key = { index -> "${index}-${entries[index].optString("uuid")}-${entries[index].optString("ip")}" }) { index ->
                             val item = entries[index]
