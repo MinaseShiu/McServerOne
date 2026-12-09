@@ -133,7 +133,7 @@ private fun requiredJavaMajor(version: String?): Int {
 }
 
 /** Java the app picks for a Minecraft version: 8 up to 1.16.5, 17 for 1.17-1.20.4, 21 from 1.20.5. */
-private fun recommendedJavaMajor(version: String?): Int = requiredJavaMajor(version).coerceAtMost(21)
+private fun recommendedJavaMajor(version: String?): Int = requiredJavaMajor(version)
 
 /** Legacy versions (<= 1.16.5) need Java 8; newer ones need at least the recommended Java. */
 private fun isJavaCompatible(selected: Int, version: String?): Boolean {
