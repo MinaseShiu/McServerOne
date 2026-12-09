@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application
         android:allowBackup="false"
+        android:allowNativeHeapPointerTagging="false"
         android:label="MC Server One"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
