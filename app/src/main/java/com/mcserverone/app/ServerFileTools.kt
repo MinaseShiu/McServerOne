@@ -1,5 +1,7 @@
 package com.mcserverone.app
 
+import androidx.activity.compose.BackHandler
+
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -212,6 +214,16 @@ internal fun ServerFileManagerScreen(
     var searchQuery by remember(treeUri, folderName, path) { mutableStateOf("") }
     val fileListState = rememberLazyListState()
     val previewListState = rememberLazyListState()
+
+    // Consume system Back inside the file manager before the parent screen handles navigation.
+    BackHandler(enabled = selected != null || path.isNotEmpty()) {
+        if (selected != null) {
+            selected = null
+            preview = null
+        } else if (path.isNotEmpty()) {
+            path = path.dropLast(1)
+        }
+    }
 
     LaunchedEffect(treeUri, folderName) {
         root = null; path = emptyList(); selected = null; preview = null
@@ -508,6 +520,11 @@ internal fun ServerSettingsScreen(
     var addingPlayer by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val locked = isServerInstanceLocked(instanceId)
+
+    // Return from the configuration editor to the settings list first.
+    BackHandler(enabled = selected != null) {
+        selected = null
+    }
 
     LaunchedEffect(treeUri, folderName) {
         if (root == null && treeUri != null) {
