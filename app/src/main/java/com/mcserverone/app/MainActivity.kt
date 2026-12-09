@@ -276,6 +276,7 @@ private fun MCServerOneHome(
     var installedBuild by remember { mutableStateOf<Int?>(null) }
     var core by remember { mutableStateOf("Vanilla") }
     var isDownloading by remember { mutableStateOf(false) }
+    var installFailureMessage by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var javaRuntimeStatus by remember { mutableStateOf("正在检测 Java 环境…") }
     var isInstallingJava by remember { mutableStateOf(false) }
@@ -1421,10 +1422,31 @@ private fun MCServerOneHome(
                     showReplaceCoreDialog = false
                 } catch (error: Exception) {
                     status = "安装失败：${error.message ?: "网络或存储错误"}"
+                    installFailureMessage = status
                 } finally {
                     isDownloading = false
                 }
             }
+        }
+
+        installFailureMessage?.let { failure ->
+            AlertDialog(
+                onDismissRequest = { installFailureMessage = null },
+                title = { Text("核心安装失败") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        androidx.compose.foundation.text.selection.SelectionContainer { Text(failure) }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { installFailureMessage = null }) { Text("关闭") } },
+                dismissButton = {
+                    TextButton(onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("安装错误", failure))
+                        Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                    }) { Text("复制") }
+                }
+            )
         }
 
         if (showEulaDialog) {
@@ -2319,6 +2341,14 @@ private suspend fun downloadSelectedServer(
                 } finally {
                     serverFolder.findFile(info.fileName)?.delete()
                 }
+            }
+        }
+        val visibleNames = withContext(Dispatchers.IO) { serverFolder.listFiles().mapNotNull { it.name } }
+        val target0 = launchTarget
+        if (target0 != null) {
+            val rootEntry = if (target0.startsWith("@")) target0.removePrefix("@").substringBefore('/') else target0
+            if (rootEntry !in visibleNames) {
+                throw IOException("安装器报告成功，但存储提供程序在实例目录中看不到 $rootEntry。当前可见：" + visibleNames.joinToString().take(400))
             }
         }
         val metadata = JSONObject().apply {
