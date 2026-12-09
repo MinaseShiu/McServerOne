@@ -532,9 +532,9 @@ private fun MCServerOneHome(
                 }
                 loaderVersions = versions
                 selectedLoaderVersion = versions.firstOrNull().orEmpty()
-                if (versions.isEmpty()) status = "$core 在 Minecraft $selectedVersion 暂无可用加载器版本。"
+                if (versions.isEmpty()) status = "$core 在 Minecraft $selectedVersion 暂无可用${if (core == "Forge" || core == "NeoForge") "" else "加载器"}版本。"
             } catch (error: Exception) {
-                status = "获取 $core 加载器版本失败：${error.message ?: "网络错误"}"
+                status = "获取 $core ${if (core == "Forge" || core == "NeoForge") "" else "加载器"}版本失败：${error.message ?: "网络错误"}"
             } finally {
                 isLoadingLoaderVersions = false
             }
@@ -1310,11 +1310,11 @@ private fun MCServerOneHome(
                     )
                 }
                 if (core == "Fabric" || core == "Quilt" || core == "Forge" || core == "NeoForge") {
-                    Text("$core 加载器版本", fontWeight = FontWeight.Medium)
+                    Text(if (core == "Forge" || core == "NeoForge") "$core 版本" else "$core 加载器版本", fontWeight = FontWeight.Medium)
                     OutlinedButton(onClick = { loaderSearch = ""; selectionSheet = "loader" }, enabled = loaderVersions.isNotEmpty() && !isDownloading, modifier = Modifier.fillMaxWidth()) {
-                        Text("当前加载器版本：" + selectedLoaderVersion.ifBlank { if (isLoadingLoaderVersions) "正在加载…" else "暂无可用版本" })
+                        Text((if (core == "Forge" || core == "NeoForge") "当前 $core 版本：" else "当前加载器版本：") + selectedLoaderVersion.ifBlank { if (isLoadingLoaderVersions) "正在加载…" else "暂无可用版本" })
                         Spacer(Modifier.weight(1f))
-                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择加载器版本")
+                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 $core 版本")
                     }
                 }
                 if (core == "Paper") {
@@ -1667,7 +1667,7 @@ private fun MCServerOneHome(
             title = when (selectionSheet) {
                 "core" -> "选择服务端核心"
                 "version" -> "选择 Minecraft 版本"
-                "loader" -> "选择加载器版本"
+                "loader" -> if (core == "Forge" || core == "NeoForge") "选择 $core 版本" else "选择加载器版本"
                 "build" -> "选择 Paper Build"
                 else -> "选择下载源"
             },
@@ -1691,7 +1691,7 @@ private fun MCServerOneHome(
                     "loader" -> OutlinedTextField(
                         value = loaderSearch,
                         onValueChange = { loaderSearch = it },
-                        label = { Text("搜索加载器版本") },
+                        label = { Text(if (core == "Forge" || core == "NeoForge") "搜索 $core 版本" else "搜索加载器版本") },
                         placeholder = { Text("输入版本号或关键词") },
                         supportingText = { Text("共 ${loaderVersions.size} 个版本") },
                         singleLine = true,
