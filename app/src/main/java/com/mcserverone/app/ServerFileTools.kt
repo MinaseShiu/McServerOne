@@ -380,7 +380,6 @@ internal fun ServerFileManagerScreen(
                     }
                 }
             }
-        }
         } else {
             LaunchedEffect(selected) {
                 val file = selected ?: return@LaunchedEffect
@@ -619,7 +618,6 @@ internal fun ServerSettingsScreen(
                 }
             }
             OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新配置文件") }
-        }
         } else {
             val selectedName = selected?.name?.lowercase().orEmpty()
             val isPlayerList = selectedName in setOf("ops.json", "whitelist.json", "banned-players.json", "banned-ips.json")
