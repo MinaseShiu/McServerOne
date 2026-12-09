@@ -37,7 +37,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.selection.Selection
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -208,6 +212,7 @@ private fun MCServerOneHome(
     val scope = rememberCoroutineScope()
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
     var selectedTab by remember { mutableStateOf("home") }
+    var consoleSelection by remember { mutableStateOf<Selection?>(null) }
     var resumeRefreshToken by remember { mutableStateOf(0) }
     var manualRefreshToken by remember { mutableStateOf(0) }
     var isManualRefreshPending by remember { mutableStateOf(false) }
@@ -866,8 +871,17 @@ private fun MCServerOneHome(
         }
     }
     val detailPageScrollState = rememberScrollState()
+    LaunchedEffect(selectedTab, configInstanceId) {
+        if (selectedTab == "detail") detailPageScrollState.scrollTo(0)
+    }
 
     Scaffold(
+        modifier = Modifier.pointerInput(consoleSelection) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                if (consoleSelection != null) consoleSelection = null
+            }
+        },
         bottomBar = {
             NavigationBar {
                     NavigationBarItem(
@@ -1052,14 +1066,17 @@ private fun MCServerOneHome(
                                 shape = MaterialTheme.shapes.large,
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
                             ) {
-                                Column(
-                                    modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(rememberScrollState()).padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                SelectionContainer(
+                                    selection = consoleSelection,
+                                    onSelectionChange = { consoleSelection = it }
                                 ) {
-                                    ServerRuntimeState.logs.takeLast(500).forEach { line ->
-                                        SelectionContainer {
-                                                Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Color(0xFF8FE3A0))
-                                            }
+                                    Column(
+                                        modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(rememberScrollState()).padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        ServerRuntimeState.logs.takeLast(500).forEach { line ->
+                                            Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Color(0xFF8FE3A0))
+                                        }
                                     }
                                 }
                             }
@@ -2039,14 +2056,17 @@ private fun MCServerOneHome(
                         shape = MaterialTheme.shapes.large,
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(rememberScrollState()).padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        SelectionContainer(
+                            selection = consoleSelection,
+                            onSelectionChange = { consoleSelection = it }
                         ) {
-                            ServerRuntimeState.logs.takeLast(500).forEach { line ->
-                                SelectionContainer {
-                                                Text(line, style = MaterialTheme.typography.bodySmall, color = Color(0xFF39E75F))
-                                            }
+                            Column(
+                                modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(rememberScrollState()).padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                ServerRuntimeState.logs.takeLast(500).forEach { line ->
+                                    Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Color(0xFF39E75F))
+                                }
                             }
                         }
                     }
