@@ -563,7 +563,7 @@ private fun MCServerOneHome(
     // The "服务器" tab reopens the sub-page (detail/downloads/files/...) the user left, not always the list.
     var lastServerTab by remember { mutableStateOf("instances") }
     LaunchedEffect(selectedTab) {
-        if (selectedTab in setOf("instances", "detail", "downloads", "directories", "serverSettings", "mods")) lastServerTab = selectedTab
+        if (selectedTab in setOf("instances", "detail", "downloads", "serverSettings", "mods")) lastServerTab = selectedTab
     }
     val homeDownloadBusy = selectedInstanceId in downloads
     val targetDownloading = downloadInstanceId in downloads
@@ -917,7 +917,7 @@ private fun MCServerOneHome(
     LaunchedEffect(downloadKeys) { if (downloads.isEmpty() && selectionSheet == "downloads") selectionSheet = "" }
     BackHandler(enabled = selectedTab != "home" && selectionSheet.isEmpty()) {
         selectedTab = when (selectedTab) {
-            "downloads", "directories", "serverSettings", "mods" -> "detail"
+            "downloads", "serverSettings", "mods" -> "detail"
             "detail" -> "instances"
             else -> "home"
         }
@@ -967,10 +967,10 @@ private fun MCServerOneHome(
                         label = { Text("主页") }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "directories" || selectedTab == "serverSettings" || selectedTab == "mods",
+                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods",
                         onClick = {
                             // Come back to the downloads page only while that instance is still installing.
-                            selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "directories", "serverSettings", "mods") &&
+                            selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "serverSettings", "mods") &&
                                 lastServerTab == "downloads" && downloadInstanceId in downloads) "downloads" else "instances"
                         },
                         icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) },
@@ -994,7 +994,7 @@ private fun MCServerOneHome(
     ) { tab ->
     Column(
         modifier = Modifier.fillMaxSize().padding(contentPadding)
-            .then(if (tab == "instances" || tab == "directories" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
+            .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
