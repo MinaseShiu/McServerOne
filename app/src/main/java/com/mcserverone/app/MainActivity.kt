@@ -2296,11 +2296,36 @@ private fun MCServerOneHome(
                                 if (selectionSheet == "core") {
                                     CoreIcon(choice, size = 36)
                                 }
-                                Text(
-                                    choice,
-                                    modifier = Modifier.weight(1f),
-                                    color = if (disabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
-                                )
+                                if (selectionSheet == "core") {
+                                    val coreDescription = when (choice) {
+                                        "Vanilla" -> "Minecraft 官方原版服务端，不含额外插件或模组加载器。"
+                                        "Paper" -> "基于 Spigot 的高性能服务端，适合插件服并提供更多优化配置。"
+                                        "Fabric" -> "轻量模组加载器，适合 Fabric 模组服务端。"
+                                        "Forge" -> "经典模组加载器，适合 Forge 模组服务端。"
+                                        "NeoForge" -> "面向新版本 Minecraft 的模组加载器，适合 NeoForge 模组服。"
+                                        "Quilt" -> "基于 Fabric 生态的开源模组加载器，兼容部分 Fabric 模组。"
+                                        "CatServer" -> "Forge 与 Bukkit/Spigot 混合核心，可同时运行模组和插件。"
+                                        else -> ""
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            choice,
+                                            color = if (disabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            coreDescription,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        choice,
+                                        modifier = Modifier.weight(1f),
+                                        color = if (disabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                     }
