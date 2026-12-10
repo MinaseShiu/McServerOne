@@ -1245,7 +1245,7 @@ private fun MCServerOneHome(
                         else if (ServerRuntimeState.activeInstanceId != null) "其他实例运行中：" + (preferences.getString("instance_name_${ServerRuntimeState.activeInstanceId}", ServerRuntimeState.activeInstanceId) ?: ServerRuntimeState.activeInstanceId)
                         else "当前实例未运行"
                     )
-                    OutlinedButton(onClick = { downloadTargetId = configInstanceId; selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && configInstanceId !in downloads && !detailHasJar) { Text(if (detailHasJar) "已安装核心；请新建实例使用其他核心" else "前往下载服务端核心") }
+                    OutlinedButton(onClick = { if (detailHasJar) { selectedTab = "serverSettings" } else { downloadTargetId = configInstanceId; selectedTab = "downloads" } }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && (detailHasJar || configInstanceId !in downloads)) { Text(if (detailHasJar) "打开服务器设置" else "前往下载服务器核心") }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
