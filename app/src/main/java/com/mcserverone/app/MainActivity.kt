@@ -1405,7 +1405,7 @@ private fun MCServerOneHome(
                         enabled = isReady && hasServerFolder,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("浏览世界目录") }
-                    if (modCore in setOf("Paper", "Spigot", "Bukkit", "Purpur", "CatServer")) {
+                    if (modCore in setOf("Paper", "CatServer")) {
                         OutlinedButton(
                             onClick = { openDirectory("插件目录", listOf("plugins")) },
                             enabled = isReady && hasServerFolder,
