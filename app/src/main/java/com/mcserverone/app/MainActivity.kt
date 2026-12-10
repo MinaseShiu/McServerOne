@@ -330,7 +330,17 @@ private fun MCServerOneHome(
     var showConsoleFullscreen by remember { mutableStateOf(false) }
     val inlineConsoleListState = rememberLazyListState()
     val fullscreenConsoleListState = rememberLazyListState()
-    val consoleLines = ServerRuntimeState.logs.takeLast(500)
+    val consoleLines = if (ServerRuntimeState.logsInstanceId == selectedInstanceId) ServerRuntimeState.logs.takeLast(500) else emptyList()
+    fun runtimeStatusFor(instanceId: String): String {
+        val activeId = ServerRuntimeState.activeInstanceId
+        return when {
+            (ServerRuntimeState.running || ServerRuntimeState.starting) && activeId == instanceId -> ServerRuntimeState.status
+            ServerRuntimeState.statusInstanceId == instanceId -> ServerRuntimeState.status
+            (ServerRuntimeState.running || ServerRuntimeState.starting) && activeId != null ->
+                "其他实例运行中：" + (preferences.getString("instance_name_$activeId", activeId) ?: activeId)
+            else -> "当前实例未运行"
+        }
+    }
     LaunchedEffect(consoleLines.size, consoleLines.lastOrNull(), showConsoleFullscreen) {
         if (consoleLines.isNotEmpty()) {
             // Scroll the currently visible console after its new rows have been laid out.
@@ -1132,10 +1142,6 @@ private fun MCServerOneHome(
             ) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     when {
-                        isCheckingDirectory -> {
-                            Text("正在准备实例目录…", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
                         !isReady -> {
                             Text("首先连接服务器存储位置", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text("选择一个手机文件夹，用于保存实例、世界、模组和服务端文件。", color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -1164,7 +1170,7 @@ private fun MCServerOneHome(
                         }
                         else -> {
                             Text("服务端核心已下载", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text(ServerRuntimeState.status, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(runtimeStatusFor(selectedInstanceId), color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -1283,12 +1289,7 @@ private fun MCServerOneHome(
                     DetailInfoRow("Minecraft 版本", if (detailHasJar) detailVersion ?: "读取中…" else "未安装")
                     if (detailBuild != null) DetailInfoRow("Paper Build", detailBuild.toString())
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId)
-                    DetailInfoRow(
-                        "运行状态",
-                        if (ServerRuntimeState.activeInstanceId == configInstanceId) ServerRuntimeState.status
-                        else if (ServerRuntimeState.activeInstanceId != null) "其他实例运行中：" + (preferences.getString("instance_name_${ServerRuntimeState.activeInstanceId}", ServerRuntimeState.activeInstanceId) ?: ServerRuntimeState.activeInstanceId)
-                        else "当前实例未运行"
-                    )
+                    DetailInfoRow("运行状态", runtimeStatusFor(configInstanceId))
                     OutlinedButton(onClick = { if (detailHasJar) { selectedTab = "serverSettings" } else { downloadTargetId = configInstanceId; selectedTab = "downloads" } }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && (detailHasJar || configInstanceId !in downloads)) { Text(if (detailHasJar) "打开服务器设置" else "前往下载服务器核心") }
                 }
             }
@@ -2061,6 +2062,12 @@ private fun MCServerOneHome(
                                         renameInstanceDraft = cleanName
                                     }
                                     downloadTargetId = newId
+                                    configInstanceId = newId
+                                    installedVersionOwner = newId
+                                    installedVersion = null
+                                    installedCore = null
+                                    installedBuild = null
+                                    detectedJarName = null
                                     preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("instance_name_$newId", cleanName).putString("instance_folder_$newId", newId).apply()
                                     if (!serverBusy) preferences.edit().putString("selected_instance", newId).apply()
                                     status = "实例 " + cleanName + "（" + newId + "）已创建。"
@@ -2186,6 +2193,7 @@ private fun MCServerOneHome(
                                         targets.forEach { id -> preferences.edit().remove("instance_name_$id").remove("instance_folder_$id").apply() }
                                         instanceIds = remaining
                                         selectedInstanceId = nextId
+                                        if (configInstanceId in targets) configInstanceId = nextId
                                         instanceName = if (nextId.isBlank()) "" else (preferences.getString("instance_name_$nextId", nextId) ?: nextId)
                                         renameInstanceDraft = instanceName
                                         val editor = preferences.edit().putStringSet("instance_ids", remaining.toSet())
@@ -2226,6 +2234,7 @@ private fun MCServerOneHome(
                             val nextId = remaining.getOrNull(oldIndex - 1) ?: remaining.firstOrNull().orEmpty()
                             instanceIds = remaining
                             selectedInstanceId = nextId
+                            if (configInstanceId == removedId) configInstanceId = nextId
                             instanceName = if (nextId.isBlank()) "" else
                                 (preferences.getString("instance_name_$nextId", nextId) ?: nextId)
                             renameInstanceDraft = instanceName
@@ -2469,7 +2478,7 @@ private fun MCServerOneHome(
                         }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = {
-                            clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One logs", ServerRuntimeState.logs.joinToString("\n")))
+                            clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One logs", consoleLines.joinToString("\n")))
                             Toast.makeText(context, "全部日志已复制", Toast.LENGTH_SHORT).show()
                         }) { Text("复制全部") }
                         TextButton(onClick = { ServerRuntimeState.clearLogs() }) { Text("清空") }
@@ -2738,6 +2747,10 @@ private suspend fun downloadSelectedServer(
                 throw IOException("安装器报告成功，但存储提供程序在实例目录中看不到 $rootEntry。当前可见：" + visibleNames.joinToString().take(400))
             }
         }
+        writeCoreInstallMarker(
+            context, serverFolder, selectedCore, version, info.fileName, backups,
+            artifactsReady = true, launchTarget = launchTarget ?: info.fileName
+        )
         val metadata = JSONObject().apply {
             put("schemaVersion", 1)
             put("core", selectedCore)
@@ -2853,12 +2866,16 @@ private fun writeCoreInstallMarker(
     core: String,
     version: String,
     installerOrJarName: String,
-    backups: List<Pair<String, String>>
+    backups: List<Pair<String, String>>,
+    artifactsReady: Boolean = false,
+    launchTarget: String? = null
 ) {
     val marker = JSONObject().apply {
         put("core", core)
         put("version", version)
         put("downloadFile", installerOrJarName)
+        put("artifactsReady", artifactsReady)
+        if (!launchTarget.isNullOrBlank()) put("launchTarget", launchTarget)
         put("backups", org.json.JSONArray().apply {
             backups.forEach { (backup, original) ->
                 put(JSONObject().put("backup", backup).put("original", original))
@@ -2917,9 +2934,25 @@ private fun recoverInterruptedCoreInstall(
             context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { JSONObject(it.readText()) }
         }.getOrNull()
     }
-    // A valid server-info written before a process death is the commit point: keep the new core.
-    val installWasCommitted = hadInterruptedMarker &&
+    // A server-info file is the normal commit point. The explicit marker stage also covers a
+    // process death after all artifacts were verified but while server-info.json was being written.
+    val markerTarget = marker?.optString("launchTarget")?.takeIf { it.isNotBlank() }
+    val markerArtifactsReady = marker?.optBoolean("artifactsReady", false) == true &&
+        markerTarget != null && documentFileAtRelativePath(serverFolder, markerTarget)?.isFile == true
+    val metadataCommit = metadataBeforeRecovery != null &&
         isServerCoreInstalled(serverFolder, metadataBeforeRecovery, jarsBeforeRecovery)
+    val installWasCommitted = hadInterruptedMarker && (markerArtifactsReady || metadataCommit)
+    if (markerArtifactsReady && !metadataCommit) {
+        val recoveredMetadata = JSONObject().apply {
+            put("schemaVersion", 1)
+            put("core", marker?.optString("core").orEmpty())
+            put("minecraftVersion", marker?.optString("version").orEmpty())
+            put("launchTarget", markerTarget)
+            put("jarFile", markerTarget)
+            put("downloadedAt", System.currentTimeMillis())
+        }
+        runCatching { writeServerInfo(context, serverFolder, recoveredMetadata.toString(2)) }
+    }
     if (hadInterruptedMarker && !installWasCommitted) {
         // Remove shim JARs, libraries, scripts and every other artifact created by the
         // interrupted installer; preserve the instance skeleton and user data directories.
@@ -2946,13 +2979,14 @@ private fun recoverInterruptedCoreInstall(
             else if (separator == ".replace-temp-") file.delete()
         }
     }
-    // Installer files and their logs are never runnable server cores. Remove every orphan
-    // from the instance root, even if the recovery marker was missing or damaged.
+    // Installer JARs and installer logs are never runnable cores. A shim JAR, however,
+    // can be a required part of a successfully installed modern Forge/NeoForge server.
+    // Incomplete marked installs are already fully cleaned above; never delete shims from
+    // an instance without a confirmed incomplete-install marker.
     serverFolder.listFiles().filter {
         val name = it.name.orEmpty()
-        it.isFile && ((name.endsWith(".jar", true) && (
-            name.contains("installer", true) || name.contains("shim", true)
-        )) || name.endsWith(".jar.log", true) || name.endsWith(".installer.log", true))
+        it.isFile && ((name.endsWith(".jar", true) && name.contains("installer", true)) ||
+            name.endsWith(".jar.log", true) || name.endsWith(".installer.log", true))
     }.forEach { runCatching { it.delete() } }
     markerFile?.delete()
 
