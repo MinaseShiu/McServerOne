@@ -2808,15 +2808,31 @@ private fun recoverInterruptedCoreInstall(
             if (backup.isNotBlank() && original.isNotBlank()) backupPairs += backup to original
         }
     }
-    if (hadInterruptedMarker) {
+    val filesBeforeRecovery = serverFolder.listFiles()
+    val jarsBeforeRecovery = filesBeforeRecovery.filter {
+        it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true &&
+            it.name?.contains("installer", ignoreCase = true) != true
+    }.mapNotNull { it.name }
+    val metadataBeforeRecovery = serverFolder.findFile("server-info.json")?.let { file ->
+        runCatching {
+            context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { JSONObject(it.readText()) }
+        }.getOrNull()
+    }
+    // A valid server-info written before a process death is the commit point: keep the new core.
+    val installWasCommitted = hadInterruptedMarker &&
+        isServerCoreInstalled(serverFolder, metadataBeforeRecovery, jarsBeforeRecovery)
+    if (hadInterruptedMarker && !installWasCommitted) {
         // Remove partial root JARs first, so a backup can be restored to its original name.
-        serverFolder.listFiles().filter {
+        filesBeforeRecovery.filter {
             it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true
         }.forEach { it.delete() }
         val core = marker?.optString("core").orEmpty()
         if (core == "Forge" || core == "NeoForge" || core == "Quilt") {
             serverFolder.findFile("libraries")?.delete()
         }
+    } else if (installWasCommitted) {
+        // The new core is complete; only discard temporary rollback copies, keeping requested backups.
+        filesBeforeRecovery.filter { it.name?.contains(".replace-temp-") == true }.forEach { it.delete() }
     }
     // Also recover backups if the process died between renaming the old JAR and writing the marker.
     serverFolder.listFiles().forEach { file ->
@@ -2829,7 +2845,9 @@ private fun recoverInterruptedCoreInstall(
         val original = name.substringBefore(separator)
         if (original.isBlank()) return@forEach
         val explicitlyRecorded = backupPairs.any { it.first == name && it.second == original }
-        if (explicitlyRecorded || serverFolder.findFile(original) == null) {
+        if (installWasCommitted) {
+            if (separator == ".replace-temp-") file.delete()
+        } else if (explicitlyRecorded || serverFolder.findFile(original) == null) {
             if (serverFolder.findFile(original) == null) file.renameTo(original)
             else if (separator == ".replace-temp-") file.delete()
         }
