@@ -13,6 +13,8 @@ import android.content.Intent
 import android.widget.Toast
 import android.net.Uri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +53,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import com.mcserverone.app.ui.BottomSelectionSheet
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
@@ -366,6 +371,10 @@ internal fun ServerSettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var showDifficultySelector by remember { mutableStateOf(false) }
+    var difficultyTargetIndex by remember { mutableStateOf(-1) }
     var root by remember(treeUri, folderName) { mutableStateOf(treeUri?.let { serverSettingsPreloadCache[serverSettingsCacheKey(it, folderName)]?.root }) }
     var files by remember(treeUri, folderName) { mutableStateOf(treeUri?.let { serverSettingsPreloadCache[serverSettingsCacheKey(it, folderName)]?.files }.orEmpty()) }
     var isLoadingSettings by remember(treeUri, folderName) { mutableStateOf(files.isEmpty()) }
@@ -413,7 +422,12 @@ internal fun ServerSettingsScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().pointerInput(selected?.uri) {
+        detectTapGestures {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+    }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(if (selected == null) "服务器设置" else selected?.name ?: "配置编辑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             TextButton(onClick = { if (selected != null) selected = null else onBack() }) { Text("返回") }
@@ -619,30 +633,14 @@ internal fun ServerSettingsScreen(
                                     Text(label, fontWeight = FontWeight.Medium)
                                     if (label != key) Text(key, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (key.equals("difficulty", ignoreCase = true)) {
-                                        var expanded by remember(draft, index) { mutableStateOf(false) }
                                         val choices = listOf("peaceful" to "和平", "easy" to "简单", "normal" to "普通", "hard" to "困难")
-                                        Box {
-                                            OutlinedButton(
-                                                enabled = !locked,
-                                                onClick = { expanded = true },
-                                                modifier = Modifier.fillMaxWidth(),
-                                                shape = RoundedCornerShape(14.dp)
-                                            ) {
-                                                Text(choices.firstOrNull { it.first.equals(displayValue, true) }?.second ?: displayValue)
-                                            }
-                                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                                choices.forEach { (value, label) ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(label) },
-                                                        onClick = {
-                                                            val updated = lines.toMutableList()
-                                                            updated[index] = line.substring(0, separator + 1) + " " + value + inlineComment
-                                                            draft = updated.joinToString("\n")
-                                                            expanded = false
-                                                        }
-                                                    )
-                                                }
-                                            }
+                                        OutlinedButton(
+                                            enabled = !locked,
+                                            onClick = { difficultyTargetIndex = index; showDifficultySelector = true },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(14.dp)
+                                        ) {
+                                            Text(choices.firstOrNull { it.first.equals(displayValue, true) }?.second ?: displayValue)
                                         }
                                     } else {
                                         OutlinedTextField(
@@ -692,4 +690,42 @@ internal fun ServerSettingsScreen(
         }
         }
     }
+
+    if (showDifficultySelector) {
+        val choices = listOf("peaceful" to "和平", "easy" to "简单", "normal" to "普通", "hard" to "困难")
+        BottomSelectionSheet(
+            title = "选择游戏难度",
+            subtitle = "选择后更新配置草稿，仍需点击保存写入文件。",
+            onDismiss = { showDifficultySelector = false }
+        ) {
+            items(choices, key = { it.first }) { (value, label) ->
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        val updated = draft.split("\n").toMutableList()
+                        val targetIndex = difficultyTargetIndex
+                        val targetLine = updated.getOrNull(targetIndex)
+                        if (targetLine != null) {
+                            val separator = targetLine.indexOf('=')
+                            if (separator >= 0) {
+                                val raw = targetLine.substring(separator + 1).trim()
+                                val commentAt = raw.indexOf(" #")
+                                val comment = if (commentAt >= 0) raw.substring(commentAt) else ""
+                                updated[targetIndex] = targetLine.substring(0, separator + 1) + " " + value + comment
+                                draft = updated.joinToString("\n")
+                            }
+                        }
+                        showDifficultySelector = false
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(label, fontWeight = FontWeight.Medium)
+                        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+
 }
