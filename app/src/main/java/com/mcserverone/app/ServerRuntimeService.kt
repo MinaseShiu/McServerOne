@@ -30,6 +30,10 @@ internal object ServerRuntimeState {
     val isOnline: Boolean get() = running && ready
     var status by mutableStateOf("服务器尚未启动")
     var activeInstanceId by mutableStateOf<String?>(null)
+    /** Instance that owns the most recent status, retained after the process exits. */
+    var statusInstanceId by mutableStateOf<String?>(null)
+    /** Instance that owns the currently displayed console buffer. */
+    var logsInstanceId by mutableStateOf<String?>(null)
     var logs by mutableStateOf<List<String>>(emptyList())
     @Volatile var process: Process? = null
     @Volatile var input: BufferedWriter? = null
@@ -54,6 +58,14 @@ internal object ServerRuntimeState {
             flushScheduled = true
             handler.postDelayed(flushRunnable, LOG_FLUSH_DELAY_MS)
         }
+    }
+
+    @Synchronized fun beginSession(instanceId: String?) {
+        buffer.clear()
+        logs = emptyList()
+        logsInstanceId = instanceId
+        statusInstanceId = instanceId
+        status = "正在准备启动服务器…"
     }
 
     @Synchronized fun clearLogs() {
@@ -88,6 +100,7 @@ class ServerRuntimeService : Service() {
                 val working = intent.getStringExtra(EXTRA_WORKING)?.let(::File)
                 val jar = intent.getStringExtra(EXTRA_JAR)
                 val instanceId = intent.getStringExtra(EXTRA_INSTANCE_ID)
+                ServerRuntimeState.beginSession(instanceId)
                 val xms = intent.getStringExtra(EXTRA_XMS) ?: "1024M"
                 val xmx = intent.getStringExtra(EXTRA_XMX) ?: "2048M"
                 val jvmArgs = intent.getStringExtra(EXTRA_JVM_ARGS).orEmpty()
@@ -97,6 +110,7 @@ class ServerRuntimeService : Service() {
                     stopSelf(startId)
                 } else {
                     ServerRuntimeState.activeInstanceId = instanceId
+                    ServerRuntimeState.statusInstanceId = instanceId
                     ServerRuntimeState.starting = true
                     ServerRuntimeState.ready = false
                     worker.execute { launch(java, runtime, working, jar, xms, xmx, jvmArgs, serverArgs) }
