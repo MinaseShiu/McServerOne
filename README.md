@@ -83,8 +83,8 @@ Forge 和 NeoForge 安装时需要下载官方安装器并在设备上运行，�
 
 ### 目录与配置浏览
 
-- 实例详情页提供服务器根目录和世界目录快捷入口。
-- Paper、Spigot、Bukkit、Purpur、CatServer 实例提供插件目录入口；Fabric、Forge、NeoForge、Quilt、CatServer 实例提供模组目录入口。CatServer 同时显示插件与模组目录。
+- 实例详情页提供服务器根目录和世界目录快捷入口；世界目录会读取 `server.properties` 中的 `level-name`，而不固定假设目录名为 `world`。
+- Paper、CatServer 实例提供插件目录入口；Fabric、Forge、NeoForge、Quilt、CatServer 实例提供模组目录入口。CatServer 同时显示插件与模组目录。
 - 目录浏览只显示文件夹和文件名称、大小，可进入子目录；不包含旧文件管理器的文本预览、导入、导出、新建或删除功能。
 - 通过独立的服务器设置界面查看和编辑支持的服务端配置。
 - 支持手动保存配置；服务器运行期间会限制部分文件和设置修改。
