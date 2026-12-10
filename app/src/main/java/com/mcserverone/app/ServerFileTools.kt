@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.AnimatedContent
 
 import android.content.Context
+import android.content.Intent
+import android.widget.Toast
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -180,165 +182,44 @@ private fun configFileDescription(name: String): String = when (name.lowercase()
     else -> "服务端配置文件 · 点击查看和编辑"
 }
 
-private data class ServerDirectoryEntry(
-    val file: DocumentFile,
-    val name: String,
-    val isDirectory: Boolean,
-    val size: Long
-)
-
-private fun formatServerFileSize(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024L * 1024 -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
-    else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-}
-
-/** Read-only directory browser. File editing/import/export remains outside this screen. */
-@Composable
-internal fun ServerDirectoryBrowserScreen(
+/**
+ * Opens a server directory in an installed Android file manager. ACTION_VIEW is
+ * deliberately used without a forced chooser: Android's resolver offers the
+ * available file managers and can remember the user's "Always" selection.
+ */
+internal fun openServerDirectory(
+    context: Context,
     treeUri: Uri?,
     folderName: String,
-    initialPath: List<String>,
-    title: String,
-    onBack: () -> Unit
+    requestedPath: List<String>,
+    title: String
 ) {
-    val context = LocalContext.current
-    var root by remember(treeUri, folderName) { mutableStateOf<DocumentFile?>(null) }
-    var path by remember(treeUri, folderName, initialPath) { mutableStateOf(emptyList<String>()) }
-    var entries by remember { mutableStateOf<List<ServerDirectoryEntry>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-
-    BackHandler(enabled = path.isNotEmpty()) { path = path.dropLast(1) }
-
-    LaunchedEffect(treeUri, folderName, initialPath) {
-        root = null
-        path = emptyList()
-        entries = emptyList()
-        message = null
-        val tree = treeUri
-        if (tree == null) {
-            message = "请先选择服务器存储位置"
-        } else {
-            try {
-                val instanceRoot = withContext(Dispatchers.IO) { locateInstanceFolder(context, tree, folderName) }
-                root = instanceRoot
-                val requestedPath = if (initialPath == listOf("world")) {
-                    val configuredWorld = instanceRoot.findFile("server.properties")?.let { properties ->
-                        runCatching {
-                            readDocumentText(context, properties).lineSequence()
-                                .firstOrNull { it.substringBefore('#').trim().startsWith("level-name=") }
-                                ?.substringAfter('=')?.trim()?.trim('"')
-                        }.getOrNull()
-                    }.orEmpty()
-                    val segments = configuredWorld.replace('\\', '/').split('/')
-                        .filter { it.isNotBlank() && it != "." && it != ".." }
-                    segments.ifEmpty { listOf("world") }
-                } else initialPath
-                if (requestedPath.isNotEmpty()) {
-                    try {
-                        withContext(Dispatchers.IO) { resolveChildDirectory(instanceRoot, requestedPath) }
-                        path = requestedPath
-                    } catch (_: Exception) {
-                        message = "${title}尚未创建，已显示实例根目录"
-                    }
-                }
-            } catch (e: Exception) {
-                message = e.message ?: "无法打开实例目录"
-            }
+    try {
+        val tree = treeUri ?: throw IOException("请先选择服务器存储位置")
+        val instanceRoot = locateInstanceFolder(context, tree, folderName)
+        val path = if (requestedPath == listOf("world")) {
+            val configuredWorld = instanceRoot.findFile("server.properties")?.let { properties ->
+                runCatching {
+                    readDocumentText(context, properties).lineSequence()
+                        .firstOrNull { it.substringBefore('#').trim().startsWith("level-name=") }
+                        ?.substringAfter('=')?.trim()?.trim('"')
+                }.getOrNull()
+            }.orEmpty()
+            configuredWorld.replace('\\', '/').split('/')
+                .filter { it.isNotBlank() && it != "." && it != ".." }
+                .ifEmpty { listOf("world") }
+        } else requestedPath
+        val target = if (path.isEmpty()) instanceRoot else resolveChildDirectory(instanceRoot, path)
+        if (!target.isDirectory) throw IOException("$title不是有效目录")
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(target.uri, "vnd.android.document/directory")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
-    }
-
-    LaunchedEffect(root, path) {
-        val base = root ?: return@LaunchedEffect
-        loading = true
-        try {
-            entries = withContext(Dispatchers.IO) {
-                resolveChildDirectory(base, path).listFiles().map { file ->
-                    ServerDirectoryEntry(
-                        file = file,
-                        name = file.name.orEmpty(),
-                        isDirectory = file.isDirectory,
-                        size = if (file.isDirectory) 0L else file.length()
-                    )
-                }.sortedWith(compareBy<ServerDirectoryEntry>({ !it.isDirectory }, { it.name.lowercase() }))
-            }
-            if (path.isNotEmpty() || message?.contains("尚未创建") != true) message = null
-        } catch (e: Exception) {
-            entries = emptyList()
-            message = e.message ?: "读取目录失败"
-        } finally {
-            loading = false
-        }
-    }
-
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("只读浏览服务器目录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            TextButton(onClick = { if (path.isNotEmpty()) path = path.dropLast(1) else onBack() }) {
-                Text(if (path.isNotEmpty()) "上一级" else "关闭")
-            }
-        }
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-        ) {
-            Text(
-                text = "服务器 / " + path.joinToString(" / ").ifBlank { "根目录" },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2
-            )
-        }
-        message?.let {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (loading && entries.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        } else if (!loading && entries.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("此目录为空", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        } else {
-            Text("${entries.size} 项", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                items(entries, key = { it.file.uri.toString() }) { entry ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().then(
-                            if (entry.isDirectory) Modifier.clickable { path = path + entry.name } else Modifier
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(if (entry.isDirectory) "📁" else "📄", style = MaterialTheme.typography.titleLarge)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(entry.name, fontWeight = FontWeight.Medium, maxLines = 2)
-                                Text(
-                                    if (entry.isDirectory) "文件夹" else formatServerFileSize(entry.size),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (entry.isDirectory) Text("打开 ›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-            }
-        }
+        context.startActivity(intent)
+    } catch (e: android.content.ActivityNotFoundException) {
+        Toast.makeText(context, "没有可处理此目录的文件管理器，请先安装或启用文件管理器", Toast.LENGTH_LONG).show()
+    } catch (e: Exception) {
+        Toast.makeText(context, e.message ?: "无法打开$title", Toast.LENGTH_LONG).show()
     }
 }
 
