@@ -10,15 +10,11 @@ import androidx.compose.animation.AnimatedContent
 
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -255,7 +251,7 @@ internal fun ServerDirectoryBrowserScreen(
                     )
                 }.sortedWith(compareBy<ServerDirectoryEntry>({ !it.isDirectory }, { it.name.lowercase() }))
             }
-            if (message?.contains("尚未创建") != true) message = null
+            if (path.isNotEmpty() || message?.contains("尚未创建") != true) message = null
         } catch (e: Exception) {
             entries = emptyList()
             message = e.message ?: "读取目录失败"
