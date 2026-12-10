@@ -171,6 +171,14 @@ class ServerRuntimeService : Service() {
             return
         }
 
+        if (jarName.startsWith("@") && (runtime.name == "jre-8" ||
+                File(runtime, "release").let { it.isFile && it.readText().contains("JAVA_VERSION=\"1.8") })) {
+            ServerRuntimeState.append("[MC Server One] 该实例的启动目标是 $jarName（现代 Forge/NeoForge，需要 Java 17 或更高），但当前选择的是 Java 8。请在实例详情中改用 Java 17/21；如果实例版本应为 1.16.5 及以下，说明目录里残留了新版核心，请重新下载核心。")
+            updateStatus("Java 版本与核心不匹配，已取消启动")
+            launched = false
+            stopSelf()
+            return
+        }
         updateStatus("正在启动 Java 运行环境…", starting = true)
         try {
             acquireLocks()

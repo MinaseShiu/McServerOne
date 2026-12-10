@@ -1277,18 +1277,27 @@ private fun MCServerOneHome(
                                 modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("快捷设置最大内存", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(1024, 2048, 3072, 4096).forEach { mb ->
-                                androidx.compose.material3.FilterChip(
-                                    selected = configuredXmx == mb.toString(),
+                                val chosen = configuredXmx == mb.toString()
+                                androidx.compose.material3.Surface(
                                     onClick = {
                                         configuredXmx = mb.toString()
                                         val xms = minOf(configuredXms.toIntOrNull() ?: DEFAULT_XMS_MB, mb)
                                         configuredXms = xms.toString()
                                         preferences.edit().putString("jvm_xmx_$configInstanceId", "${mb}M").putString("jvm_xms_$configInstanceId", "${xms}M").apply()
                                     },
-                                    label = { Text("${mb}M") }
-                                )
+                                    modifier = Modifier.weight(1f).height(40.dp),
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                        Text("${mb}M", maxLines = 1, style = MaterialTheme.typography.labelLarge,
+                                            color = if (chosen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                                    }
+                                }
                             }
                         }
                         val xmsValue = configuredXms.toIntOrNull()
@@ -1399,6 +1408,25 @@ private fun MCServerOneHome(
                             colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                         ) { Text("删除") }
                         TextButton(onClick = { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() }) { Text("取消") }
+                    }
+                }
+            }
+            // Running downloads stay reachable from the list: tap a row to reopen its download page.
+            downloads.keys.sorted().forEach { dlId ->
+                val dl = downloads[dlId] ?: return@forEach
+                Card(
+                    onClick = { downloadTargetId = dlId; selectedTab = "downloads" },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("正在下载：" + (preferences.getString("instance_name_$dlId", dlId) ?: dlId), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(if (dl.progress < 0f) "安装中" else "${(dl.progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                        }
+                        if (dl.progress < 0f) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else androidx.compose.material3.LinearProgressIndicator(progress = { dl.progress }, modifier = Modifier.fillMaxWidth())
+                        Text("点击查看下载详情", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     }
                 }
             }
@@ -2428,6 +2456,10 @@ private suspend fun downloadSelectedServer(
             }
             backups.add(backupName to originalName)
         }
+    }
+    if (replaceExisting) {
+        // Leftovers of the previous core (e.g. an old Forge's libraries/) must not be picked up by the new one.
+        withContext(Dispatchers.IO) { runCatching { serverFolder.findFile("libraries")?.delete() } }
     }
     var launchTarget: String? = null
     val installStartedAt = System.currentTimeMillis()
