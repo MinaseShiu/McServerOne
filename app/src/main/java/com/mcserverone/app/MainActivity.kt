@@ -1864,76 +1864,97 @@ private fun MCServerOneHome(
                     androidx.compose.material3.HorizontalDivider()
                     Text("Java 运行环境（Android ARM64）", style = MaterialTheme.typography.titleSmall)
                     Text("Java 下载来源", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    val javaSourceOptions = listOf(
-                        "auto" to "自动选择（依次尝试镜像和官方源）",
+                    val javaSourceLabels = mapOf(
+                        "auto" to "自动选择（推荐）",
                         "official" to "官方 GitHub",
                         "ghproxy" to "GH-Proxy 镜像",
                         "ghproxy-com" to "GH-Proxy.com 镜像",
                         "ghproxy-net" to "ghproxy.net 镜像"
                     )
-                    var selectedJavaSource by remember {
-                        mutableStateOf(preferences.getString("java_download_source", "auto") ?: "auto")
-                    }
-                    javaSourceOptions.forEach { (key, label) ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                selectedJavaSource = key
-                                preferences.edit().putString("java_download_source", key).apply()
-                            }.padding(vertical = 2.dp),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = selectedJavaSource == key,
-                                onClick = {
-                                    selectedJavaSource = key
-                                    preferences.edit().putString("java_download_source", key).apply()
-                                }
-                            )
-                            Text(label, style = MaterialTheme.typography.bodyMedium)
-                        }
+                    OutlinedButton(
+                        onClick = { selectionSheet = "javaSource" },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(javaSourceLabels[selectedJavaSource] ?: "自动选择（推荐）")
+                        Spacer(Modifier.weight(1f))
+                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Java 下载源")
                     }
                     Text(
-                        "自动选择会按顺序尝试镜像，最后回退到官方 GitHub。每个来源下载完成后都会进行 SHA-256 校验；校验失败不会安装。",
+                        "自动选择会依次尝试镜像，最后回退到官方 GitHub。所有来源下载完成后都会执行 SHA-256 校验。",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(javaRuntimeStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    if (isInstallingJava) LinearProgressIndicator(progress = { javaInstallProgress }, modifier = Modifier.fillMaxWidth())
                     SUPPORTED_JAVA_VERSIONS.forEach { major ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text("Java $major")
-                            Button(onClick = {
-                                scope.launch {
-                                    isInstallingJava = true
-                                    javaInstallProgress = 0f
-                                    javaRuntimeStatus = "准备安装 Java $major…"
-                                    try {
-                                        withContext(Dispatchers.IO) {
-                                            installJavaRuntime(context, major) { value, message ->
-                                                scope.launch { javaInstallProgress = value; javaRuntimeStatus = message }
+                        val running = javaInstallProgresses.containsKey(major)
+                        val message = javaInstallMessages[major] ?: describeJavaRuntime(context, major)
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Java $major", fontWeight = FontWeight.Medium)
+                                    Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Button(
+                                    onClick = {
+                                        if (javaInstallProgresses.containsKey(major)) return@Button
+                                        javaInstallProgresses[major] = 0f
+                                        javaInstallMessages[major] = "准备下载…"
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) {
+                                                    installJavaRuntime(context, major) { value, text ->
+                                                        scope.launch {
+                                                            javaInstallProgresses[major] = value
+                                                            javaInstallMessages[major] = text
+                                                        }
+                                                    }
+                                                }
+                                                javaInstallMessages[major] = withContext(Dispatchers.IO) {
+                                                    describeJavaRuntime(context, major)
+                                                }
+                                                status = "Java $major 运行环境安装完成。"
+                                            } catch (error: Exception) {
+                                                javaInstallMessages[major] = "安装失败：${error.message ?: "未知错误"}"
+                                            } finally {
+                                                javaInstallProgresses.remove(major)
                                             }
                                         }
-                                        javaRuntimeStatus = withContext(Dispatchers.IO) {
-                                            SUPPORTED_JAVA_VERSIONS.joinToString("\n") { v -> describeJavaRuntime(context, v) }
-                                        }
-                                        status = "Java $major 运行环境安装完成。"
-                                    } catch (error: Exception) {
-                                        javaRuntimeStatus = "Java $major 安装失败：${error.message ?: "未知错误"}"
-                                    } finally {
-                                        isInstallingJava = false
-                                    }
-                                }
-                            }, enabled = !isInstallingJava && Build.VERSION.SDK_INT >= 29) { Text("下载 / 重装") }
-                        }
-                    }
-                    OutlinedButton(onClick = {
-                        scope.launch {
-                            javaRuntimeStatus = withContext(Dispatchers.IO) {
-                                SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major -> describeJavaRuntime(context, major) }
+                                    },
+                                    enabled = !running && Build.VERSION.SDK_INT >= 29
+                                ) { Text(if (running) "下载中" else "下载 / 重装") }
+                            }
+                            if (running) {
+                                LinearProgressIndicator(
+                                    progress = { javaInstallProgresses[major] ?: 0f },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
-                    }, enabled = !isInstallingJava, modifier = Modifier.fillMaxWidth()) { Text("重新检测全部 Java") }
-                    Text("Java 8 适用于 Minecraft 1.16.5 及更早版本；Java 17 适用于 1.18–1.20.4；Java 21 适用于 1.20.5–1.21.x。26.1 及更新版本需要 Java 25，当前版本暂不支持。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                javaRuntimeStatus = withContext(Dispatchers.IO) {
+                                    SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major -> describeJavaRuntime(context, major) }
+                                }
+                                SUPPORTED_JAVA_VERSIONS.forEach { major ->
+                                    if (!javaInstallProgresses.containsKey(major)) {
+                                        javaInstallMessages[major] = withContext(Dispatchers.IO) { describeJavaRuntime(context, major) }
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("重新检测全部 Java") }
+                    Text(
+                        "Java 8：Minecraft 1.16.5 及更早版本；Java 17：1.17–1.20.4；Java 21：1.20.5–1.21.x；Java 25：26.1 及更新版本。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     androidx.compose.material3.HorizontalDivider()
                     Text("关于 MC Server One", style = MaterialTheme.typography.titleSmall)
                     Text("面向 Android ARM64 的 Minecraft Java 服务端管理工具。", color = MaterialTheme.colorScheme.onSurfaceVariant)
