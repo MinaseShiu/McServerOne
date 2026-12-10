@@ -211,8 +211,6 @@ private fun MCServerOneHome(
     val scope = rememberCoroutineScope()
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
     var selectedTab by remember { mutableStateOf("home") }
-    var directoryInitialPath by remember { mutableStateOf(emptyList<String>()) }
-    var directoryTitle by remember { mutableStateOf("服务器目录") }
     var resumeRefreshToken by remember { mutableStateOf(0) }
     var manualRefreshToken by remember { mutableStateOf(0) }
     var isManualRefreshPending by remember { mutableStateOf(false) }
@@ -1393,52 +1391,42 @@ private fun MCServerOneHome(
                     Text("实例管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     val modCore = preferences.getString("mc_core_$configInstanceId", null)
                     fun openDirectory(title: String, path: List<String>) {
-                        directoryTitle = title
-                        directoryInitialPath = path
-                        selectedTab = "directories"
+                        val folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId
+                        openServerDirectory(context, selectedTreeUri, folderName, path, title)
                     }
                     OutlinedButton(
                         onClick = { openDirectory("服务器目录", emptyList()) },
                         enabled = isReady && hasServerFolder,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("浏览服务器目录") }
+                    ) { Text("打开服务器目录") }
                     OutlinedButton(
                         onClick = { openDirectory("世界目录", listOf("world")) },
                         enabled = isReady && hasServerFolder,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("浏览世界目录") }
+                    ) { Text("打开世界目录") }
                     if (modCore in setOf("Paper", "CatServer")) {
                         OutlinedButton(
                             onClick = { openDirectory("插件目录", listOf("plugins")) },
                             enabled = isReady && hasServerFolder,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("浏览插件目录") }
+                        ) { Text("打开插件目录") }
                     }
                     if (coreSupportsMods(modCore)) {
                         OutlinedButton(
                             onClick = { openDirectory("模组目录", listOf("mods")) },
                             enabled = isReady && hasServerFolder,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("浏览模组目录") }
+                        ) { Text("打开模组目录") }
                         OutlinedButton(
                             onClick = { selectedTab = "mods" },
                             enabled = isReady && hasServerFolder && configInstanceId !in downloads,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("模组下载与管理（Modrinth / CurseForge）") }
                     }
-                    Text("目录浏览为只读查看，不会修改服务器文件。服务器配置请使用上方的服务器设置。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("目录将在手机的文件管理器中打开；若有多个可用应用，Android 会让你选择。服务器配置请使用上方的服务器设置。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text("返回实例管理") }
-        }
-        if (tab == "directories") {
-            ServerDirectoryBrowserScreen(
-                treeUri = selectedTreeUri,
-                folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId,
-                initialPath = directoryInitialPath,
-                title = directoryTitle,
-                onBack = { selectedTab = "detail" }
-            )
         }
         if (tab == "mods") {
             ModManagerScreen(
