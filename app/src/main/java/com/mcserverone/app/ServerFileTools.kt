@@ -215,7 +215,28 @@ internal fun openServerDirectory(
             setDataAndType(target.uri, "vnd.android.document/directory")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
-        context.startActivity(intent)
+
+        // Some file managers omit Android's directory MIME filter but support generic VIEW.
+        // Add only MT Manager and ZArchiver when their installed activities can resolve it.
+        val genericIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(target.uri, "*/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        val preferredPackages = setOf("bin.mt.plus", "ru.zdevs.zarchiver")
+        val preferredHandlers = runCatching {
+            context.packageManager.queryIntentActivities(genericIntent, 0)
+                .filter { it.activityInfo.packageName in preferredPackages }
+                .map { resolveInfo -> Intent(genericIntent).setPackage(resolveInfo.activityInfo.packageName) }
+        }.getOrDefault(emptyList())
+
+        if (preferredHandlers.isNotEmpty()) {
+            val chooser = Intent.createChooser(intent, "选择文件管理器").apply {
+                putExtra(Intent.EXTRA_INITIAL_INTENTS, preferredHandlers.toTypedArray())
+            }
+            context.startActivity(chooser)
+        } else {
+            context.startActivity(intent)
+        }
     } catch (e: android.content.ActivityNotFoundException) {
         Toast.makeText(context, "没有可处理此目录的文件管理器，请先安装或启用文件管理器", Toast.LENGTH_LONG).show()
     } catch (e: Exception) {
