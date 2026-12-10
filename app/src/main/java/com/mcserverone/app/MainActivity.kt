@@ -1100,7 +1100,7 @@ private fun MCServerOneHome(
     ) { tab ->
     CompositionLocalProvider(
         LocalTextStyle provides MaterialTheme.typography.bodyLarge.copy(
-            platformStyle = PlatformTextStyle(includeFontPadding = false)
+            platformStyle = PlatformTextStyle(includeFontPadding = true)
         )
     ) {
     Column(
@@ -1121,7 +1121,7 @@ private fun MCServerOneHome(
             Surface(Modifier.weight(1f).fillMaxWidth(), color = Color.Black) {
                 Column(Modifier.fillMaxSize().verticalScroll(terminalScroll).padding(12.dp)) {
                     SelectionContainer {
-                        Text(terminalOutput, color = Color(0xFF39E75F), style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = false)))
+                        Text(terminalOutput, color = Color(0xFF39E75F), style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = true)))
                     }
                 }
             }
@@ -1366,7 +1366,7 @@ private fun MCServerOneHome(
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         items(consoleLines) { line ->
-                                            Text(line, style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = false)), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Color(0xFF8FE3A0))
+                                            Text(line, style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = true)), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Color(0xFF8FE3A0))
                                         }
                                     }
                                 }
@@ -2679,7 +2679,7 @@ private fun MCServerOneHome(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 items(consoleLines) { line ->
-                                    Text(line, style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = false)), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Color(0xFF39E75F))
+                                    Text(line, style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = true)), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Color(0xFF39E75F))
                                 }
                             }
                         }
