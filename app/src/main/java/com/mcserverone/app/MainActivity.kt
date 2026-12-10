@@ -275,13 +275,13 @@ private fun MCServerOneHome(
     }
     var installedBuild by remember { mutableStateOf<Int?>(null) }
     var core by remember { mutableStateOf("Vanilla") }
-    var isDownloading by remember { mutableStateOf(false) }
+    // One entry per instance with a core install running; several can run in parallel.
+    val downloads = remember { androidx.compose.runtime.mutableStateMapOf<String, InstallProgress>() }
+    val isDownloading by remember { androidx.compose.runtime.derivedStateOf { downloads.isNotEmpty() } }
     var installFailureMessage by remember { mutableStateOf<String?>(null) }
     // The instance a core download/install is running for, and the instance the downloads page targets.
     // They are independent of the home-page selection so installing for B never disturbs a running A.
-    var downloadingInstanceId by remember { mutableStateOf<String?>(null) }
     var downloadTargetId by remember { mutableStateOf<String?>(null) }
-    var progress by remember { mutableFloatStateOf(0f) }
     var javaRuntimeStatus by remember { mutableStateOf("正在检测 Java 环境…") }
     var isInstallingJava by remember { mutableStateOf(false) }
     var javaInstallProgress by remember { mutableFloatStateOf(0f) }
@@ -296,8 +296,8 @@ private fun MCServerOneHome(
     var configInstanceId by remember { mutableStateOf(selectedInstanceId) }
     var configuredJavaMajor by remember(configInstanceId, versionFor(configInstanceId)) { mutableStateOf(effectiveJavaMajor(preferences, configInstanceId, versionFor(configInstanceId))) }
     var javaPromptRecommended by remember { mutableStateOf<Int?>(null) }
-    var configuredXms by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_xms_$configInstanceId", "512M") ?: "512M") }
-    var configuredXmx by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_xmx_$configInstanceId", "1G") ?: "1G") }
+    var configuredXms by remember(configInstanceId) { mutableStateOf(memoryMbDigits(preferences.getString("jvm_xms_$configInstanceId", null), DEFAULT_XMS_MB)) }
+    var configuredXmx by remember(configInstanceId) { mutableStateOf(memoryMbDigits(preferences.getString("jvm_xmx_$configInstanceId", null), DEFAULT_XMX_MB)) }
     var configuredJvmArgs by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_args_$configInstanceId", "") ?: "") }
     var configuredServerArgs by remember(configInstanceId) { mutableStateOf(preferences.getString("server_args_$configInstanceId", "nogui") ?: "nogui") }
     var instanceName by remember {
@@ -542,12 +542,15 @@ private fun MCServerOneHome(
     LaunchedEffect(selectedTab) {
         if (selectedTab in setOf("instances", "detail", "downloads", "files", "serverSettings")) lastServerTab = selectedTab
     }
-    val homeDownloadBusy = isDownloading && downloadingInstanceId == selectedInstanceId
-    LaunchedEffect(selectedTab) {
-        if (selectedTab != "downloads" && !isDownloading) downloadTargetId = null
+    val homeDownloadBusy = selectedInstanceId in downloads
+    val targetDownloading = downloadInstanceId in downloads
+    val progress = downloads[downloadInstanceId]?.progress ?: 0f
+    val downloadKeys = downloads.keys.sorted().joinToString(",")
+    LaunchedEffect(selectedTab, downloadKeys) {
+        if (selectedTab != "downloads" && downloadTargetId != null && downloadTargetId !in downloads) downloadTargetId = null
     }
 
-    LaunchedEffect(selectedTreeUri, selectedInstanceId, configInstanceId, downloadInstanceId, selectedTab, isDownloading) {
+    LaunchedEffect(selectedTreeUri, selectedInstanceId, configInstanceId, downloadInstanceId, selectedTab, downloadKeys) {
         val dataInstanceId = when (selectedTab) {
             "detail" -> configInstanceId
             "downloads" -> downloadInstanceId
@@ -561,7 +564,7 @@ private fun MCServerOneHome(
         installedBuild = preferences.getInt("mc_build_$dataInstanceId", -1).takeIf { it >= 0 }
         // While an installer runs, the instance folder holds half-installed files (e.g. a vanilla
         // server.jar). Keep the cached core info instead of detecting "Vanilla" from them.
-        if (isDownloading && dataInstanceId == downloadingInstanceId) return@LaunchedEffect
+        if (dataInstanceId in downloads) return@LaunchedEffect
         val tree = selectedTreeUri
         if (tree == null) {
             hasServerFolder = false
@@ -852,12 +855,12 @@ private fun MCServerOneHome(
                             putExtra(ServerRuntimeService.EXTRA_WORKING, directory.absolutePath)
                             putExtra(ServerRuntimeService.EXTRA_JAR, jarName)
                             putExtra(ServerRuntimeService.EXTRA_INSTANCE_ID, selectedInstanceId)
-                            putExtra(ServerRuntimeService.EXTRA_XMS, preferences.getString("jvm_xms_$selectedInstanceId", "512M") ?: "512M")
-                            putExtra(ServerRuntimeService.EXTRA_XMX, preferences.getString("jvm_xmx_$selectedInstanceId", "1G") ?: "1G")
+                            putExtra(ServerRuntimeService.EXTRA_XMS, memoryArgMb(preferences.getString("jvm_xms_$selectedInstanceId", null), DEFAULT_XMS_MB))
+                            putExtra(ServerRuntimeService.EXTRA_XMX, memoryArgMb(preferences.getString("jvm_xmx_$selectedInstanceId", null), DEFAULT_XMX_MB))
                             putExtra(ServerRuntimeService.EXTRA_JVM_ARGS, preferences.getString("jvm_args_$selectedInstanceId", "") ?: "")
                             putExtra(ServerRuntimeService.EXTRA_SERVER_ARGS, preferences.getString("server_args_$selectedInstanceId", "nogui") ?: "")
-                            putExtra(ServerRuntimeService.EXTRA_XMS, preferences.getString("jvm_xms_$selectedInstanceId", "512M") ?: "512M")
-                            putExtra(ServerRuntimeService.EXTRA_XMX, preferences.getString("jvm_xmx_$selectedInstanceId", "1G") ?: "1G")
+                            putExtra(ServerRuntimeService.EXTRA_XMS, memoryArgMb(preferences.getString("jvm_xms_$selectedInstanceId", null), DEFAULT_XMS_MB))
+                            putExtra(ServerRuntimeService.EXTRA_XMX, memoryArgMb(preferences.getString("jvm_xmx_$selectedInstanceId", null), DEFAULT_XMX_MB))
                             putExtra(ServerRuntimeService.EXTRA_JVM_ARGS, preferences.getString("jvm_args_$selectedInstanceId", "") ?: "")
                             putExtra(ServerRuntimeService.EXTRA_SERVER_ARGS, preferences.getString("server_args_$selectedInstanceId", "nogui") ?: "nogui")
                         }
@@ -928,7 +931,9 @@ private fun MCServerOneHome(
                     NavigationBarItem(
                         selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "files" || selectedTab == "serverSettings",
                         onClick = {
-                            selectedTab = if (selectedTab in setOf("instances", "detail", "downloads", "files", "serverSettings")) "instances" else lastServerTab
+                            // Come back to the downloads page only while that instance is still installing.
+                            selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "files", "serverSettings") &&
+                                lastServerTab == "downloads" && downloadInstanceId in downloads) "downloads" else "instances"
                         },
                         icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) },
                         label = { Text("服务器") }
@@ -1045,15 +1050,23 @@ private fun MCServerOneHome(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
             if (isDownloading) {
-                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Fixed height, one line per text and no installer log lines: nothing here changes size.
+                val names = downloads.keys.sorted().joinToString("、") { preferences.getString("instance_name_$it", it) ?: it }
+                val values = downloads.values.map { it.progress }
+                val determinate = values.isNotEmpty() && values.all { it >= 0f }
+                Card(
+                    modifier = Modifier.fillMaxWidth().height(84.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.Center) {
                         Text(
-                            "正在为 " + (preferences.getString("instance_name_$downloadingInstanceId", downloadingInstanceId) ?: "实例") + " 安装核心",
-                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer
+                            "正在安装核心（${downloads.size}）：$names",
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
-                        if (progress < 0f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                        Text(if (progress < 0f) status.take(90) else "${(progress * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Spacer(Modifier.height(8.dp))
+                        if (determinate) LinearProgressIndicator(progress = { values.average().toFloat() }, modifier = Modifier.fillMaxWidth())
+                        else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -1210,7 +1223,7 @@ private fun MCServerOneHome(
                         else if (ServerRuntimeState.activeInstanceId != null) "其他实例运行中：" + (preferences.getString("instance_name_${ServerRuntimeState.activeInstanceId}", ServerRuntimeState.activeInstanceId) ?: ServerRuntimeState.activeInstanceId)
                         else "当前实例未运行"
                     )
-                    OutlinedButton(onClick = { downloadTargetId = configInstanceId; selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && !isDownloading) { Text(if (detailHasJar) "更换服务端核心" else "前往下载服务端核心") }
+                    OutlinedButton(onClick = { downloadTargetId = configInstanceId; selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && configInstanceId !in downloads) { Text(if (detailHasJar) "更换服务端核心" else "前往下载服务端核心") }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -1238,16 +1251,62 @@ private fun MCServerOneHome(
                         }
                     }
                     Text("Minecraft ${detailVersion ?: "当前"} 推荐 Java $detailRecommendedJava（默认自动跟随）；启动时若不兼容会提示切换。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedTextField(value = configuredXms, onValueChange = { configuredXms = it; preferences.edit().putString("jvm_xms_$configInstanceId", it).apply() }, label = { Text("最小内存 Xms") }, placeholder = { Text("例如 512M") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
-                    OutlinedTextField(value = configuredXmx, onValueChange = { configuredXmx = it; preferences.edit().putString("jvm_xmx_$configInstanceId", it).apply() }, label = { Text("最大内存 Xmx") }, placeholder = { Text("例如 1G") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("内存（单位：M）", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = configuredXms,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }.take(6)
+                                    configuredXms = digits
+                                    if (digits.isNotEmpty()) preferences.edit().putString("jvm_xms_$configInstanceId", digits + "M").apply()
+                                },
+                                label = { Text("最小内存 Xms") }, suffix = { Text("M") }, singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                                modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large
+                            )
+                            OutlinedTextField(
+                                value = configuredXmx,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }.take(6)
+                                    configuredXmx = digits
+                                    if (digits.isNotEmpty()) preferences.edit().putString("jvm_xmx_$configInstanceId", digits + "M").apply()
+                                },
+                                label = { Text("最大内存 Xmx") }, suffix = { Text("M") }, singleLine = true,
+                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                                modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(1024, 2048, 3072, 4096).forEach { mb ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = configuredXmx == mb.toString(),
+                                    onClick = {
+                                        configuredXmx = mb.toString()
+                                        val xms = minOf(configuredXms.toIntOrNull() ?: DEFAULT_XMS_MB, mb)
+                                        configuredXms = xms.toString()
+                                        preferences.edit().putString("jvm_xmx_$configInstanceId", "${mb}M").putString("jvm_xms_$configInstanceId", "${xms}M").apply()
+                                    },
+                                    label = { Text("${mb}M") }
+                                )
+                            }
+                        }
+                        val xmsValue = configuredXms.toIntOrNull()
+                        val xmxValue = configuredXmx.toIntOrNull()
+                        if (xmsValue == null || xmxValue == null) {
+                            Text("请填写数字，单位固定为 M。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        } else if (xmsValue > xmxValue) {
+                            Text("最小内存不能大于最大内存，启动时会被拒绝。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                     OutlinedTextField(value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text("自定义 JVM 参数") }, placeholder = { Text("每行填写一项，可留空") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
                     OutlinedTextField(value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text("服务端参数") }, placeholder = { Text("例如 nogui") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
                     Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-                        Text("java -Xms$configuredXms -Xmx$configuredXmx [JVM 参数] -jar [服务端 JAR] [服务端参数]", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("java -Xms${configuredXms}M -Xmx${configuredXmx}M [JVM 参数] -jar [服务端 JAR] [服务端参数]", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     OutlinedButton(onClick = {
                         configuredJavaMajor = recommendedJavaMajor(versionFor(configInstanceId))
-                        configuredXms = "512M"; configuredXmx = "1G"; configuredJvmArgs = ""; configuredServerArgs = "nogui"
+                        configuredXms = DEFAULT_XMS_MB.toString(); configuredXmx = DEFAULT_XMX_MB.toString(); configuredJvmArgs = ""; configuredServerArgs = "nogui"
                         preferences.edit().remove("java_user_set_$configInstanceId").putInt("java_major_$configInstanceId", configuredJavaMajor).putString("jvm_xms_$configInstanceId", configuredXms).putString("jvm_xmx_$configInstanceId", configuredXmx).putString("jvm_args_$configInstanceId", "").putString("server_args_$configInstanceId", "nogui").apply()
                     }, modifier = Modifier.fillMaxWidth()) { Text("恢复默认启动参数") }
                 }
@@ -1423,43 +1482,45 @@ private fun MCServerOneHome(
                 status = "请先选择保存位置。"
                 return
             }
-            val targetInstance = downloadInstanceId
+            val target = downloadInstanceId
+            if (target in downloads) return
+            val coreName = core
+            val versionName = selectedVersion
+            val loaderName = selectedLoaderVersion
+            val buildId = selectedBuildId
+            val replacing = hasServerJar
+            val keepBackup = backupOldCore
+            val source = downloadSource
+            val template = customDownloadTemplate
             showReplaceCoreDialog = false
+            downloads[target] = InstallProgress(0f, if (replacing) "正在更换旧核心并安装 $coreName……" else "正在查询 $coreName 版本并下载……")
             scope.launch {
-                downloadingInstanceId = targetInstance
-                isDownloading = true
-                progress = 0f
-                status = if (hasServerJar) "正在更换旧核心并安装 $core……" else "正在查询 $core 版本并下载……"
+                var lastUpdate = 0L
                 try {
                     val result = downloadSelectedServer(
-                        context, uri, downloadInstanceId, core, selectedVersion, selectedBuildId,
-                        selectedLoaderVersion, hasServerJar, backupOldCore, downloadSource, customDownloadTemplate
+                        context, uri, target, coreName, versionName, buildId,
+                        loaderName, replacing, keepBackup, source, template
                     ) { value, message ->
-                        progress = value
-                        status = message
+                        val now = System.currentTimeMillis()
+                        // Throttled so a chatty installer cannot make the UI flicker.
+                        if (now - lastUpdate >= 400 || value >= 1f) {
+                            lastUpdate = now
+                            downloads[target] = InstallProgress(value, message)
+                        }
                     }
-                    progress = 1f
-                    status = if (hasServerJar && backupOldCore) "核心安装完成：$result。旧核心备份保留在实例目录中。" else "核心安装完成：$result。"
-                    hasServerFolder = true
-                    hasServerJar = true
-                    installedCore = core
-                    installedVersion = selectedVersion
-                    installedVersionOwner = downloadInstanceId
-                    installedBuild = if (core == "Paper") selectedBuildId else null
+                    status = if (replacing && keepBackup) "$target：核心安装完成：$result。旧核心备份保留在实例目录中。" else "$target：核心安装完成：$result。"
                     preferences.edit()
-                        .putString("mc_core_$downloadInstanceId", core)
-                        .putString("mc_version_$downloadInstanceId", selectedVersion)
-                        .putInt("mc_build_$downloadInstanceId", installedBuild ?: -1)
+                        .putString("mc_core_$target", coreName)
+                        .putString("mc_version_$target", versionName)
+                        .putInt("mc_build_$target", if (coreName == "Paper") buildId else -1)
                         .apply()
                     preloadRevision++
-                    detectedJarName = result.substringBefore("（")
-                    showReplaceCoreDialog = false
+                    Toast.makeText(context, "核心安装完成：" + (preferences.getString("instance_name_$target", target) ?: target), Toast.LENGTH_SHORT).show()
                 } catch (error: Exception) {
                     status = "安装失败：${error.message ?: "网络或存储错误"}"
-                    installFailureMessage = status
+                    installFailureMessage = (preferences.getString("instance_name_$target", target) ?: target) + "\n" + status
                 } finally {
-                    isDownloading = false
-                    downloadingInstanceId = null
+                    downloads.remove(target)
                 }
             }
         }
@@ -1528,8 +1589,8 @@ private fun MCServerOneHome(
                                     putExtra(ServerRuntimeService.EXTRA_WORKING, directory.absolutePath)
                                     putExtra(ServerRuntimeService.EXTRA_JAR, pendingServerJar)
                                     putExtra(ServerRuntimeService.EXTRA_INSTANCE_ID, selectedInstanceId)
-                            putExtra(ServerRuntimeService.EXTRA_XMS, preferences.getString("jvm_xms_$selectedInstanceId", "512M") ?: "512M")
-                            putExtra(ServerRuntimeService.EXTRA_XMX, preferences.getString("jvm_xmx_$selectedInstanceId", "1G") ?: "1G")
+                            putExtra(ServerRuntimeService.EXTRA_XMS, memoryArgMb(preferences.getString("jvm_xms_$selectedInstanceId", null), DEFAULT_XMS_MB))
+                            putExtra(ServerRuntimeService.EXTRA_XMX, memoryArgMb(preferences.getString("jvm_xmx_$selectedInstanceId", null), DEFAULT_XMX_MB))
                             putExtra(ServerRuntimeService.EXTRA_JVM_ARGS, preferences.getString("jvm_args_$selectedInstanceId", "") ?: "")
                             putExtra(ServerRuntimeService.EXTRA_SERVER_ARGS, preferences.getString("server_args_$selectedInstanceId", "nogui") ?: "")
                                 }
@@ -1550,28 +1611,28 @@ private fun MCServerOneHome(
 
         if (showReplaceCoreDialog) {
             AlertDialog(
-                onDismissRequest = { if (!isDownloading) showReplaceCoreDialog = false },
+                onDismissRequest = { showReplaceCoreDialog = false },
                 title = { Text("更换服务端核心？") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("选择是否保留当前核心的备份。世界存档、模组、插件、配置和其他实例文件不会被主动删除。安装失败时，应用会尝试恢复旧核心。")
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            RadioButton(selected = backupOldCore, onClick = { backupOldCore = true }, enabled = !isDownloading)
+                            RadioButton(selected = backupOldCore, onClick = { backupOldCore = true })
                             Text("备份旧核心（推荐）")
                         }
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            RadioButton(selected = !backupOldCore, onClick = { backupOldCore = false }, enabled = !isDownloading)
+                            RadioButton(selected = !backupOldCore, onClick = { backupOldCore = false })
                             Text("不保留备份，直接替换")
                         }
                     }
                 },
                 confirmButton = {
-                    Button(onClick = { beginCoreDownload() }, enabled = !isDownloading && selectedVersion.isNotBlank()) {
-                        Text(if (isDownloading) "正在替换…" else if (backupOldCore) "备份并替换" else "直接替换")
+                    Button(onClick = { beginCoreDownload() }, enabled = !targetDownloading && selectedVersion.isNotBlank()) {
+                        Text(if (targetDownloading) "正在替换…" else if (backupOldCore) "备份并替换" else "直接替换")
                     }
                 },
                 dismissButton = {
-                    OutlinedButton(onClick = { showReplaceCoreDialog = false }, enabled = !isDownloading) { Text("取消") }
+                    OutlinedButton(onClick = { showReplaceCoreDialog = false }) { Text("取消") }
                 }
             )
         }
@@ -1582,7 +1643,7 @@ private fun MCServerOneHome(
                 Text(if (hasServerJar) "替换实例服务端核心" else "下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("目标实例：" + (preferences.getString("instance_name_$downloadInstanceId", downloadInstanceId) ?: downloadInstanceId), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Text(if (hasServerJar) "将为当前实例备份现有核心，再安装所选核心。世界、模组、插件和配置文件不会主动删除。" else "选择核心、Minecraft 版本和下载源后，将对应服务端文件安装到 $downloadInstanceId。")
-                OutlinedButton(onClick = { selectionSheet = "core" }, enabled = !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { selectionSheet = "core" }, enabled = !targetDownloading, modifier = Modifier.fillMaxWidth()) {
                     Text("当前核心类型：$core")
                     Spacer(Modifier.weight(1f))
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择核心类型")
@@ -1596,7 +1657,7 @@ private fun MCServerOneHome(
                 }
 
                 Text("Minecraft 版本", fontWeight = FontWeight.Medium)
-                OutlinedButton(onClick = { versionSearch = ""; selectionSheet = "version" }, enabled = availableVersions.isNotEmpty() && !isLoadingVersions && !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { versionSearch = ""; selectionSheet = "version" }, enabled = availableVersions.isNotEmpty() && !isLoadingVersions && !targetDownloading, modifier = Modifier.fillMaxWidth()) {
                     Text("当前版本：" + selectedVersion.ifBlank { if (isLoadingVersions) "正在加载…" else "尚未选择" })
                     Spacer(Modifier.weight(1f))
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Minecraft 版本")
@@ -1618,7 +1679,7 @@ private fun MCServerOneHome(
                 }
                 if (core == "Fabric" || core == "Quilt" || core == "Forge" || core == "NeoForge") {
                     Text(if (core == "Forge" || core == "NeoForge") "$core 版本" else "$core 加载器版本", fontWeight = FontWeight.Medium)
-                    OutlinedButton(onClick = { loaderSearch = ""; selectionSheet = "loader" }, enabled = loaderVersions.isNotEmpty() && !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { loaderSearch = ""; selectionSheet = "loader" }, enabled = loaderVersions.isNotEmpty() && !targetDownloading, modifier = Modifier.fillMaxWidth()) {
                         Text((if (core == "Forge" || core == "NeoForge") "当前 $core 版本：" else "当前加载器版本：") + selectedLoaderVersion.ifBlank { if (isLoadingLoaderVersions) "正在加载…" else "暂无可用版本" })
                         Spacer(Modifier.weight(1f))
                         androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 $core 版本")
@@ -1626,7 +1687,7 @@ private fun MCServerOneHome(
                 }
                 if (core == "Paper") {
                     val selectedBuild = paperBuilds.firstOrNull { it.id == selectedBuildId }
-                    OutlinedButton(onClick = { buildSearch = ""; selectionSheet = "build" }, enabled = paperBuilds.isNotEmpty() && !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { buildSearch = ""; selectionSheet = "build" }, enabled = paperBuilds.isNotEmpty() && !targetDownloading, modifier = Modifier.fillMaxWidth()) {
                         Text(if (selectedBuild != null) "当前 Paper Build：${selectedBuild.id}" else if (isLoadingBuilds) "正在加载 Build…" else "没有可用的稳定 Build")
                         Spacer(Modifier.weight(1f))
                         androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Paper Build")
@@ -1634,7 +1695,7 @@ private fun MCServerOneHome(
                 }
 
                 Text("下载源", fontWeight = FontWeight.Medium)
-                OutlinedButton(onClick = { selectionSheet = "source" }, enabled = !isDownloading, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { selectionSheet = "source" }, enabled = !targetDownloading, modifier = Modifier.fillMaxWidth()) {
                     Text("当前下载源：" + when (downloadSource) { "bmclapi" -> "BMCLAPI 镜像（Vanilla / Forge / NeoForge）"; "custom" -> "自定义下载地址模板"; else -> "官方源（推荐）" })
                     Spacer(Modifier.weight(1f))
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择下载源")
@@ -1652,7 +1713,7 @@ private fun MCServerOneHome(
                             Text("支持 {file}、{version}、{build}。版本清单仍从官方 API 获取。")
                         },
                         singleLine = true,
-                        enabled = !isDownloading,
+                        enabled = !targetDownloading,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1682,7 +1743,7 @@ private fun MCServerOneHome(
                         if (hasServerJar) showReplaceCoreDialog = true
                         else beginCoreDownload()
                     },
-                    enabled = isReady && instanceIds.isNotEmpty() && !isDownloading && selectedVersion.isNotBlank() &&
+                    enabled = isReady && instanceIds.isNotEmpty() && !targetDownloading && selectedVersion.isNotBlank() &&
                         !isLoadingVersions &&
                         (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
                         ((core !in listOf("Fabric", "Quilt", "Forge", "NeoForge")) || (!isLoadingLoaderVersions && selectedLoaderVersion.isNotBlank())) &&
@@ -1692,12 +1753,12 @@ private fun MCServerOneHome(
                         (core !in listOf("Quilt", "CatServer") || downloadSource == "official"),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (isDownloading) "正在处理…" else if (hasServerJar) "备份并替换核心" else "下载所选版本")
+                    Text(if (targetDownloading) "正在处理…" else if (hasServerJar) "备份并替换核心" else "下载所选版本")
                 }
-                if (isDownloading) {
+                if (targetDownloading) {
                     if (progress < 0f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    Text(if (progress < 0f) status else "${(progress * 100).toInt()}%")
+                    Text(if (progress < 0f) (downloads[downloadInstanceId]?.message ?: "") else "${(progress * 100).toInt()}%")
                 }
                 Text(
                     "提示：下载需要网络连接和足够的存储空间。此功能只下载服务端 JAR，不会启动服务器，也不会自动同意 EULA。",
@@ -2290,6 +2351,15 @@ private data class PaperBuild(
     val fileName: String,
     val sha256: String
 )
+
+private const val DEFAULT_XMS_MB = 1024
+private const val DEFAULT_XMX_MB = 2048
+
+/** Stored values may be legacy "1G"/"512M" strings; the UI always shows plain megabytes. */
+private fun memoryMbDigits(stored: String?, defaultMb: Int): String = (stored?.let { parseMemoryMb(it) } ?: defaultMb).toString()
+private fun memoryArgMb(stored: String?, defaultMb: Int): String = memoryMbDigits(stored, defaultMb) + "M"
+
+private data class InstallProgress(val progress: Float, val message: String)
 
 private suspend fun downloadSelectedServer(
     context: Context,

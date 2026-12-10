@@ -88,8 +88,8 @@ class ServerRuntimeService : Service() {
                 val working = intent.getStringExtra(EXTRA_WORKING)?.let(::File)
                 val jar = intent.getStringExtra(EXTRA_JAR)
                 val instanceId = intent.getStringExtra(EXTRA_INSTANCE_ID)
-                val xms = intent.getStringExtra(EXTRA_XMS) ?: "512M"
-                val xmx = intent.getStringExtra(EXTRA_XMX) ?: "1G"
+                val xms = intent.getStringExtra(EXTRA_XMS) ?: "1024M"
+                val xmx = intent.getStringExtra(EXTRA_XMX) ?: "2048M"
                 val jvmArgs = intent.getStringExtra(EXTRA_JVM_ARGS).orEmpty()
                 val serverArgs = intent.getStringExtra(EXTRA_SERVER_ARGS) ?: "nogui"
                 if (java == null || runtime == null || working == null || jar.isNullOrBlank()) {
