@@ -169,52 +169,77 @@ internal suspend fun installJavaRuntime(
     val staging = File(runtimeParent, "java$major-staging")
     val installed = javaRuntimeDirectory(context, major)
     partial.delete()
-    onProgress(0f, "正在下载 Java $major Android ARM64 运行环境")
-    val connection = (URL(spec.url).openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 20000
-        readTimeout = 60000
-        instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "MCServerOne/0.1.2")
-    }
-    try {
-        val code = connection.responseCode
-        if (code !in 200..299) throw IOException("Java 下载服务器返回 HTTP $code")
-        val total = connection.contentLengthLong
-        val digest = MessageDigest.getInstance("SHA-256")
-        var downloaded = 0L
-        var lastProgressBytes = 0L
-        connection.inputStream.use { input ->
-            FileOutputStream(partial).use { output ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    if (count == 0) continue
-                    output.write(buffer, 0, count)
-                    digest.update(buffer, 0, count)
-                    downloaded += count
-                    if (downloaded - lastProgressBytes >= 512 * 1024 || (total > 0 && downloaded >= total)) {
-                        val fraction = if (total > 0) downloaded.toFloat() / total else 0f
-                        onProgress((fraction * 0.45f).coerceIn(0f, 0.45f), "正在下载 Java $major：${(fraction * 100).toInt()}%")
-                        lastProgressBytes = downloaded
-                    }
-                }
-                output.fd.sync()
-            }
-        }
-        if (downloaded == 0L) throw IOException("Java $major 下载文件为空")
-        val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-        if (!actualHash.equals(spec.sha256, ignoreCase = true)) {
-            throw IOException("Java $major SHA-256 校验失败，已拒绝安装")
-        }
-        if (archive.exists()) archive.delete()
-        if (!partial.renameTo(archive)) throw IOException("无法保存 Java $major 安装包")
-    } catch (error: Exception) {
+    val officialUrl = spec.url
+    // Mirror responses are never trusted until the pinned SHA-256 matches.
+    val downloadUrls = listOf(
+        "https://ghfast.top/$officialUrl",
+        "https://gh-proxy.com/$officialUrl",
+        "https://ghproxy.net/$officialUrl",
+        officialUrl
+    ).distinct()
+    var downloadedSuccessfully = false
+    var lastDownloadError: Exception? = null
+    for ((index, downloadUrl) in downloadUrls.withIndex()) {
         partial.delete()
-        throw error
-    } finally {
-        connection.disconnect()
+        onProgress(0f, if (index == 0) "正在连接 Java $major 下载加速线路…" else "备用线路 ${index + 1}/${downloadUrls.size}：正在连接…")
+        val connection = try {
+            (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15000
+                readTimeout = 45000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "MCServerOne/2.0.0")
+            }
+        } catch (error: Exception) {
+            lastDownloadError = error
+            continue
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IOException("下载线路返回 HTTP $code")
+            val total = connection.contentLengthLong
+            val digest = MessageDigest.getInstance("SHA-256")
+            var downloaded = 0L
+            var lastProgressBytes = 0L
+            connection.inputStream.use { input ->
+                FileOutputStream(partial).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        output.write(buffer, 0, count)
+                        digest.update(buffer, 0, count)
+                        downloaded += count
+                        if (downloaded - lastProgressBytes >= 512 * 1024 || (total > 0 && downloaded >= total)) {
+                            val fraction = if (total > 0) downloaded.toFloat() / total else 0f
+                            onProgress((fraction * 0.45f).coerceIn(0f, 0.45f), "正在下载 Java $major：${(fraction * 100).toInt()}%（线路 ${index + 1}/${downloadUrls.size}）")
+                            lastProgressBytes = downloaded
+                        }
+                    }
+                    output.fd.sync()
+                }
+            }
+            if (downloaded == 0L) throw IOException("下载文件为空")
+            val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!actualHash.equals(spec.sha256, ignoreCase = true)) {
+                throw IOException("SHA-256 校验失败，已拒绝安装")
+            }
+            if (archive.exists()) archive.delete()
+            if (!partial.renameTo(archive)) throw IOException("无法保存 Java $major 安装包")
+            downloadedSuccessfully = true
+            break
+        } catch (error: Exception) {
+            lastDownloadError = error
+            partial.delete()
+            onProgress(0f, "线路 ${index + 1} 连接失败，正在切换备用线路…")
+        } finally {
+            connection.disconnect()
+        }
+    }
+    if (!downloadedSuccessfully) {
+        partial.delete()
+        throw IOException("所有 Java $major 下载线路均连接失败。最后错误：${lastDownloadError?.message ?: "未知网络错误"}")
     }
 
     onProgress(0.48f, "Java $major 下载完成，正在解压")
