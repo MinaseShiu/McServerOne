@@ -328,6 +328,14 @@ private fun MCServerOneHome(
     var pendingServerJar by remember { mutableStateOf<String?>(null) }
     var consoleCommand by remember { mutableStateOf("") }
     var showConsoleFullscreen by remember { mutableStateOf(false) }
+    val consoleScrollState = rememberScrollState()
+    LaunchedEffect(showConsoleFullscreen, ServerRuntimeState.logs.size, ServerRuntimeState.logs.lastOrNull()) {
+        if (showConsoleFullscreen) {
+            // Wait for the new log line to be measured before moving to the bottom.
+            withFrameNanos { }
+            consoleScrollState.animateScrollTo(consoleScrollState.maxValue)
+        }
+    }
     val consoleScrollGuard = remember {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
@@ -1178,7 +1186,7 @@ private fun MCServerOneHome(
                             ) {
                                 SelectionContainer {
                                     Column(
-                                        modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(rememberScrollState()).padding(12.dp),
+                                        modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(consoleScrollState).padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         ServerRuntimeState.logs.takeLast(500).forEach { line ->
@@ -1389,11 +1397,6 @@ private fun MCServerOneHome(
                         enabled = isReady && hasServerFolder,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("打开文件管理器") }
-                    OutlinedButton(
-                        onClick = { selectedTab = "serverSettings" },
-                        enabled = isReady && hasServerFolder,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("打开服务器设置") }
                     val modCore = preferences.getString("mc_core_$configInstanceId", null)
                     if (coreSupportsMods(modCore)) {
                         OutlinedButton(
