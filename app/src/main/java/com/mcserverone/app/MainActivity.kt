@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
+import android.os.SystemClock
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -118,6 +119,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.IOException
 import java.io.File
+import java.util.concurrent.TimeUnit
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -208,6 +210,9 @@ private fun MCServerOneHome(
 ) {
     val context = LocalContext.current
     val clipboardManager = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
+    var terminalCommand by remember { mutableStateOf("") }
+    var terminalOutput by remember { mutableStateOf("MC Server One 本地 Shell 终端\n当前目录：应用私有目录\n命令以应用自身权限执行，不提供 Root 权限。\n") }
+    var isTerminalRunning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
     var selectedTab by remember { mutableStateOf("home") }
@@ -949,20 +954,43 @@ private fun MCServerOneHome(
         detailPageScrollState.scrollTo(0)
     }
 
-    var settingsSpin by remember { mutableStateOf(false) }
-    val settingsRotation by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (settingsSpin) 360f else 0f,
-        animationSpec = tween(durationMillis = 520),
-        label = "settings-icon-rotation"
-    )
+    val settingsRotation = remember { androidx.compose.animation.core.Animatable(0f) }
+    var settingsTapTrigger by remember { mutableStateOf(0) }
+    var settingsAnimationRequested by remember { mutableStateOf(false) }
+    var settingsAnimationCount by remember { mutableStateOf(0) }
+    var lastSettingsAnimationTime by remember { mutableStateOf(0L) }
+    LaunchedEffect(settingsTapTrigger) {
+        if (settingsAnimationRequested) {
+            settingsRotation.snapTo(0f)
+            settingsRotation.animateTo(360f, tween(durationMillis = 760, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            settingsRotation.snapTo(0f)
+            if (settingsAnimationRequested) {
+                val now = SystemClock.elapsedRealtime()
+                settingsAnimationCount = if (lastSettingsAnimationTime > 0L && now - lastSettingsAnimationTime <= 3000L) settingsAnimationCount + 1 else 1
+                lastSettingsAnimationTime = now
+                if (settingsAnimationCount >= 5) {
+                    settingsAnimationCount = 0
+                    lastSettingsAnimationTime = 0L
+                    settingsAnimationRequested = false
+                    selectedTab = "terminal"
+                }
+            }
+        }
+    }
+    fun resetHiddenTerminalSequence() {
+        settingsAnimationRequested = false
+        settingsAnimationCount = 0
+        lastSettingsAnimationTime = 0L
+        settingsTapTrigger++
+    }
     var homeTapTrigger by remember { mutableStateOf(0) }
     var serverTapTrigger by remember { mutableStateOf(0) }
     Scaffold(
         bottomBar = {
-            NavigationBar {
+            if (selectedTab != "terminal") NavigationBar {
                     NavigationBarItem(
                         selected = selectedTab == "home",
-                        onClick = { selectedTab = "home"; homeTapTrigger++ },
+                        onClick = { resetHiddenTerminalSequence(); selectedTab = "home"; homeTapTrigger++ },
                         icon = { HomeNavGlyph(animationTrigger = homeTapTrigger) },
                         label = { Text("主页") }
                     )
@@ -970,6 +998,7 @@ private fun MCServerOneHome(
                         selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods",
                         onClick = {
                             // Come back to the downloads page only while that instance is still installing.
+                            resetHiddenTerminalSequence()
                             selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "serverSettings", "mods") &&
                                 lastServerTab == "downloads" && downloadInstanceId in downloads) "downloads" else "instances"
                             serverTapTrigger++
@@ -984,12 +1013,16 @@ private fun MCServerOneHome(
                     )
                     NavigationBarItem(
                         selected = selectedTab == "settings",
-                        onClick = { selectedTab = "settings"; settingsSpin = !settingsSpin },
+                        onClick = {
+                            settingsAnimationRequested = true
+                            settingsTapTrigger++
+                            selectedTab = "settings"
+                        },
                         icon = {
                             androidx.compose.material3.Icon(
                                 Icons.Filled.Settings,
                                 contentDescription = null,
-                                modifier = Modifier.graphicsLayer { rotationZ = settingsRotation }
+                                modifier = Modifier.graphicsLayer { rotationZ = settingsRotation.value }
                             )
                         },
                         label = { Text("设置") }
@@ -1005,11 +1038,73 @@ private fun MCServerOneHome(
         label = "bottom-navigation-content"
     ) { tab ->
     Column(
-        modifier = Modifier.fillMaxSize().padding(contentPadding)
-            .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = if (tab == "terminal") Modifier.fillMaxSize().background(Color.Black).padding(12.dp) else
+            Modifier.fillMaxSize().padding(contentPadding)
+                .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (tab == "terminal") 8.dp else 16.dp)
     ) {
+        if (tab == "terminal") {
+            val terminalScroll = rememberScrollState()
+            LaunchedEffect(terminalOutput) {
+                withFrameNanos { }
+                terminalScroll.scrollTo(terminalScroll.maxValue)
+            }
+            Surface(Modifier.weight(1f).fillMaxWidth(), color = Color.Black) {
+                Column(Modifier.fillMaxSize().verticalScroll(terminalScroll).padding(12.dp)) {
+                    SelectionContainer {
+                        Text(terminalOutput, color = Color(0xFF39E75F), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = terminalCommand,
+                onValueChange = { terminalCommand = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("输入 Shell 命令") },
+                enabled = !isTerminalRunning
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { terminalOutput = "" }, enabled = !isTerminalRunning) { Text("清屏") }
+                OutlinedButton(onClick = {
+                    clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One terminal", terminalOutput))
+                    Toast.makeText(context, "终端内容已复制", Toast.LENGTH_SHORT).show()
+                }) { Text("复制") }
+                Button(
+                    onClick = {
+                        val command = terminalCommand.trim()
+                        if (command.isNotEmpty()) {
+                            terminalCommand = ""
+                            scope.launch {
+                                isTerminalRunning = true
+                                terminalOutput = (terminalOutput + "\n$ " + command + "\n").takeLast(12000)
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        val outputFile = File(context.cacheDir, "terminal-output.txt")
+                                        val process = ProcessBuilder("/system/bin/sh", "-c", "(\n$command\n) 2>&1 | head -c 262144")
+                                            .directory(context.filesDir)
+                                            .redirectErrorStream(true)
+                                            .redirectOutput(outputFile)
+                                            .start()
+                                        val completed = process.waitFor(15, TimeUnit.SECONDS)
+                                        if (!completed) process.destroyForcibly()
+                                        val output = if (outputFile.isFile) outputFile.readText().takeLast(12000) else ""
+                                        if (completed) output else output + "\n[命令执行超时，已结束进程]"
+                                    }
+                                    terminalOutput = (terminalOutput + result + "\n").takeLast(12000)
+                                } catch (error: Exception) {
+                                    terminalOutput = (terminalOutput + "[执行失败] " + (error.message ?: error.javaClass.simpleName) + "\n").takeLast(12000)
+                                } finally {
+                                    isTerminalRunning = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isTerminalRunning && terminalCommand.isNotBlank()
+                ) { Text(if (isTerminalRunning) "执行中…" else "执行") }
+            }
+        }
         if (tab == "home") {
             Text("MC Server One", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         } else if (tab == "settings") {
@@ -3365,13 +3460,14 @@ private fun ServerNavGlyph(selected: Boolean, animationTrigger: Int) {
     val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     val topX = remember { androidx.compose.animation.core.Animatable(0f) }
     val bottomX = remember { androidx.compose.animation.core.Animatable(0f) }
+    val travel = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
     LaunchedEffect(animationTrigger) {
         if (animationTrigger > 0) {
-            topX.snapTo(-6f)
-            bottomX.snapTo(6f)
+            topX.snapTo(-travel)
+            bottomX.snapTo(travel)
             kotlinx.coroutines.coroutineScope {
-                launch { topX.animateTo(0f, tween(650, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
-                launch { bottomX.animateTo(0f, tween(650, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+                launch { topX.animateTo(0f, tween(820, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+                launch { bottomX.animateTo(0f, tween(820, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
             }
         }
     }
