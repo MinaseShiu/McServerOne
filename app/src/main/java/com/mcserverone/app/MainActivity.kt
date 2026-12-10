@@ -42,6 +42,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -52,6 +62,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.DropdownMenu
 import coil.compose.AsyncImage
@@ -330,6 +342,44 @@ private fun MCServerOneHome(
     var pendingServerDirectory by remember { mutableStateOf<File?>(null) }
     var pendingServerJar by remember { mutableStateOf<String?>(null) }
     var consoleCommand by remember { mutableStateOf("") }
+    fun sendConsoleCommand() {
+        val command = consoleCommand.trim()
+        if (command.isNotEmpty() && ServerRuntimeState.running) {
+            context.startService(Intent(context, ServerRuntimeService::class.java)
+                .setAction(ServerRuntimeService.ACTION_INPUT)
+                .putExtra(ServerRuntimeService.EXTRA_COMMAND, command))
+            consoleCommand = ""
+        }
+    }
+    fun executeTerminalCommand() {
+        val command = terminalCommand.trim()
+        if (command.isNotEmpty() && !isTerminalRunning) {
+            terminalCommand = ""
+            scope.launch {
+                isTerminalRunning = true
+                terminalOutput = (terminalOutput + "\n$ " + command + "\n").takeLast(12000)
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        val outputFile = File(context.cacheDir, "terminal-output.txt")
+                        val process = ProcessBuilder("/system/bin/sh", "-c", "(\n$command\n) 2>&1 | head -c 262144")
+                            .directory(context.filesDir)
+                            .redirectErrorStream(true)
+                            .redirectOutput(outputFile)
+                            .start()
+                        val completed = process.waitFor(15, TimeUnit.SECONDS)
+                        if (!completed) process.destroyForcibly()
+                        val output = if (outputFile.isFile) outputFile.readText().takeLast(12000) else ""
+                        if (completed) output else output + "\n[命令执行超时，已结束进程]"
+                    }
+                    terminalOutput = (terminalOutput + result + "\n").takeLast(12000)
+                } catch (error: Exception) {
+                    terminalOutput = (terminalOutput + "[执行失败] " + (error.message ?: error.javaClass.simpleName) + "\n").takeLast(12000)
+                } finally {
+                    isTerminalRunning = false
+                }
+            }
+        }
+    }
     var showConsoleFullscreen by remember { mutableStateOf(false) }
     val inlineConsoleListState = rememberLazyListState()
     val fullscreenConsoleListState = rememberLazyListState()
@@ -1030,15 +1080,33 @@ private fun MCServerOneHome(
             }
         }
     ) { contentPadding ->
+    val terminalFocusManager = LocalFocusManager.current
+    val terminalKeyboardController = LocalSoftwareKeyboardController.current
     AnimatedContent(
         targetState = selectedTab,
         transitionSpec = {
-            fadeIn(animationSpec = tween(140)) togetherWith fadeOut(animationSpec = tween(90))
+            when {
+                targetState == "terminal" ->
+                    (slideInHorizontally(animationSpec = tween(460, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { fullWidth -> fullWidth } +
+                        fadeIn(animationSpec = tween(320))) togetherWith fadeOut(animationSpec = tween(180))
+                initialState == "terminal" ->
+                    fadeIn(animationSpec = tween(180)) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(460, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { fullWidth -> fullWidth } +
+                            fadeOut(animationSpec = tween(320)))
+                else -> fadeIn(animationSpec = tween(140)) togetherWith fadeOut(animationSpec = tween(90))
+            }
         },
         label = "bottom-navigation-content"
     ) { tab ->
+    CompositionLocalProvider(
+        LocalTextStyle provides MaterialTheme.typography.bodyLarge.copy(
+            platformStyle = PlatformTextStyle(includeFontPadding = false)
+        )
+    ) {
     Column(
-        modifier = if (tab == "terminal") Modifier.fillMaxSize().background(Color.Black).padding(12.dp) else
+        modifier = if (tab == "terminal") Modifier.fillMaxSize().background(Color(0xFF101820)).padding(12.dp)
+            .pointerInput(tab) { detectTapGestures { terminalFocusManager.clearFocus(force = true); terminalKeyboardController?.hide() } }
+        else
             Modifier.fillMaxSize().padding(contentPadding)
                 .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
                 .padding(horizontal = 18.dp, vertical = 16.dp),
@@ -1062,47 +1130,41 @@ private fun MCServerOneHome(
                 onValueChange = { terminalCommand = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text("输入 Shell 命令") },
-                enabled = !isTerminalRunning
+                label = { Text("输入 Shell 命令", color = Color.White) },
+                enabled = !isTerminalRunning,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { executeTerminalCommand() }),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color(0xFFF1F5F9),
+                    disabledTextColor = Color(0xFF9AA7B5),
+                    focusedLabelColor = Color(0xFF8ED7A4),
+                    unfocusedLabelColor = Color(0xFFCBD5E1),
+                    cursorColor = Color(0xFF7BE0A0),
+                    focusedBorderColor = Color(0xFF7BE0A0),
+                    unfocusedBorderColor = Color(0xFF64748B)
+                )
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { terminalOutput = "" }, enabled = !isTerminalRunning) { Text("清屏") }
+                OutlinedButton(
+                    onClick = { terminalOutput = "" },
+                    enabled = !isTerminalRunning,
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                ) { Text("清屏", color = Color.White) }
                 OutlinedButton(onClick = {
                     clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One terminal", terminalOutput))
                     Toast.makeText(context, "终端内容已复制", Toast.LENGTH_SHORT).show()
-                }) { Text("复制") }
+                }, colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text("复制", color = Color.White) }
                 Button(
-                    onClick = {
-                        val command = terminalCommand.trim()
-                        if (command.isNotEmpty()) {
-                            terminalCommand = ""
-                            scope.launch {
-                                isTerminalRunning = true
-                                terminalOutput = (terminalOutput + "\n$ " + command + "\n").takeLast(12000)
-                                try {
-                                    val result = withContext(Dispatchers.IO) {
-                                        val outputFile = File(context.cacheDir, "terminal-output.txt")
-                                        val process = ProcessBuilder("/system/bin/sh", "-c", "(\n$command\n) 2>&1 | head -c 262144")
-                                            .directory(context.filesDir)
-                                            .redirectErrorStream(true)
-                                            .redirectOutput(outputFile)
-                                            .start()
-                                        val completed = process.waitFor(15, TimeUnit.SECONDS)
-                                        if (!completed) process.destroyForcibly()
-                                        val output = if (outputFile.isFile) outputFile.readText().takeLast(12000) else ""
-                                        if (completed) output else output + "\n[命令执行超时，已结束进程]"
-                                    }
-                                    terminalOutput = (terminalOutput + result + "\n").takeLast(12000)
-                                } catch (error: Exception) {
-                                    terminalOutput = (terminalOutput + "[执行失败] " + (error.message ?: error.javaClass.simpleName) + "\n").takeLast(12000)
-                                } finally {
-                                    isTerminalRunning = false
-                                }
-                            }
-                        }
-                    },
-                    enabled = !isTerminalRunning && terminalCommand.isNotBlank()
-                ) { Text(if (isTerminalRunning) "执行中…" else "执行") }
+                    onClick = { executeTerminalCommand() },
+                    enabled = !isTerminalRunning && terminalCommand.isNotBlank(),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF267A4A),
+                        contentColor = Color.White,
+                        disabledContainerColor = Color(0xFF344454),
+                        disabledContentColor = Color(0xFFB7C2CE)
+                    )
+                ) { Text(if (isTerminalRunning) "执行中…" else "执行", color = Color.White) }
             }
         }
         if (tab == "home") {
@@ -1313,6 +1375,8 @@ private fun MCServerOneHome(
                                 OutlinedTextField(
                                     value = consoleCommand,
                                     onValueChange = { consoleCommand = it },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                    keyboardActions = KeyboardActions(onSend = { sendConsoleCommand() }),
                                     modifier = Modifier.weight(1f),
                                     singleLine = true,
                                     label = { Text(if (ServerRuntimeState.running) "输入命令" else "服务器未运行") },
@@ -2624,6 +2688,8 @@ private fun MCServerOneHome(
                         OutlinedTextField(
                             value = consoleCommand,
                             onValueChange = { consoleCommand = it },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { sendConsoleCommand() }),
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                             label = { Text(if (ServerRuntimeState.running) "输入命令" else "服务器未运行") },
@@ -3497,5 +3563,7 @@ private fun ServerNavGlyph(selected: Boolean, animationTrigger: Int) {
             }
         }
     }
+    }
+
 }
 
