@@ -6,7 +6,7 @@
 
 ## 项目状态
 
-- 当前开发版本：**0.5.0.x**（CI 构建会自动追加 GitHub Actions Run Number，例如 `0.5.0.223`）。
+- 版本号规则：以最新发布的正式版（GitHub Release）为基准，CI 构建追加 GitHub Actions Run Number。例如最新正式版是 `v2.0.1`，构建版本就是 `v2.0.1.<构建编号>`；推送 `v*` 标签发布正式版时，版本号即为标签名。
 - 主要平台：Android ARM64（`arm64-v8a`）。
 - 最低 Android 版本：Android 8.0（API 26）。
 - 项目仍处于迭代阶段，部分核心安装流程和设备兼容性可能存在限制。
@@ -128,7 +128,7 @@ Forge 和 NeoForge 安装时需要下载官方安装器并在设备上运行，�
 - 服务端进程由 Android 前台服务管理，并通过进程输入输出连接控制台。
 - Forge / NeoForge / Quilt 通过官方安装器以子进程方式在实例目录中运行，并记录启动目标（`server-info.json` 的 `launchTarget`）。
 - 安装器阶段使用 C1 JIT 等轻量 JVM 参数并持有唤醒锁，以降低在手机上的耗时和被系统中断的概率。
-- 应用版本号由 CI 运行编号生成：`0.5.0.<GITHUB_RUN_NUMBER>`。
+- 应用版本号由最新正式版与 CI 运行编号生成：`<最新 Release 标签>.<GITHUB_RUN_NUMBER>`；无法获取 Release 时回退为 `0.5.0.<编号>`。
 
 ## 存储与安全
 

@@ -27,7 +27,9 @@ android {
         val releaseTag = System.getenv("GITHUB_REF_NAME")?.takeIf {
             System.getenv("GITHUB_REF")?.startsWith("refs/tags/") == true
         }
-        versionName = releaseTag ?: if (ciRunNumber != null) "0.5.0.$ciRunNumber" else "0.5.0-local"
+        // Non-release builds are numbered after the latest published release, e.g. latest v2.0.1 -> v2.0.1.<run number>.
+        val baseVersion = System.getenv("MCSERVERONE_BASE_VERSION")?.trim()?.takeIf { it.isNotEmpty() } ?: "0.5.0"
+        versionName = releaseTag ?: if (ciRunNumber != null) "$baseVersion.$ciRunNumber" else "$baseVersion-local"
 
         ndk {
             abiFilters += setOf("arm64-v8a")

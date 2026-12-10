@@ -22,6 +22,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+      - name: Resolve base version from the latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/${{ github.repository }}/releases/latest" -q .tag_name 2>/dev/null || true)
+          echo "Latest published release: ${tag:-none (falling back to 0.5.0)}"
+          echo "MCSERVERONE_BASE_VERSION=$tag" >> "$GITHUB_ENV"
       - name: Bundle core icons as local assets
         run: |
           mkdir -p app/src/assets/core-icons app/src/main/assets/core-icons
