@@ -134,7 +134,7 @@ private fun requiredJavaMajor(version: String?): Int {
 }
 
 /** Java the app picks for a Minecraft version: 8 up to 1.16.5, 17 for 1.17-1.20.4, 21 from 1.20.5. */
-private fun recommendedJavaMajor(version: String?): Int = requiredJavaMajor(version).coerceAtMost(21)
+private fun recommendedJavaMajor(version: String?): Int = requiredJavaMajor(version)
 
 /** Legacy versions (<= 1.16.5) need Java 8; newer ones need at least the recommended Java. */
 private fun isJavaCompatible(selected: Int, version: String?): Boolean {
@@ -266,8 +266,9 @@ private fun MCServerOneHome(
     // They are independent of the home-page selection so installing for B never disturbs a running A.
     var downloadTargetId by remember { mutableStateOf<String?>(null) }
     var javaRuntimeStatus by remember { mutableStateOf("正在检测 Java 环境…") }
-    var isInstallingJava by remember { mutableStateOf(false) }
-    var javaInstallProgress by remember { mutableFloatStateOf(0f) }
+    val javaInstallProgresses = remember { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
+    val javaInstallMessages = remember { androidx.compose.runtime.mutableStateMapOf<Int, String>() }
+    var selectedJavaSource by remember { mutableStateOf(preferences.getString("java_download_source", "auto") ?: "auto") }
     var instanceIds by remember {
         mutableStateOf((preferences.getStringSet("instance_ids", emptySet()) ?: emptySet()).toList().sorted().take(MAX_SERVER_INSTANCES).also {
             preferences.edit().putStringSet("instance_ids", it.toSet()).apply()
