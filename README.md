@@ -63,6 +63,9 @@ Forge 和 NeoForge 安装时需要下载官方安装器并在设备上运行，�
 | Java 21 | 1.20.5–1.21.x |
 
 - 运行时按需下载并安装到应用私有目录。
+- 设置中可选择 Java 下载来源：官方 GitHub、GH-Proxy、GH-Proxy.com、ghproxy.net，或自动选择并按顺序回退。
+- 自动选择会先尝试镜像源，最后回退到官方 GitHub；来源选择会保存到应用设置。
+- 无论使用哪个来源，下载完成后都必须通过固定 SHA-256 校验，校验失败的文件不会安装。
 - 安装时检查 SHA-256、Java 版本信息和运行环境文件。
 - 启动前根据 Minecraft 版本提示或限制不匹配的 Java 主版本；每个实例默认使用当前版本推荐的 Java。
 - 现代 Forge / NeoForge（`@libraries/.../unix_args.txt` 启动方式）需要 Java 9 以上，选择 Java 8 时会直接提示而不是启动失败。
