@@ -693,6 +693,9 @@ internal fun ServerSettingsScreen(
 
     if (showDifficultySelector) {
         val choices = listOf("peaceful" to "和平", "easy" to "简单", "normal" to "普通", "hard" to "困难")
+        val currentDifficulty = draft.lineSequence()
+            .firstOrNull { it.substringBefore('=').trim().equals("difficulty", true) }
+            ?.substringAfter('=')?.trim()?.substringBefore(" #")?.trim().orEmpty()
         BottomSelectionSheet(
             title = "选择游戏难度",
             subtitle = "选择后更新配置草稿，仍需点击保存写入文件。",
@@ -717,7 +720,7 @@ internal fun ServerSettingsScreen(
                         showDifficultySelector = false
                     },
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
+                    color = if (value.equals(currentDifficulty, true)) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(label, fontWeight = FontWeight.Medium)
