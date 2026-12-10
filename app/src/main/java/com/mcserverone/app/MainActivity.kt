@@ -2785,7 +2785,6 @@ private fun MCServerOneHome(
     }
 }
     }
-}
 
 @Composable
 private fun DetailInfoRow(label: String, value: String) {
@@ -3566,6 +3565,3 @@ private fun ServerNavGlyph(selected: Boolean, animationTrigger: Int) {
         }
     }
     }
-
-}
-
