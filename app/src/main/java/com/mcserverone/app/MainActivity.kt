@@ -340,12 +340,13 @@ private fun MCServerOneHome(
     LaunchedEffect(selectedTreeUri, instanceIds) {
         val tree = selectedTreeUri
         if (tree != null) {
+            // Scan every server folder on every app start, including folders not currently listed
+            // in preferences, so orphaned installers from force-stopped downloads are removed.
+            withContext(Dispatchers.IO) {
+                runCatching { cleanupOrphanCoreInstallersOnStartup(context, tree) }
+            }
             instanceIds.forEach { id ->
                 val folder = preferences.getString("instance_folder_$id", id) ?: id
-                // Recover interrupted installs before warming any cached instance state.
-                withContext(Dispatchers.IO) {
-                    runCatching { recoverInterruptedCoreInstall(context, tree, id, folder) }
-                }
                 launch {
                     runCatching { preloadServerSettingsFiles(context, tree, folder) }
                 }
@@ -2719,6 +2720,29 @@ private fun removeInstallerFiles(context: Context, treeUri: Uri, folderName: Str
     serverFolder.findFile("$installerName.log")?.delete()
 }
 
+/**
+ * Runs once when the saved storage location becomes available at app startup.
+ * It deliberately scans all instance directories, not just IDs currently cached in preferences.
+ */
+private fun cleanupOrphanCoreInstallersOnStartup(context: Context, treeUri: Uri) {
+    val root = DocumentFile.fromTreeUri(context, treeUri) ?: return
+    val serversFolder = root.findFile("MC Server One")?.findFile("servers") ?: return
+    val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+    val knownIds = preferences.getStringSet("instance_ids", emptySet()).orEmpty()
+    val folderToId = knownIds.associate { id ->
+        (preferences.getString("instance_folder_$id", id) ?: id) to id
+    }
+    serversFolder.listFiles()
+        .filter { it.isDirectory }
+        .forEach { folder ->
+            val folderName = folder.name ?: return@forEach
+            val instanceId = folderToId[folderName] ?: folderName
+            runCatching {
+                recoverInterruptedCoreInstall(context, treeUri, instanceId, folderName)
+            }
+        }
+}
+
 private const val CORE_INSTALL_MARKER = ".mcserverone-installing.json"
 
 private fun documentFileAtRelativePath(parent: DocumentFile, rawPath: String): DocumentFile? {
@@ -2852,12 +2876,13 @@ private fun recoverInterruptedCoreInstall(
             else if (separator == ".replace-temp-") file.delete()
         }
     }
-    // Installer archives are never runnable server cores. Remove any orphan left by force-stop.
+    // Installer files and their logs are never runnable server cores. Remove every orphan
+    // from the instance root, even if the recovery marker was missing or damaged.
     serverFolder.listFiles().filter {
         val name = it.name.orEmpty()
-        it.isFile && (name.endsWith(".jar", true) && name.contains("installer", true) ||
-            name.endsWith(".jar.log", true) || name.endsWith(".installer.log", true))
-    }.forEach { it.delete() }
+        it.isFile && (name.contains("installer", ignoreCase = true) ||
+            name.endsWith(".jar.log", ignoreCase = true))
+    }.forEach { runCatching { it.delete() } }
     markerFile?.delete()
 
     val remainingJars = serverFolder.listFiles().filter {
