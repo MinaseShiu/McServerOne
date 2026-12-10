@@ -901,6 +901,8 @@ private fun MCServerOneHome(
             "?"
         }
     }
+    // Release tags already include the leading "v"; avoid rendering it twice in the footer.
+    val appVersionLabel = if (appVersionName.startsWith("v", ignoreCase = true)) appVersionName else "v$appVersionName"
     val detailPageScrollState = rememberScrollState()
     // Keep the detail page's scroll position when opening and closing nested tools.
     // Reset only when switching to a different server instance.
@@ -1195,7 +1197,7 @@ private fun MCServerOneHome(
                 }
             }
                 Spacer(Modifier.height(8.dp))
-                Text("MC Server One · Android Edition · v$appVersionName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("MC Server One · Android Edition · $appVersionLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (tab == "detail") {
@@ -1966,7 +1968,7 @@ private fun MCServerOneHome(
                 }
             }
                 Spacer(Modifier.height(8.dp))
-                Text("MC Server One · Android Edition · v$appVersionName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("MC Server One · Android Edition · $appVersionLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (createInstanceDialog) {
