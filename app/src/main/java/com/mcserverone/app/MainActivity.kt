@@ -615,6 +615,9 @@ private fun MCServerOneHome(
         javaRuntimeStatus = withContext(Dispatchers.IO) {
             SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major -> describeJavaRuntime(context, major) }
         }
+        SUPPORTED_JAVA_VERSIONS.forEach { major ->
+            javaInstallMessages[major] = withContext(Dispatchers.IO) { describeJavaRuntime(context, major) }
+        }
     }
 
     LaunchedEffect(core) {
@@ -1887,7 +1890,7 @@ private fun MCServerOneHome(
                     Text(javaRuntimeStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     SUPPORTED_JAVA_VERSIONS.forEach { major ->
                         val running = javaInstallProgresses.containsKey(major)
-                        val message = javaInstallMessages[major] ?: describeJavaRuntime(context, major)
+                        val message = javaInstallMessages[major] ?: "正在检测 Java $major…"
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2232,6 +2235,7 @@ private fun MCServerOneHome(
             } else {
                     val choices = when (selectionSheet) {
                         "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt", "CatServer")
+                        "javaSource" -> listOf("自动选择（推荐）", "官方 GitHub", "GH-Proxy 镜像", "GH-Proxy.com 镜像", "ghproxy.net 镜像")
                         "loader" -> loaderVersions.filter { loaderSearch.isBlank() || it.contains(loaderSearch.trim(), ignoreCase = true) }
                         "build" -> paperBuilds.filter {
                             buildSearch.isBlank() || it.id.toString().contains(buildSearch.trim(), ignoreCase = true) ||
@@ -2254,6 +2258,16 @@ private fun MCServerOneHome(
                             Modifier.fillMaxWidth().clickable(enabled = !disabled) {
                                 when (selectionSheet) {
                                     "core" -> core = choice
+                                    "javaSource" -> {
+                                        selectedJavaSource = when {
+                                            choice.startsWith("官方") -> "official"
+                                            choice.startsWith("GH-Proxy.com") -> "ghproxy-com"
+                                            choice.startsWith("ghproxy.net") -> "ghproxy-net"
+                                            choice.startsWith("GH-Proxy") -> "ghproxy"
+                                            else -> "auto"
+                                        }
+                                        preferences.edit().putString("java_download_source", selectedJavaSource).apply()
+                                    }
                                     "java" -> Regex("Java (\\d+)").find(choice)?.groupValues?.get(1)?.toIntOrNull()?.let { major ->
                                         configuredJavaMajor = major
                                         preferences.edit().putInt("java_major_$configInstanceId", major).putBoolean("java_user_set_$configInstanceId", true).apply()
