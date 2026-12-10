@@ -1247,7 +1247,7 @@ private fun MCServerOneHome(
                         else if (ServerRuntimeState.activeInstanceId != null) "其他实例运行中：" + (preferences.getString("instance_name_${ServerRuntimeState.activeInstanceId}", ServerRuntimeState.activeInstanceId) ?: ServerRuntimeState.activeInstanceId)
                         else "当前实例未运行"
                     )
-                    OutlinedButton(onClick = { downloadTargetId = configInstanceId; selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && configInstanceId !in downloads) { Text(if (detailHasJar) "更换服务端核心" else "前往下载服务端核心") }
+                    OutlinedButton(onClick = { downloadTargetId = configInstanceId; selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && configInstanceId !in downloads && !detailHasJar) { Text(if (detailHasJar) "已安装核心；请新建实例使用其他核心" else "前往下载服务端核心") }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -1566,8 +1566,8 @@ private fun MCServerOneHome(
             val versionName = selectedVersion
             val loaderName = selectedLoaderVersion
             val buildId = selectedBuildId
-            val replacing = hasServerJar
-            val keepBackup = backupOldCore
+            val replacing = false
+            val keepBackup = false
             val source = downloadSource
             val template = customDownloadTemplate
             showReplaceCoreDialog = false
@@ -1693,7 +1693,7 @@ private fun MCServerOneHome(
                 title = { Text("更换服务端核心？") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("选择是否保留当前核心的备份。世界存档、模组、插件、配置和其他实例文件不会被主动删除。安装失败时，应用会尝试恢复旧核心。")
+                        Text("为避免不同核心之间的模组、插件和依赖不兼容，建议每个实例固定使用一种核心。请新建实例安装其他核心。")
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             RadioButton(selected = backupOldCore, onClick = { backupOldCore = true })
                             Text("备份旧核心（推荐）")
@@ -1718,10 +1718,10 @@ private fun MCServerOneHome(
         if (tab == "downloads") {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (hasServerJar) "替换实例服务端核心" else "下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(if (hasServerJar) "当前实例已安装服务端核心" else "下载服务端核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text("目标实例：" + (preferences.getString("instance_name_$downloadInstanceId", downloadInstanceId) ?: downloadInstanceId), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Text(if (hasServerJar) "将为当前实例备份现有核心，再安装所选核心。世界、模组、插件和配置文件不会主动删除。" else "选择核心、Minecraft 版本和下载源后，将对应服务端文件安装到 $downloadInstanceId。")
-                OutlinedButton(onClick = { selectionSheet = "core" }, enabled = !targetDownloading, modifier = Modifier.fillMaxWidth()) {
+                Text(if (hasServerJar) "为避免不同核心的模组、插件、依赖库和配置互相冲突，已安装核心的实例不支持直接替换。请返回实例页新建实例，再选择需要的核心。" else "选择核心、Minecraft 版本和下载源后，将对应服务端文件安装到 $downloadInstanceId。")
+                OutlinedButton(onClick = { selectionSheet = "core" }, enabled = !targetDownloading && !hasServerJar, modifier = Modifier.fillMaxWidth()) {
                     Text("当前核心类型：$core")
                     Spacer(Modifier.weight(1f))
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择核心类型")
@@ -1735,7 +1735,7 @@ private fun MCServerOneHome(
                 }
 
                 Text("Minecraft 版本", fontWeight = FontWeight.Medium)
-                OutlinedButton(onClick = { versionSearch = ""; selectionSheet = "version" }, enabled = availableVersions.isNotEmpty() && !isLoadingVersions && !targetDownloading, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { versionSearch = ""; selectionSheet = "version" }, enabled = availableVersions.isNotEmpty() && !isLoadingVersions && !targetDownloading && !hasServerJar, modifier = Modifier.fillMaxWidth()) {
                     Text("当前版本：" + selectedVersion.ifBlank { if (isLoadingVersions) "正在加载…" else "尚未选择" })
                     Spacer(Modifier.weight(1f))
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Minecraft 版本")
@@ -1817,11 +1817,8 @@ private fun MCServerOneHome(
                     )
                 }
                 Button(
-                    onClick = {
-                        if (hasServerJar) showReplaceCoreDialog = true
-                        else beginCoreDownload()
-                    },
-                    enabled = isReady && instanceIds.isNotEmpty() && !targetDownloading && selectedVersion.isNotBlank() &&
+                    onClick = { if (!hasServerJar) beginCoreDownload() },
+                    enabled = !hasServerJar && isReady && instanceIds.isNotEmpty() && !targetDownloading && selectedVersion.isNotBlank() &&
                         !isLoadingVersions &&
                         (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
                         ((core !in listOf("Fabric", "Quilt", "Forge", "NeoForge")) || (!isLoadingLoaderVersions && selectedLoaderVersion.isNotBlank())) &&
@@ -1831,7 +1828,7 @@ private fun MCServerOneHome(
                         (core !in listOf("Quilt", "CatServer") || downloadSource == "official"),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (targetDownloading) "正在处理…" else if (hasServerJar) "备份并替换核心" else "下载所选版本")
+                    Text(if (hasServerJar) "请新建实例安装其他核心" else if (targetDownloading) "正在处理…" else "下载所选版本")
                 }
                 if (targetDownloading) {
                     if (progress < 0f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -2624,28 +2621,14 @@ private suspend fun downloadSelectedServer(
         it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true &&
             it.name?.contains("installer", ignoreCase = true) != true
     }
-    if (existingJars.isNotEmpty() && !replaceExisting) {
-        throw IOException("实例 $instanceId 已有服务端核心。请使用“更换服务端核心”入口。")
+    if (existingJars.isNotEmpty()) {
+        throw IOException("此实例已经安装服务端核心。为避免模组、插件和依赖冲突，请新建实例后再安装其他核心。")
     }
     val backups = mutableListOf<Pair<String, String>>()
-    if (replaceExisting) {
-        existingJars.forEach { oldFile ->
-            val originalName = oldFile.name ?: throw IOException("无法读取旧核心文件名")
-            val backupName = if (backupExisting) "$originalName.backup-${System.currentTimeMillis()}" else "$originalName.replace-temp-${System.currentTimeMillis()}"
-            if (!oldFile.renameTo(backupName)) {
-                backups.asReversed().forEach { (backup, original) -> serverFolder.findFile(backup)?.renameTo(original) }
-                throw IOException("无法备份旧核心文件：$originalName；原核心保持不变")
-            }
-            backups.add(backupName to originalName)
-        }
-    }
+    // Core replacement is disabled: each instance keeps one core type.
     // Persist a recovery marker before any network write or installer execution. Android may kill
     // the process without running finally blocks; the next app start will roll this install back.
     writeCoreInstallMarker(context, serverFolder, selectedCore, version, info.fileName, backups)
-    if (replaceExisting) {
-        // Leftovers of the previous core (e.g. an old Forge's libraries/) must not be picked up by the new one.
-        withContext(Dispatchers.IO) { runCatching { serverFolder.findFile("libraries")?.delete() } }
-    }
     var launchTarget: String? = null
     val installStartedAt = System.currentTimeMillis()
     try {
@@ -2741,6 +2724,27 @@ private fun cleanupOrphanCoreInstallersOnStartup(context: Context, treeUri: Uri)
                 recoverInterruptedCoreInstall(context, treeUri, instanceId, folderName)
             }
         }
+}
+
+/**
+ * Delete incomplete core-install output while preserving the files and data folders
+ * created for an instance, plus backup copies that may be restored after a failed install.
+ */
+private fun removeIncompleteCoreArtifacts(serverFolder: DocumentFile) {
+    val preservedRootFiles = setOf("eula.txt", "server.properties")
+    val preservedRootDirectories = setOf("mods", "plugins", "logs", "world", "config")
+    serverFolder.listFiles().forEach { entry ->
+        val name = entry.name ?: return@forEach
+        if (entry.isDirectory && name in preservedRootDirectories) return@forEach
+        if (entry.isFile && name in preservedRootFiles) return@forEach
+        if (entry.isFile && (name.contains(".backup-") || name.contains(".replace-temp-"))) return@forEach
+        deleteDocumentTree(entry)
+    }
+}
+
+private fun deleteDocumentTree(entry: DocumentFile) {
+    if (entry.isDirectory) entry.listFiles().forEach { child -> deleteDocumentTree(child) }
+    runCatching { entry.delete() }
 }
 
 private const val CORE_INSTALL_MARKER = ".mcserverone-installing.json"
@@ -2846,14 +2850,9 @@ private fun recoverInterruptedCoreInstall(
     val installWasCommitted = hadInterruptedMarker &&
         isServerCoreInstalled(serverFolder, metadataBeforeRecovery, jarsBeforeRecovery)
     if (hadInterruptedMarker && !installWasCommitted) {
-        // Remove partial root JARs first, so a backup can be restored to its original name.
-        filesBeforeRecovery.filter {
-            it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true
-        }.forEach { it.delete() }
-        val core = marker?.optString("core").orEmpty()
-        if (core == "Forge" || core == "NeoForge" || core == "Quilt") {
-            serverFolder.findFile("libraries")?.delete()
-        }
+        // Remove shim JARs, libraries, scripts and every other artifact created by the
+        // interrupted installer; preserve the instance skeleton and user data directories.
+        removeIncompleteCoreArtifacts(serverFolder)
     } else if (installWasCommitted) {
         // The new core is complete; only discard temporary rollback copies, keeping requested backups.
         filesBeforeRecovery.filter { it.name?.contains(".replace-temp-") == true }.forEach { it.delete() }
@@ -2880,8 +2879,9 @@ private fun recoverInterruptedCoreInstall(
     // from the instance root, even if the recovery marker was missing or damaged.
     serverFolder.listFiles().filter {
         val name = it.name.orEmpty()
-        it.isFile && (name.contains("installer", ignoreCase = true) ||
-            name.endsWith(".jar.log", ignoreCase = true))
+        it.isFile && ((name.endsWith(".jar", true) && (
+            name.contains("installer", true) || name.contains("shim", true)
+        )) || name.endsWith(".jar.log", true) || name.endsWith(".installer.log", true))
     }.forEach { runCatching { it.delete() } }
     markerFile?.delete()
 
