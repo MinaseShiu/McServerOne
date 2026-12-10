@@ -1181,7 +1181,7 @@ private fun MCServerOneHome(
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
                             ) {
                                 SelectionContainer {
-                                    Column(
+                                    LazyColumn(
                                         modifier = Modifier.fillMaxSize().padding(12.dp),
                                         state = consoleListState,
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -2494,7 +2494,7 @@ private fun MCServerOneHome(
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
                     ) {
                         SelectionContainer {
-                            Column(
+                            LazyColumn(
                                 modifier = Modifier.fillMaxSize().padding(12.dp),
                                 state = consoleListState,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
