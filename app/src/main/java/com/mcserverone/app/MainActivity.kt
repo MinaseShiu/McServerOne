@@ -1870,17 +1870,23 @@ private fun MCServerOneHome(
                         "ghproxy-com" to "GH-Proxy.com 镜像",
                         "ghproxy-net" to "ghproxy.net 镜像"
                     )
-                    val selectedJavaSource = preferences.getString("java_download_source", "auto") ?: "auto"
+                    var selectedJavaSource by remember {
+                        mutableStateOf(preferences.getString("java_download_source", "auto") ?: "auto")
+                    }
                     javaSourceOptions.forEach { (key, label) ->
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable {
+                                selectedJavaSource = key
                                 preferences.edit().putString("java_download_source", key).apply()
                             }.padding(vertical = 2.dp),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
                             RadioButton(
                                 selected = selectedJavaSource == key,
-                                onClick = { preferences.edit().putString("java_download_source", key).apply() }
+                                onClick = {
+                                    selectedJavaSource = key
+                                    preferences.edit().putString("java_download_source", key).apply()
+                                }
                             )
                             Text(label, style = MaterialTheme.typography.bodyMedium)
                         }
