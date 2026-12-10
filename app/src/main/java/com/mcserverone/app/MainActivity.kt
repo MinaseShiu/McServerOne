@@ -955,24 +955,15 @@ private fun MCServerOneHome(
         animationSpec = tween(durationMillis = 520),
         label = "settings-icon-rotation"
     )
-    val homeScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (selectedTab == "home") 1.08f else 1f,
-        animationSpec = tween(durationMillis = 180),
-        label = "home-icon-scale"
-    )
+    var homeTapTrigger by remember { mutableStateOf(0) }
+    var serverTapTrigger by remember { mutableStateOf(0) }
     Scaffold(
         bottomBar = {
             NavigationBar {
                     NavigationBarItem(
                         selected = selectedTab == "home",
-                        onClick = { selectedTab = "home" },
-                        icon = {
-                            androidx.compose.material3.Icon(
-                                Icons.Filled.Home,
-                                contentDescription = null,
-                                modifier = Modifier.graphicsLayer { scaleX = homeScale; scaleY = homeScale }
-                            )
-                        },
+                        onClick = { selectedTab = "home"; homeTapTrigger++ },
+                        icon = { HomeNavGlyph(animationTrigger = homeTapTrigger) },
                         label = { Text("主页") }
                     )
                     NavigationBarItem(
@@ -981,8 +972,9 @@ private fun MCServerOneHome(
                             // Come back to the downloads page only while that instance is still installing.
                             selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "serverSettings", "mods") &&
                                 lastServerTab == "downloads" && downloadInstanceId in downloads) "downloads" else "instances"
+                            serverTapTrigger++
                         },
-                        icon = { ServerNavGlyph(selected = selectedTab in setOf("instances", "detail", "downloads", "serverSettings", "mods")) },
+                        icon = { ServerNavGlyph(selected = selectedTab in setOf("instances", "detail", "downloads", "serverSettings", "mods"), animationTrigger = serverTapTrigger) },
                         label = { Text("服务器") }
                     )
                     NavigationBarItem(
@@ -1185,8 +1177,22 @@ private fun MCServerOneHome(
                                     }
                                 }
                             }
+                            val consoleNestedScrollGuard = remember {
+                                object : NestedScrollConnection {
+                                    override fun onPostScroll(
+                                        consumed: Offset,
+                                        available: Offset,
+                                        source: NestedScrollSource
+                                    ): Offset {
+                                        // Keep unconsumed console swipe gestures inside the log area;
+                                        // do not let an ancestor page/container move at the list edge.
+                                        return Offset(0f, available.y)
+                                    }
+                                }
+                            }
                             Surface(
-                                modifier = Modifier.fillMaxWidth().height(250.dp),
+                                modifier = Modifier.fillMaxWidth().height(250.dp)
+                                    .nestedScroll(consoleNestedScrollGuard),
                                 color = Color(0xFF101722),
                                 shape = MaterialTheme.shapes.large,
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
@@ -3334,23 +3340,41 @@ private fun CoreIcon(core: String?, size: Int) {
 
  
 @Composable
-private fun ServerNavGlyph(selected: Boolean) {
+private fun HomeNavGlyph(animationTrigger: Int) {
+    val scale = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(animationTrigger) {
+        if (animationTrigger > 0) {
+            scale.animateTo(1.12f, tween(100))
+            scale.animateTo(1f, tween(160))
+        }
+    }
+    androidx.compose.material3.Icon(
+        Icons.Filled.Home,
+        contentDescription = null,
+        modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+    )
+}
+
+@Composable
+private fun ServerNavGlyph(selected: Boolean, animationTrigger: Int) {
     val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    val topX by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (selected) 0f else -5f,
-        animationSpec = tween(260),
-        label = "server-top-slide"
-    )
-    val bottomX by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (selected) 0f else 5f,
-        animationSpec = tween(260),
-        label = "server-bottom-slide"
-    )
+    val topX = remember { androidx.compose.animation.core.Animatable(0f) }
+    val bottomX = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(animationTrigger) {
+        if (animationTrigger > 0) {
+            topX.snapTo(-6f)
+            bottomX.snapTo(6f)
+            kotlinx.coroutines.coroutineScope {
+                launch { topX.animateTo(0f, tween(260)) }
+                launch { bottomX.animateTo(0f, tween(260)) }
+            }
+        }
+    }
     Column(
         modifier = Modifier.size(24.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp, androidx.compose.ui.Alignment.CenterVertically)
     ) {
-        listOf(topX, bottomX).forEach { offset ->
+        listOf(topX.value, bottomX.value).forEach { offset ->
             Row(
                 modifier = Modifier.fillMaxWidth().height(8.dp).graphicsLayer { translationX = offset },
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
