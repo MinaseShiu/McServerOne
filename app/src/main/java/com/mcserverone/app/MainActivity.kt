@@ -956,7 +956,6 @@ private fun MCServerOneHome(
         label = "settings-icon-rotation"
     )
     var homeTapTrigger by remember { mutableStateOf(0) }
-    var serverTapTrigger by remember { mutableStateOf(0) }
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -972,9 +971,8 @@ private fun MCServerOneHome(
                             // Come back to the downloads page only while that instance is still installing.
                             selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "serverSettings", "mods") &&
                                 lastServerTab == "downloads" && downloadInstanceId in downloads) "downloads" else "instances"
-                            serverTapTrigger++
                         },
-                        icon = { ServerNavGlyph(selected = selectedTab in setOf("instances", "detail", "downloads", "serverSettings", "mods"), animationTrigger = serverTapTrigger) },
+                        icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) },
                         label = { Text("服务器") }
                     )
                     NavigationBarItem(
@@ -3344,8 +3342,8 @@ private fun HomeNavGlyph(animationTrigger: Int) {
     val scale = remember { androidx.compose.animation.core.Animatable(1f) }
     LaunchedEffect(animationTrigger) {
         if (animationTrigger > 0) {
-            scale.animateTo(1.12f, tween(100))
-            scale.animateTo(1f, tween(160))
+            scale.animateTo(1.14f, tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            scale.animateTo(1f, tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
         }
     }
     androidx.compose.material3.Icon(
@@ -3355,45 +3353,3 @@ private fun HomeNavGlyph(animationTrigger: Int) {
     )
 }
 
-@Composable
-private fun ServerNavGlyph(selected: Boolean, animationTrigger: Int) {
-    val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    val topX = remember { androidx.compose.animation.core.Animatable(0f) }
-    val bottomX = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(animationTrigger) {
-        if (animationTrigger > 0) {
-            topX.snapTo(-6f)
-            bottomX.snapTo(6f)
-            kotlinx.coroutines.coroutineScope {
-                launch { topX.animateTo(0f, tween(260)) }
-                launch { bottomX.animateTo(0f, tween(260)) }
-            }
-        }
-    }
-    Column(
-        modifier = Modifier.size(24.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp, androidx.compose.ui.Alignment.CenterVertically)
-    ) {
-        listOf(topX.value, bottomX.value).forEach { offset ->
-            Row(
-                modifier = Modifier.fillMaxWidth().height(8.dp).graphicsLayer { translationX = offset },
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier.weight(1f).height(8.dp)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
-                        .background(color.copy(alpha = 0.18f))
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 3.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Box(Modifier.size(3.dp).clip(CircleShape).background(color))
-                        Box(Modifier.fillMaxWidth(0.62f).height(2.dp).clip(CircleShape).background(color.copy(alpha = 0.8f)))
-                    }
-                }
-            }
-        }
-    }
-}
