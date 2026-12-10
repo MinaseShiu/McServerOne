@@ -88,9 +88,6 @@ private fun resolveChildDirectory(root: DocumentFile, segments: List<String>): D
     return current
 }
 
-private fun isEditableTextFile(name: String?): Boolean =
-    name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("txt", "properties", "json", "yml", "yaml", "conf", "cfg", "log", "md", "xml") } == true
-
 private fun readDocumentText(context: Context, file: DocumentFile): String {
     if (file.length() > 1024L * 1024L) throw IOException("文件超过 1 MB，暂不支持在应用内编辑")
     return context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
@@ -130,13 +127,6 @@ private fun writeDocumentText(context: Context, file: DocumentFile, text: String
         it.write(text.toByteArray(Charsets.UTF_8))
         it.flush()
     } ?: throw IOException("无法打开文件进行写入")
-}
-
-private fun documentDisplayName(context: Context, uri: Uri): String {
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) return cursor.getString(0) ?: "imported-file"
-    }
-    return uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "imported-file"
 }
 
 private data class CachedServerSettings(
@@ -194,7 +184,12 @@ private fun configFileDescription(name: String): String = when (name.lowercase()
     else -> "服务端配置文件 · 点击查看和编辑"
 }
 
-private data class ServerFileEntry(val file: DocumentFile, val name: String, val isDirectory: Boolean, val size: Long)
+private data class ServerDirectoryEntry(
+    val file: DocumentFile,
+    val name: String,
+    val isDirectory: Boolean,
+    val size: Long
+)
 
 private fun formatServerFileSize(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"
@@ -202,94 +197,81 @@ private fun formatServerFileSize(bytes: Long): String = when {
     else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 }
 
+/** Read-only directory browser. File editing/import/export remains outside this screen. */
 @Composable
-internal fun ServerFileManagerScreen(
+internal fun ServerDirectoryBrowserScreen(
     treeUri: Uri?,
     folderName: String,
-    instanceId: String,
+    initialPath: List<String>,
+    title: String,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     var root by remember(treeUri, folderName) { mutableStateOf<DocumentFile?>(null) }
-    var path by remember(treeUri, folderName) { mutableStateOf<List<String>>(emptyList()) }
-    var entries by remember { mutableStateOf<List<ServerFileEntry>>(emptyList()) }
-    var entriesLoaded by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<DocumentFile?>(null) }
-    val lastSelectedFile = remember { object { var value: DocumentFile? = null } }
-    if (selected != null) lastSelectedFile.value = selected
-    var preview by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var exportFile by remember { mutableStateOf<DocumentFile?>(null) }
-    var searchQuery by remember(treeUri, folderName, path) { mutableStateOf("") }
-    val fileListState = rememberLazyListState()
-    val previewListState = rememberLazyListState()
+    var path by remember(treeUri, folderName, initialPath) { mutableStateOf(emptyList<String>()) }
+    var entries by remember { mutableStateOf<List<ServerDirectoryEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
 
-    // Consume system Back inside the file manager before the parent screen handles navigation.
-    BackHandler(enabled = selected != null || path.isNotEmpty()) {
-        if (selected != null) {
-            selected = null
-        } else if (path.isNotEmpty()) {
-            path = path.dropLast(1)
+    BackHandler(enabled = path.isNotEmpty()) { path = path.dropLast(1) }
+
+    LaunchedEffect(treeUri, folderName, initialPath) {
+        root = null
+        path = emptyList()
+        entries = emptyList()
+        message = null
+        val tree = treeUri
+        if (tree == null) {
+            message = "请先选择服务器存储位置"
+        } else {
+            try {
+                val instanceRoot = withContext(Dispatchers.IO) { locateInstanceFolder(context, tree, folderName) }
+                root = instanceRoot
+                if (initialPath.isNotEmpty()) {
+                    try {
+                        withContext(Dispatchers.IO) { resolveChildDirectory(instanceRoot, initialPath) }
+                        path = initialPath
+                    } catch (_: Exception) {
+                        message = "$title尚未创建，已显示实例根目录"
+                    }
+                }
+            } catch (e: Exception) {
+                message = e.message ?: "无法打开实例目录"
+            }
         }
     }
 
-    LaunchedEffect(treeUri, folderName) {
-        root = null; path = emptyList(); selected = null; preview = null
-        if (treeUri != null) {
-            try { root = withContext(Dispatchers.IO) { locateInstanceFolder(context, treeUri, folderName) }; error = null }
-            catch (e: Exception) { error = e.message ?: "无法打开实例目录" }
-        } else error = "请先选择服务器存储位置"
-    }
     LaunchedEffect(root, path) {
         val base = root ?: return@LaunchedEffect
-        entriesLoaded = false
-        entries = emptyList()
+        loading = true
         try {
             entries = withContext(Dispatchers.IO) {
                 resolveChildDirectory(base, path).listFiles().map { file ->
-                    val directory = file.isDirectory
-                    ServerFileEntry(
+                    ServerDirectoryEntry(
                         file = file,
                         name = file.name.orEmpty(),
-                        isDirectory = directory,
-                        size = if (directory) 0L else file.length()
+                        isDirectory = file.isDirectory,
+                        size = if (file.isDirectory) 0L else file.length()
                     )
-                }.sortedWith(compareBy<ServerFileEntry>({ !it.isDirectory }, { it.name.lowercase() }))
+                }.sortedWith(compareBy<ServerDirectoryEntry>({ !it.isDirectory }, { it.name.lowercase() }))
             }
-            error = null
-        } catch (e: Exception) { error = e.message ?: "读取目录失败" }
-        entriesLoaded = true
-    }
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        val source = exportFile
-        if (uri != null && source != null) {
-            try {
-                context.contentResolver.openInputStream(source.uri)?.use { input ->
-                    context.contentResolver.openOutputStream(uri, "wt")?.use { output -> input.copyTo(output) }
-                        ?: throw IOException("无法写入导出目标")
-                } ?: throw IOException("无法读取源文件")
-                error = "已导出：${source.name}"
-            } catch (e: Exception) { error = e.message ?: "导出失败" }
+            if (message?.contains("尚未创建") != true) message = null
+        } catch (e: Exception) {
+            entries = emptyList()
+            message = e.message ?: "读取目录失败"
+        } finally {
+            loading = false
         }
-        exportFile = null
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(if (selected == null) "文件管理器" else selected?.name ?: "文件预览", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text("只读浏览 · 不会修改服务器文件", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f))
-                }
-                TextButton(onClick = {
-                    if (selected != null) { selected = null; preview = null }
-                    else if (path.isNotEmpty()) path = path.dropLast(1)
-                    else onBack()
-                }) { Text(if (selected != null || path.isNotEmpty()) "返回" else "关闭") }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("只读浏览服务器目录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { if (path.isNotEmpty()) path = path.dropLast(1) else onBack() }) {
+                Text(if (path.isNotEmpty()) "上一级" else "关闭")
             }
         }
         Card(
@@ -298,112 +280,56 @@ internal fun ServerFileManagerScreen(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
         ) {
             Text(
-                text = "服务器  /  " + path.joinToString("  /  ").ifBlank { "根目录" },
+                text = "服务器 / " + path.joinToString(" / ").ifBlank { "根目录" },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2
             )
         }
-        error?.let {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onErrorContainer)
+        message?.let {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-
-        AnimatedContent(
-            targetState = if (selected != null) "preview:${selected?.uri}" else "directory:${path.joinToString("/")}",
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            transitionSpec = {
-                fadeIn(tween(140)) togetherWith fadeOut(tween(90))
-            },
-            label = "nested-page-transition"
-        ) { page ->
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (page.startsWith("directory:")) {
-            if (root == null) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator()
-                        Text("正在打开服务器目录…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            } else if (entriesLoaded && entries.isEmpty()) {
-                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("📂", style = MaterialTheme.typography.headlineLarge)
-                        Text("这个文件夹是空的", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("服务器文件和世界数据会显示在这里。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+        if (loading && entries.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
             }
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                label = { Text("搜索当前目录") },
-                placeholder = { Text("输入文件名或文件夹名") }
-            )
-            val visibleEntries = entries.filter { it.name.contains(searchQuery, ignoreCase = true) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("目录内容", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("${visibleEntries.size} 项", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (!loading && entries.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text("此目录为空", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            LazyColumn(state = fileListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(visibleEntries, key = { it.file.uri.toString() }, contentType = { if (it.isDirectory) "directory" else "file" }) { entry ->
+        } else {
+            Text("${entries.size} 项", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                items(entries, key = { it.file.uri.toString() }) { entry ->
                     Card(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            if (entry.isDirectory) { path = path + entry.name; searchQuery = "" } else { preview = null; selected = entry.file }
-                        },
-                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().then(
+                            if (entry.isDirectory) Modifier.clickable { path = path + entry.name } else Modifier
+                        ),
+                        shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {
                         Row(
-                            Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Box(
-                                modifier = Modifier.size(42.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(if (entry.isDirectory) "📁" else "📄", style = MaterialTheme.typography.titleLarge)
+                            Text(if (entry.isDirectory) "📁" else "📄", style = MaterialTheme.typography.titleLarge)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(entry.name, fontWeight = FontWeight.Medium, maxLines = 2)
+                                Text(
+                                    if (entry.isDirectory) "文件夹" else formatServerFileSize(entry.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(entry.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(if (entry.isDirectory) "文件夹" else formatServerFileSize(entry.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (entry.isDirectory) {
-                                Text("打开  ›", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            } else {
-                                TextButton(onClick = { exportFile = entry.file; exportLauncher.launch(entry.name) }) { Text("导出") }
-                            }
+                            if (entry.isDirectory) Text("打开 ›", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
             }
-        } else {
-            val shownFile = selected ?: lastSelectedFile.value
-            LaunchedEffect(selected) {
-                val file = selected ?: return@LaunchedEffect
-                val extension = file.name?.substringAfterLast('.', "")?.lowercase()
-                preview = if (extension in setOf("txt", "properties", "json", "yml", "yaml", "conf", "cfg", "log", "md", "xml")) {
-                    try { withContext(Dispatchers.IO) { if (file.length() > 256L * 1024L) null else readDocumentText(context, file) } }
-                    catch (e: Exception) { error = e.message ?: "读取失败"; null }
-                } else null
-            }
-            if (preview != null) {
-                LazyColumn(state = previewListState, modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    item { Text(preview.orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 3000, modifier = Modifier.padding(8.dp)) }
-                }
-            } else Text("此文件类型不支持预览，或文件超过 256 KB。可导出后使用其他应用查看。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = { exportFile = shownFile; exportLauncher.launch(shownFile?.name ?: "server-file") }, modifier = Modifier.fillMaxWidth()) {
-                Text("导出文件")
-            }
-            }
-        }
         }
     }
 }
