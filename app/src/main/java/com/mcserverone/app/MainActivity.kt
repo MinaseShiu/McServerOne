@@ -364,13 +364,13 @@ private fun MCServerOneHome(
                                 if (installed) info?.optString("core")?.takeIf { it.isNotBlank() } ?: detected?.core else null,
                                 if (installed) info?.optString("minecraftVersion")?.takeIf { it.isNotBlank() } ?: detected?.version else null,
                                 if (installed) info?.optInt("build", -1)?.takeIf { it >= 0 } ?: detected?.build else null
-                            )
+                            ) to installed
                         }
                         preferences.edit()
-                            .putBoolean("instance_has_jar_$id", metadata.first != null || metadata.second != null || preferences.getBoolean("instance_has_jar_$id", false))
-                            .putString("mc_core_$id", metadata.first)
-                            .putString("mc_version_$id", metadata.second)
-                            .putInt("mc_build_$id", metadata.third ?: -1)
+                            .putBoolean("instance_has_jar_$id", metadata.second)
+                            .putString("mc_core_$id", metadata.first.first)
+                            .putString("mc_version_$id", metadata.first.second)
+                            .putInt("mc_build_$id", metadata.first.third ?: -1)
                             .apply()
                         preloadRevision++
                     }
