@@ -301,6 +301,8 @@ private fun MCServerOneHome(
     var deleteInstanceDialog by remember { mutableStateOf(false) }
     var newInstanceName by remember { mutableStateOf("") }
     var renameInstanceDraft by remember { mutableStateOf(instanceName) }
+    var showRenameInstanceDialog by remember { mutableStateOf(false) }
+    var renameTargetInstanceId by remember { mutableStateOf<String?>(null) }
     var availableVersions by remember { mutableStateOf<List<String>>(emptyList()) }
     var isLoadingVersions by remember { mutableStateOf(false) }
     var selectedVersion by remember { mutableStateOf("") }
@@ -338,6 +340,27 @@ private fun MCServerOneHome(
     LaunchedEffect(selectedTreeUri, instanceIds) {
         val tree = selectedTreeUri
         if (tree != null) {
+            // Older releases used the display name as the physical folder name. Migrate known
+            // instances to their stable ASCII instance IDs before scanning or launching them.
+            // Never rename a directory while a server process may still be using it.
+            if (!ServerRuntimeState.running && !ServerRuntimeState.starting) {
+                val migrationErrors = withContext(Dispatchers.IO) {
+                    instanceIds.mapNotNull { id ->
+                        val oldFolder = preferences.getString("instance_folder_$id", id) ?: id
+                        if (oldFolder == id) null else try {
+                            renameServerInstance(context, tree, id, oldFolder, id)
+                            preferences.edit().putString("instance_folder_$id", id).apply()
+                            null
+                        } catch (error: Exception) {
+                            "$id：${error.message ?: "目录迁移失败"}"
+                        }
+                    }
+                }
+                if (migrationErrors.isNotEmpty()) {
+                    status = "部分实例目录未能自动迁移为安全英文目录：" + migrationErrors.joinToString("；")
+                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                }
+            }
             // Scan every server folder on every app start, including folders not currently listed
             // in preferences, so orphaned installers from force-stopped downloads are removed.
             withContext(Dispatchers.IO) {
@@ -1230,6 +1253,15 @@ private fun MCServerOneHome(
                     Text(preferences.getString("instance_name_$configInstanceId", configInstanceId) ?: configInstanceId, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text("实例编号：$configInstanceId", color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(if (detailHasJar) "服务端核心已安装" else if (detailHasFolder) "实例目录已准备，尚未安装核心" else "实例目录尚未创建", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    OutlinedButton(
+                        onClick = {
+                            renameTargetInstanceId = configInstanceId
+                            renameInstanceDraft = preferences.getString("instance_name_$configInstanceId", configInstanceId) ?: configInstanceId
+                            showRenameInstanceDialog = true
+                        },
+                        enabled = !isCheckingDirectory && !homeDownloadBusy && !(ServerRuntimeState.activeInstanceId == configInstanceId && (ServerRuntimeState.running || ServerRuntimeState.starting)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("重命名实例") }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -1442,6 +1474,17 @@ private fun MCServerOneHome(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("已选择 ${selectedDeleteIds.size} 项", fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = {
+                                val targetId = selectedDeleteIds.singleOrNull()
+                                if (targetId != null) {
+                                    renameTargetInstanceId = targetId
+                                    renameInstanceDraft = preferences.getString("instance_name_$targetId", targetId) ?: targetId
+                                    showRenameInstanceDialog = true
+                                }
+                            },
+                            enabled = selectedDeleteIds.size == 1 && !isCheckingDirectory
+                        ) { Text("重命名") }
                         TextButton(
                             onClick = { showBatchDeleteDialog = true },
                             enabled = selectedDeleteIds.isNotEmpty(),
@@ -1986,7 +2029,7 @@ private fun MCServerOneHome(
                             scope.launch {
                                 isCheckingDirectory = true
                                 try {
-                                    withContext(Dispatchers.IO) { createServerSkeleton(context, selectedTreeUri!!, newId, cleanName, cleanName) }
+                                    withContext(Dispatchers.IO) { createServerSkeleton(context, selectedTreeUri!!, newId, cleanName, newId) }
                                     val updated = (instanceIds + newId).sorted()
                                     instanceIds = updated
                                     // A running/starting server keeps the home selection; the new instance is
@@ -1998,7 +2041,7 @@ private fun MCServerOneHome(
                                         renameInstanceDraft = cleanName
                                     }
                                     downloadTargetId = newId
-                                    preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("instance_name_$newId", cleanName).putString("instance_folder_$newId", cleanName).apply()
+                                    preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("instance_name_$newId", cleanName).putString("instance_folder_$newId", newId).apply()
                                     if (!serverBusy) preferences.edit().putString("selected_instance", newId).apply()
                                     status = "实例 " + cleanName + "（" + newId + "）已创建。"
                                     hasServerFolder = true
@@ -2012,6 +2055,49 @@ private fun MCServerOneHome(
                     }
                 }) { Text("创建") } },
                 dismissButton = { OutlinedButton(onClick = { createInstanceDialog = false }) { Text("取消") } }
+            )
+        }
+
+        if (showRenameInstanceDialog) {
+            AlertDialog(
+                onDismissRequest = { showRenameInstanceDialog = false; renameTargetInstanceId = null },
+                title = { Text("重命名服务器实例") },
+                text = {
+                    OutlinedTextField(
+                        value = renameInstanceDraft,
+                        onValueChange = { renameInstanceDraft = it },
+                        label = { Text("实例显示名称") },
+                        supportingText = { Text("只修改应用内显示名称，不会移动服务器文件夹。") },
+                        singleLine = true
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        val targetId = renameTargetInstanceId
+                        val cleanName = renameInstanceDraft.trim()
+                        when {
+                            targetId == null || targetId !in instanceIds ->
+                                Toast.makeText(context, "找不到要重命名的实例", Toast.LENGTH_SHORT).show()
+                            cleanName.isBlank() || cleanName == "." || cleanName == ".." || cleanName.contains("/") || cleanName.contains("\\") ->
+                                Toast.makeText(context, "名称不能为空，也不能包含 / 或 \\", Toast.LENGTH_LONG).show()
+                            instanceIds.any { it != targetId && (preferences.getString("instance_name_$it", it) ?: it).equals(cleanName, true) } ->
+                                Toast.makeText(context, "实例名称不能与其他实例重复", Toast.LENGTH_SHORT).show()
+                            else -> {
+                                preferences.edit().putString("instance_name_$targetId", cleanName).apply()
+                                if (selectedInstanceId == targetId) instanceName = cleanName
+                                if (configInstanceId == targetId) renameInstanceDraft = cleanName
+                                manualRefreshToken++
+                                status = "实例已重命名为：$cleanName"
+                                Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                                showRenameInstanceDialog = false
+                                renameTargetInstanceId = null
+                            }
+                        }
+                    }) { Text("保存") }
+                },
+                dismissButton = {
+                    OutlinedButton(onClick = { showRenameInstanceDialog = false; renameTargetInstanceId = null }) { Text("取消") }
+                }
             )
         }
 
