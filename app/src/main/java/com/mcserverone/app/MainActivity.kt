@@ -309,9 +309,7 @@ private fun MCServerOneHome(
     var buildSearch by remember { mutableStateOf("") }
     var versionMenuExpanded by remember { mutableStateOf(false) }
     var selectionSheet by remember { mutableStateOf("") }
-    var backupOldCore by remember { mutableStateOf(true) }
     var versionLoadMessage by remember { mutableStateOf("正在准备版本列表…") }
-    var showReplaceCoreDialog by remember { mutableStateOf(false) }
     var paperBuilds by remember { mutableStateOf<List<PaperBuild>>(emptyList()) }
     var isLoadingBuilds by remember { mutableStateOf(false) }
     var selectedBuildId by remember { mutableStateOf(-1) }
@@ -1566,18 +1564,15 @@ private fun MCServerOneHome(
             val versionName = selectedVersion
             val loaderName = selectedLoaderVersion
             val buildId = selectedBuildId
-            val replacing = false
-            val keepBackup = false
             val source = downloadSource
             val template = customDownloadTemplate
-            showReplaceCoreDialog = false
-            downloads[target] = InstallProgress(0f, if (replacing) "正在更换旧核心并安装 $coreName……" else "正在查询 $coreName 版本并下载……", versionName)
+            downloads[target] = InstallProgress(0f, "正在查询 $coreName 版本并下载……", versionName)
             scope.launch {
                 var lastUpdate = 0L
                 try {
                     val result = downloadSelectedServer(
                         context, uri, target, coreName, versionName, buildId,
-                        loaderName, replacing, keepBackup, source, template
+                        loaderName, source, template
                     ) { value, message ->
                         val now = System.currentTimeMillis()
                         // Throttled so a chatty installer cannot make the UI flicker.
@@ -1586,7 +1581,7 @@ private fun MCServerOneHome(
                             downloads[target] = InstallProgress(value, message, versionName)
                         }
                     }
-                    status = if (replacing && keepBackup) "$target：核心安装完成：$result。旧核心备份保留在实例目录中。" else "$target：核心安装完成：$result。"
+                    status = "$target：核心安装完成：$result。"
                     preferences.edit()
                         .putString("mc_core_$target", coreName)
                         .putString("mc_version_$target", versionName)
@@ -1683,34 +1678,6 @@ private fun MCServerOneHome(
                 },
                 dismissButton = {
                     OutlinedButton(onClick = { showEulaDialog = false }) { Text("暂不启动") }
-                }
-            )
-        }
-
-        if (showReplaceCoreDialog) {
-            AlertDialog(
-                onDismissRequest = { showReplaceCoreDialog = false },
-                title = { Text("更换服务端核心？") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("为避免不同核心之间的模组、插件和依赖不兼容，建议每个实例固定使用一种核心。请新建实例安装其他核心。")
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            RadioButton(selected = backupOldCore, onClick = { backupOldCore = true })
-                            Text("备份旧核心（推荐）")
-                        }
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            RadioButton(selected = !backupOldCore, onClick = { backupOldCore = false })
-                            Text("不保留备份，直接替换")
-                        }
-                    }
-                },
-                confirmButton = {
-                    Button(onClick = { beginCoreDownload() }, enabled = !targetDownloading && selectedVersion.isNotBlank()) {
-                        Text(if (targetDownloading) "正在替换…" else if (backupOldCore) "备份并替换" else "直接替换")
-                    }
-                },
-                dismissButton = {
-                    OutlinedButton(onClick = { showReplaceCoreDialog = false }) { Text("取消") }
                 }
             )
         }
@@ -2571,8 +2538,6 @@ private suspend fun downloadSelectedServer(
     version: String,
     buildId: Int,
     loaderVersion: String,
-    replaceExisting: Boolean,
-    backupExisting: Boolean,
     source: String,
     customTemplate: String,
     onProgress: suspend (Float, String) -> Unit
@@ -2681,7 +2646,6 @@ private suspend fun downloadSelectedServer(
             put("checksum", info.checksum)
         }
         writeServerInfo(context, serverFolder, metadata.toString(2))
-        if (!backupExisting) backups.forEach { (temporaryName, _) -> serverFolder.findFile(temporaryName)?.delete() }
         serverFolder.findFile(CORE_INSTALL_MARKER)?.delete()
     } catch (error: Exception) {
         // Roll back immediately on ordinary errors; the same routine also handles force-stop recovery.
