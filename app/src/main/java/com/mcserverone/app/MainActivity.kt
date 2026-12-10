@@ -486,7 +486,7 @@ private fun MCServerOneHome(
                         if (actualFolders == null && isRestoringStorage) {
                             isRestoringStorage = false
                             isReady = true
-                            status = "暂时无法读取 MC Server One/servers，已保留存储位置，可稍后点击检测实例刷新。"
+                            status = "暂时无法读取 MC Server One/servers，已保留存储位置；恢复访问后会自动重新检测。"
                         }
                         if (actualFolders != null) {
                             val sync = reconcileInstances(
