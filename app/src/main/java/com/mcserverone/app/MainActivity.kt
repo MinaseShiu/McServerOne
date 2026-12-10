@@ -342,6 +342,10 @@ private fun MCServerOneHome(
         if (tree != null) {
             instanceIds.forEach { id ->
                 val folder = preferences.getString("instance_folder_$id", id) ?: id
+                // Recover interrupted installs before warming any cached instance state.
+                withContext(Dispatchers.IO) {
+                    runCatching { recoverInterruptedCoreInstall(context, tree, id, folder) }
+                }
                 launch {
                     runCatching { preloadServerSettingsFiles(context, tree, folder) }
                 }
@@ -354,14 +358,16 @@ private fun MCServerOneHome(
                             val info = server?.findFile("server-info.json")?.let { file ->
                                 context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { JSONObject(it.readText()) }
                             }
-                            val detected = jarNames.firstNotNullOfOrNull { parseServerJarName(it) }
+                            val installed = server != null && isServerCoreInstalled(server, info, jarNames)
+                            val detected = if (installed) jarNames.firstNotNullOfOrNull { parseServerJarName(it) } else null
                             Triple(
-                                info?.optString("core")?.takeIf { it.isNotBlank() } ?: detected?.core,
-                                info?.optString("minecraftVersion")?.takeIf { it.isNotBlank() } ?: detected?.version,
-                                info?.optInt("build", -1)?.takeIf { it >= 0 } ?: detected?.build
+                                if (installed) info?.optString("core")?.takeIf { it.isNotBlank() } ?: detected?.core else null,
+                                if (installed) info?.optString("minecraftVersion")?.takeIf { it.isNotBlank() } ?: detected?.version else null,
+                                if (installed) info?.optInt("build", -1)?.takeIf { it >= 0 } ?: detected?.build else null
                             )
                         }
                         preferences.edit()
+                            .putBoolean("instance_has_jar_$id", metadata.first != null || metadata.second != null)
                             .putString("mc_core_$id", metadata.first)
                             .putString("mc_version_$id", metadata.second)
                             .putInt("mc_build_$id", metadata.third ?: -1)
@@ -565,7 +571,12 @@ private fun MCServerOneHome(
                 val folderName = preferences.getString("instance_folder_$dataInstanceId", dataInstanceId) ?: dataInstanceId
                 val serverFolder = serversFolder?.findFile(folderName)
                 val jarNames = serverFolder?.listFiles()
-                    ?.filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true && it.name?.contains("installer", ignoreCase = true) != true }
+                    ?.filter {
+                        it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true &&
+                            it.name?.contains("installer", ignoreCase = true) != true &&
+                            it.name?.contains(".backup-", ignoreCase = true) != true &&
+                            it.name?.contains(".replace-temp-", ignoreCase = true) != true
+                    }
                     ?.mapNotNull { it.name }
                     .orEmpty()
                 val metadata = serverFolder?.findFile("server-info.json")?.let { file ->
@@ -578,8 +589,10 @@ private fun MCServerOneHome(
                 // Forge/NeoForge record how to start them (e.g. "@libraries/.../unix_args.txt").
                 val launchTarget = metadata?.optString("launchTarget")?.takeIf { it.isNotBlank() }
                 val jarName = launchTarget
+                    ?: metadata?.optString("jarFile")?.takeIf { it.isNotBlank() }
                     ?: jarNames.firstOrNull { parseServerJarName(it) != null } ?: jarNames.firstOrNull()
-                Pair(Triple(serverFolder != null && serverFolder.isDirectory, jarName != null, jarName), metadata)
+                val coreInstalled = serverFolder != null && isServerCoreInstalled(serverFolder, metadata, jarNames)
+                Pair(Triple(serverFolder != null && serverFolder.isDirectory, coreInstalled, if (coreInstalled) jarName else null), metadata)
             }
             // A SAF read for the previously opened instance may finish after a fast switch.
             // Do not let that stale result overwrite the newly selected instance's UI state.
@@ -594,15 +607,16 @@ private fun MCServerOneHome(
                 .putString("instance_jar_name_$dataInstanceId", basicState.third)
                 .apply()
             val metadata = folderState.second
-            val recordedCore = metadata?.optString("core")?.takeIf { it.isNotBlank() }
-            val recordedVersion = metadata?.optString("minecraftVersion")?.takeIf { it.isNotBlank() }
-            val recordedBuild = metadata?.optInt("build", -1)?.takeIf { it >= 0 }
+            val recordedCore = if (basicState.second) metadata?.optString("core")?.takeIf { it.isNotBlank() } else null
+            val recordedVersion = if (basicState.second) metadata?.optString("minecraftVersion")?.takeIf { it.isNotBlank() } else null
+            val recordedBuild = if (basicState.second) metadata?.optInt("build", -1)?.takeIf { it >= 0 } else null
             val detectedInfo = basicState.third?.let { parseServerJarName(it) }
             installedCore = recordedCore ?: detectedInfo?.core
             installedVersion = recordedVersion ?: detectedInfo?.version
             installedVersionOwner = dataInstanceId
             installedBuild = recordedBuild ?: detectedInfo?.build
             preferences.edit()
+                .putBoolean("instance_has_jar_$dataInstanceId", basicState.second)
                 .putString("mc_core_$dataInstanceId", installedCore)
                 .putString("mc_version_$dataInstanceId", installedVersion)
                 .putInt("mc_build_$dataInstanceId", installedBuild ?: -1)
@@ -1207,8 +1221,7 @@ private fun MCServerOneHome(
             val detailVersion = preferences.getString("mc_version_$configInstanceId", null)
             val detailBuild = preferences.getInt("mc_build_$configInstanceId", -1).takeIf { it >= 0 }
             val detailHasFolder = preferences.getBoolean("instance_has_folder_$configInstanceId", false) || configInstanceId in instanceIds
-            val detailHasJar = preferences.getBoolean("instance_has_jar_$configInstanceId", false) ||
-                !detailCore.isNullOrBlank() || !detailVersion.isNullOrBlank()
+            val detailHasJar = preferences.getBoolean("instance_has_jar_$configInstanceId", false)
             val detailJarName = preferences.getString("instance_jar_name_$configInstanceId", null)
             val javaBasisVersion = versionFor(configInstanceId)
             val detailRecommendedJava = if (javaBasisVersion.isNullOrBlank()) null else recommendedJavaMajor(javaBasisVersion)
@@ -2604,7 +2617,12 @@ private suspend fun downloadSelectedServer(
     val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
     val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
     val serverFolder = getOrCreateDirectory(serversFolder, folderName)
-    val existingJars = serverFolder.listFiles().filter { it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true }
+    // Remove files left by a force-stopped install before deciding whether a core exists.
+    withContext(Dispatchers.IO) { recoverInterruptedCoreInstall(context, treeUri, instanceId, folderName) }
+    val existingJars = serverFolder.listFiles().filter {
+        it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true &&
+            it.name?.contains("installer", ignoreCase = true) != true
+    }
     if (existingJars.isNotEmpty() && !replaceExisting) {
         throw IOException("实例 $instanceId 已有服务端核心。请使用“更换服务端核心”入口。")
     }
@@ -2620,6 +2638,9 @@ private suspend fun downloadSelectedServer(
             backups.add(backupName to originalName)
         }
     }
+    // Persist a recovery marker before any network write or installer execution. Android may kill
+    // the process without running finally blocks; the next app start will roll this install back.
+    writeCoreInstallMarker(context, serverFolder, selectedCore, version, info.fileName, backups)
     if (replaceExisting) {
         // Leftovers of the previous core (e.g. an old Forge's libraries/) must not be picked up by the new one.
         withContext(Dispatchers.IO) { runCatching { serverFolder.findFile("libraries")?.delete() } }
@@ -2677,14 +2698,10 @@ private suspend fun downloadSelectedServer(
         }
         writeServerInfo(context, serverFolder, metadata.toString(2))
         if (!backupExisting) backups.forEach { (temporaryName, _) -> serverFolder.findFile(temporaryName)?.delete() }
+        serverFolder.findFile(CORE_INSTALL_MARKER)?.delete()
     } catch (error: Exception) {
-        serverFolder.findFile(info.fileName)?.delete()
-        var restoreFailed = false
-        backups.asReversed().forEach { (backup, original) ->
-            val saved = serverFolder.findFile(backup)
-            if (saved != null && !saved.renameTo(original)) restoreFailed = true
-        }
-        if (restoreFailed) throw IOException("核心替换失败，旧核心备份仍保存在实例目录中，请勿删除 .backup 文件。原始错误：${error.message}", error)
+        // Roll back immediately on ordinary errors; the same routine also handles force-stop recovery.
+        recoverInterruptedCoreInstall(context, treeUri, instanceId, folderName)
         throw error
     }
     return (launchTarget ?: info.fileName) + "（" + info.versionLabel + "）"
@@ -2700,6 +2717,156 @@ private fun removeInstallerFiles(context: Context, treeUri: Uri, folderName: Str
     // Fall back to the storage provider if the direct delete did not work.
     serverFolder.findFile(installerName)?.delete()
     serverFolder.findFile("$installerName.log")?.delete()
+}
+
+private const val CORE_INSTALL_MARKER = ".mcserverone-installing.json"
+
+private fun documentFileAtRelativePath(parent: DocumentFile, rawPath: String): DocumentFile? {
+    val cleanPath = rawPath.removePrefix("@").trimStart('/')
+    if (cleanPath.isBlank()) return null
+    var current = parent
+    for (segment in cleanPath.split('/').filter { it.isNotBlank() }) {
+        current = current.findFile(segment) ?: return null
+    }
+    return current
+}
+
+private fun isServerCoreInstalled(
+    serverFolder: DocumentFile,
+    metadata: JSONObject?,
+    jarNames: List<String>
+): Boolean {
+    val launchTarget = metadata?.optString("launchTarget")?.takeIf { it.isNotBlank() }
+    if (launchTarget != null) return documentFileAtRelativePath(serverFolder, launchTarget)?.isFile == true
+    val jarFile = metadata?.optString("jarFile")?.takeIf { it.isNotBlank() }
+    if (jarFile != null) return documentFileAtRelativePath(serverFolder, jarFile)?.isFile == true
+    return jarNames.any { name ->
+        !name.contains("installer", ignoreCase = true) &&
+            !name.contains(".backup-", ignoreCase = true) &&
+            !name.contains(".replace-temp-", ignoreCase = true) &&
+            serverFolder.findFile(name)?.isFile == true
+    }
+}
+
+private fun writeCoreInstallMarker(
+    context: Context,
+    serverFolder: DocumentFile,
+    core: String,
+    version: String,
+    installerOrJarName: String,
+    backups: List<Pair<String, String>>
+) {
+    val marker = JSONObject().apply {
+        put("core", core)
+        put("version", version)
+        put("downloadFile", installerOrJarName)
+        put("backups", org.json.JSONArray().apply {
+            backups.forEach { (backup, original) ->
+                put(JSONObject().put("backup", backup).put("original", original))
+            }
+        })
+    }
+    val file = serverFolder.findFile(CORE_INSTALL_MARKER)
+        ?: serverFolder.createFile("application/json", CORE_INSTALL_MARKER)
+        ?: throw IOException("无法创建核心安装恢复标记")
+    context.contentResolver.openOutputStream(file.uri, "wt")?.use { output ->
+        output.write(marker.toString().toByteArray(Charsets.UTF_8))
+        output.flush()
+    } ?: throw IOException("无法写入核心安装恢复标记")
+}
+
+/**
+ * Repairs an install interrupted by force-stop, process death or an ordinary exception.
+ * Only files created by the in-progress install are removed; old core JARs are restored from
+ * the recorded backup names whenever possible.
+ */
+private fun recoverInterruptedCoreInstall(
+    context: Context,
+    treeUri: Uri,
+    instanceId: String,
+    folderName: String
+) {
+    val root = DocumentFile.fromTreeUri(context, treeUri) ?: return
+    val serverFolder = root.findFile("MC Server One")
+        ?.findFile("servers")
+        ?.findFile(folderName) ?: return
+    val markerFile = serverFolder.findFile(CORE_INSTALL_MARKER)
+    val marker = markerFile?.let {
+        runCatching {
+            context.contentResolver.openInputStream(it.uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                JSONObject(reader.readText())
+            }
+        }.getOrNull()
+    }
+    val hadInterruptedMarker = marker != null
+    val backupPairs = mutableListOf<Pair<String, String>>()
+    marker?.optJSONArray("backups")?.let { array ->
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val backup = item.optString("backup")
+            val original = item.optString("original")
+            if (backup.isNotBlank() && original.isNotBlank()) backupPairs += backup to original
+        }
+    }
+    if (hadInterruptedMarker) {
+        // Remove partial root JARs first, so a backup can be restored to its original name.
+        serverFolder.listFiles().filter {
+            it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true
+        }.forEach { it.delete() }
+        val core = marker?.optString("core").orEmpty()
+        if (core == "Forge" || core == "NeoForge" || core == "Quilt") {
+            serverFolder.findFile("libraries")?.delete()
+        }
+    }
+    // Also recover backups if the process died between renaming the old JAR and writing the marker.
+    serverFolder.listFiles().forEach { file ->
+        val name = file.name ?: return@forEach
+        val separator = when {
+            name.contains(".replace-temp-") -> ".replace-temp-"
+            name.contains(".backup-") -> ".backup-"
+            else -> null
+        } ?: return@forEach
+        val original = name.substringBefore(separator)
+        if (original.isBlank()) return@forEach
+        val explicitlyRecorded = backupPairs.any { it.first == name && it.second == original }
+        if (explicitlyRecorded || serverFolder.findFile(original) == null) {
+            if (serverFolder.findFile(original) == null) file.renameTo(original)
+            else if (separator == ".replace-temp-") file.delete()
+        }
+    }
+    // Installer archives are never runnable server cores. Remove any orphan left by force-stop.
+    serverFolder.listFiles().filter {
+        val name = it.name.orEmpty()
+        it.isFile && (name.endsWith(".jar", true) && name.contains("installer", true) ||
+            name.endsWith(".jar.log", true) || name.endsWith(".installer.log", true))
+    }.forEach { it.delete() }
+    markerFile?.delete()
+
+    val remainingJars = serverFolder.listFiles().filter {
+        it.isFile && it.name?.endsWith(".jar", true) == true &&
+            it.name?.contains("installer", true) != true &&
+            it.name?.contains(".backup-", true) != true &&
+            it.name?.contains(".replace-temp-", true) != true
+    }.mapNotNull { it.name }
+    val infoFile = serverFolder.findFile("server-info.json")
+    val metadata = infoFile?.let {
+        runCatching {
+            context.contentResolver.openInputStream(it.uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                JSONObject(reader.readText())
+            }
+        }.getOrNull()
+    }
+    val installed = isServerCoreInstalled(serverFolder, metadata, remainingJars)
+    if (!installed) infoFile?.delete()
+    val detected = if (installed) remainingJars.firstNotNullOfOrNull { parseServerJarName(it) } else null
+    val prefs = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+    prefs.edit()
+        .putBoolean("instance_has_jar_$instanceId", installed)
+        .putString("mc_core_$instanceId", if (installed) metadata?.optString("core")?.takeIf { it.isNotBlank() } ?: detected?.core else null)
+        .putString("mc_version_$instanceId", if (installed) metadata?.optString("minecraftVersion")?.takeIf { it.isNotBlank() } ?: detected?.version else null)
+        .putInt("mc_build_$instanceId", if (installed) metadata?.optInt("build", -1)?.takeIf { it >= 0 } ?: detected?.build ?: -1 else -1)
+        .putString("instance_jar_name_$instanceId", if (installed) metadata?.optString("launchTarget")?.takeIf { it.isNotBlank() } ?: remainingJars.firstOrNull() else null)
+        .apply()
 }
 
 private fun getVanillaVersions(): List<String> {
