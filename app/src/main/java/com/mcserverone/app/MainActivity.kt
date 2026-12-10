@@ -367,7 +367,7 @@ private fun MCServerOneHome(
                             )
                         }
                         preferences.edit()
-                            .putBoolean("instance_has_jar_$id", metadata.first != null || metadata.second != null)
+                            .putBoolean("instance_has_jar_$id", metadata.first != null || metadata.second != null || preferences.getBoolean("instance_has_jar_$id", false))
                             .putString("mc_core_$id", metadata.first)
                             .putString("mc_version_$id", metadata.second)
                             .putInt("mc_build_$id", metadata.third ?: -1)
