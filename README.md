@@ -11,12 +11,24 @@
 - 最低 Android 版本：Android 8.0（API 26）。
 - 项目仍处于迭代阶段，部分核心安装流程和设备兼容性可能存在限制。
 
+## 应用特色
+
+- **手机上直接开服**：不依赖 Termux 或 proot，应用自带 Java 8 / 17 / 21 运行时管理，创建实例、下载核心、启动、控制台一站完成。
+- **支持 1.12.2 到最新版本**：按 Minecraft 版本自动推荐 Java（≤1.16.5 → Java 8，1.17–1.20.4 → Java 17，≥1.20.5 → Java 21），启动时若 Java 不兼容会提示并可一键切换。
+- **多种服务端核心**：Vanilla、Paper、Fabric、Forge、NeoForge、Quilt、CatServer，支持官方源、BMCLAPI 镜像与自定义下载地址。
+- **多实例、并行下载**：每个实例独立保存核心、版本和启动参数，多个实例可以同时下载或替换核心，互不阻塞；运行中的实例不受其他实例下载影响。
+- **清晰的服务器状态**：离线 / 启动中 / 在线与日志一一对应，从启动到日志出现 `For help, type "help"` 之前显示“启动中”（带呼吸动效）。
+- **配置与文件管理**：直接映射实例目录中的 `server.properties`、`ops.json`、`whitelist.json` 等文件，布尔值用开关，需要手动保存；服务器启动中或在线时锁定为只读。
+- **Forge / NeoForge / Quilt 安装可追踪**：安装器失败时弹出可复制的完整原因（含安装器日志片段），安装成功后自动删除安装器文件，避免之后误用。
+- **Material 3 界面**：浅色 / 深色 / 跟随系统，多种主题色，核心图标随应用打包，加载无延迟。
+
 ## 功能
 
 ### 实例管理
 
 - 创建和管理多个独立服务器实例。
-- 为实例分别保存核心类型、Minecraft 版本及相关配置。
+- 为实例分别保存核心类型、Minecraft 版本、Java 版本和启动参数。
+- 实例详情中可设置内存（单位统一为 M，默认 Xms 1024M / Xmx 2048M，并提供 1024 / 2048 / 3072 / 4096M 快捷选项）、JVM 参数和服务端参数。
 - 在主页和实例列表中查看实例状态。
 - 启动、停止服务器，并查看实时控制台输出。
 - 支持向运行中的服务器发送控制台命令。
@@ -52,7 +64,9 @@ Forge 和 NeoForge 安装时需要下载官方安装器并在设备上运行，�
 
 - 运行时按需下载并安装到应用私有目录。
 - 安装时检查 SHA-256、Java 版本信息和运行环境文件。
-- 启动前根据 Minecraft 版本提示或限制不匹配的 Java 主版本。
+- 启动前根据 Minecraft 版本提示或限制不匹配的 Java 主版本；每个实例默认使用当前版本推荐的 Java。
+- 现代 Forge / NeoForge（`@libraries/.../unix_args.txt` 启动方式）需要 Java 9 以上，选择 Java 8 时会直接提示而不是启动失败。
+- 所有 Java 运行时都会预加载一个小型原生垫片 `libnotag.so`，关闭 Android 的堆指针标记（heap tagging），否则 HotSpot 会因 `Pointer tag … was truncated` 崩溃（退出码 134）。
 - Java 25 尚未提供；需要 Java 25 或更高版本的 Minecraft 版本暂不支持。
 
 不同服务端核心、加载器或模组可能有额外要求，请以对应项目的说明为准。
@@ -60,8 +74,8 @@ Forge 和 NeoForge 安装时需要下载官方安装器并在设备上运行，�
 ### 文件与配置管理
 
 - 浏览服务器实例目录和文件。
-- 文件管理器采用只读方式，避免误操作直接修改或删除服务器文件。
-- 通过配置管理界面查看和编辑支持的服务端配置。
+- 文件管理器可浏览目录、预览文本文件（超过 256 KB 不预览）并导出文件。
+- 通过服务器设置界面查看和编辑支持的服务端配置。
 - 支持手动保存配置；服务器运行期间会限制部分文件和设置修改。
 - 支持常见玩家名单文件的结构化管理，包括 `ops.json`、`whitelist.json`、`banned-players.json` 和 `banned-ips.json`。
 - 配置界面包含常见服务端配置项的中文说明；不同核心的配置格式和字段仍可能存在差异。
@@ -71,6 +85,7 @@ Forge 和 NeoForge 安装时需要下载官方安装器并在设备上运行，�
 - Jetpack Compose / Material 3 界面。
 - 主页、服务器管理和设置页面。
 - 支持浅色、深色和跟随系统显示模式。
+- 核心下载页集中查看下载进度；服务器页的“正在下载”选择器可快速跳转到各实例的下载详情。
 - 支持多种主题颜色。
 - 记住用户选择的服务器存储目录和实例信息。
 
@@ -89,11 +104,11 @@ Forge 和 NeoForge 安装时需要下载官方安装器并在设备上运行，�
 
 ## 构建与下载
 
-项目使用 GitHub Actions 自动构建 Debug APK。向 `main` 分支推送代码后会触发构建。
+项目使用 GitHub Actions 自动构建 APK。向 `main` 分支推送代码、提交 Pull Request 或手动触发（workflow_dispatch）都会触发构建。构建时会自动下载各核心的官方图标并打包进 APK；仓库中 `app/src/main/assets/core-icons/` 内已有的同名图片（如 `vanilla.png`）优先于自动下载的图标。
 
 - Workflow：<https://github.com/MinaseShiu/McServerOne/actions>
 - 仓库：<https://github.com/MinaseShiu/McServerOne>
-- APK Artifact 名称：`MC-Server-One-debug-APK`
+- APK Artifact 名称：`MC-Server-One-debug-APK`（Debug）和 `MC-Server-One-release-APK`（Release，经 R8 优化，启动和界面更流畅；仅在 CI 配置了签名时可直接安装）
 
 下载方式：
 
@@ -108,12 +123,17 @@ CI 产物会使用构建编号生成版本号，格式为 `0.5.0.<构建编号>`
 
 - Kotlin
 - Jetpack Compose / Material 3
-- Android Gradle Plugin
+- Android Gradle Plugin、Gradle Kotlin DSL
+- Coil（图片加载）、Apache Commons Compress / XZ（运行时解压）、AndroidX ProfileInstaller
+- 原生垫片 `libnotag.so`（C，使用 clang + lld 构建，随应用 assets 分发）
 - Minimum SDK：API 26
 - Target SDK：API 28
 - Native ABI：`arm64-v8a`
 - Java / Kotlin 字节码目标：17
 - 服务端进程由 Android 前台服务管理，并通过进程输入输出连接控制台。
+- Forge / NeoForge / Quilt 通过官方安装器以子进程方式在实例目录中运行，并记录启动目标（`server-info.json` 的 `launchTarget`）。
+- 安装器阶段使用 C1 JIT 等轻量 JVM 参数并持有唤醒锁，以降低在手机上的耗时和被系统中断的概率。
+- 应用版本号由 CI 运行编号生成：`0.5.0.<GITHUB_RUN_NUMBER>`。
 
 ## 存储与安全
 
@@ -130,6 +150,8 @@ CI 产物会使用构建编号生成版本号，格式为 `0.5.0.<构建编号>`
 - Quilt 安装依赖官方 Meta、Maven 和安装器运行期间所需的上游资源；安装器本身需要 Java 17。
 - Forge / NeoForge / Quilt 安装过程依赖上游安装器和网络环境，可能因上游服务、依赖下载或设备兼容性而失败。
 - CatServer 仅能安装官方 Releases 已发布服务端 JAR 对应的 Minecraft 版本；上游未发布的版本不会显示为可下载。
+- Forge / NeoForge 安装器在手机上解压和下载较慢（可能需要数分钟），请保持应用在前台。
+- 更换核心时，旧核心留下的 `libraries/` 会被清理；如果目录里残留了其他版本的核心文件，请重新下载核心。
 - Android 厂商的后台限制、内存管理和省电策略可能影响长时间运行的服务端。
 - 应用界面目前以简体中文为主；基于 JSON 语言文件的可替换多语言系统尚未实现。
 
