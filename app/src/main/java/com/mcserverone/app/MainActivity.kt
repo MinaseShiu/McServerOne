@@ -211,6 +211,8 @@ private fun MCServerOneHome(
     val scope = rememberCoroutineScope()
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
     var selectedTab by remember { mutableStateOf("home") }
+    var directoryInitialPath by remember { mutableStateOf(emptyList<String>()) }
+    var directoryTitle by remember { mutableStateOf("服务器目录") }
     var resumeRefreshToken by remember { mutableStateOf(0) }
     var manualRefreshToken by remember { mutableStateOf(0) }
     var isManualRefreshPending by remember { mutableStateOf(false) }
@@ -328,19 +330,13 @@ private fun MCServerOneHome(
     var pendingServerJar by remember { mutableStateOf<String?>(null) }
     var consoleCommand by remember { mutableStateOf("") }
     var showConsoleFullscreen by remember { mutableStateOf(false) }
-    val consoleScrollState = rememberScrollState()
-    LaunchedEffect(showConsoleFullscreen, ServerRuntimeState.logs.size, ServerRuntimeState.logs.lastOrNull()) {
-        if (showConsoleFullscreen) {
-            // Wait for the new log line to be measured before moving to the bottom.
+    val consoleListState = rememberLazyListState()
+    val consoleLines = ServerRuntimeState.logs.takeLast(500)
+    LaunchedEffect(consoleLines.size, consoleLines.lastOrNull(), showConsoleFullscreen) {
+        if (consoleLines.isNotEmpty()) {
+            // Share one list state between the inline and fullscreen consoles, and jump after layout.
             withFrameNanos { }
-            consoleScrollState.animateScrollTo(consoleScrollState.maxValue)
-        }
-    }
-    val consoleScrollGuard = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                return Offset(x = 0f, y = available.y)
-            }
+            consoleListState.scrollToItem(consoleLines.lastIndex)
         }
     }
 
@@ -567,7 +563,7 @@ private fun MCServerOneHome(
     // The "服务器" tab reopens the sub-page (detail/downloads/files/...) the user left, not always the list.
     var lastServerTab by remember { mutableStateOf("instances") }
     LaunchedEffect(selectedTab) {
-        if (selectedTab in setOf("instances", "detail", "downloads", "files", "serverSettings", "mods")) lastServerTab = selectedTab
+        if (selectedTab in setOf("instances", "detail", "downloads", "directories", "serverSettings", "mods")) lastServerTab = selectedTab
     }
     val homeDownloadBusy = selectedInstanceId in downloads
     val targetDownloading = downloadInstanceId in downloads
@@ -921,7 +917,7 @@ private fun MCServerOneHome(
     LaunchedEffect(downloadKeys) { if (downloads.isEmpty() && selectionSheet == "downloads") selectionSheet = "" }
     BackHandler(enabled = selectedTab != "home" && selectionSheet.isEmpty()) {
         selectedTab = when (selectedTab) {
-            "downloads", "files", "serverSettings", "mods" -> "detail"
+            "downloads", "directories", "serverSettings", "mods" -> "detail"
             "detail" -> "instances"
             else -> "home"
         }
@@ -971,10 +967,10 @@ private fun MCServerOneHome(
                         label = { Text("主页") }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "files" || selectedTab == "serverSettings" || selectedTab == "mods",
+                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "directories" || selectedTab == "serverSettings" || selectedTab == "mods",
                         onClick = {
                             // Come back to the downloads page only while that instance is still installing.
-                            selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "files", "serverSettings", "mods") &&
+                            selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "directories", "serverSettings", "mods") &&
                                 lastServerTab == "downloads" && downloadInstanceId in downloads) "downloads" else "instances"
                         },
                         icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) },
@@ -998,7 +994,7 @@ private fun MCServerOneHome(
     ) { tab ->
     Column(
         modifier = Modifier.fillMaxSize().padding(contentPadding)
-            .then(if (tab == "instances" || tab == "files" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
+            .then(if (tab == "instances" || tab == "directories" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -1186,10 +1182,11 @@ private fun MCServerOneHome(
                             ) {
                                 SelectionContainer {
                                     Column(
-                                        modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(consoleScrollState).padding(12.dp),
+                                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                                        state = consoleListState,
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        ServerRuntimeState.logs.takeLast(500).forEach { line ->
+                                        items(consoleLines) { line ->
                                             Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Color(0xFF8FE3A0))
                                         }
                                     }
@@ -1392,29 +1389,52 @@ private fun MCServerOneHome(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("实例管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    val modCore = preferences.getString("mc_core_$configInstanceId", null)
+                    fun openDirectory(title: String, path: List<String>) {
+                        directoryTitle = title
+                        directoryInitialPath = path
+                        selectedTab = "directories"
+                    }
                     OutlinedButton(
-                        onClick = { selectedTab = "files" },
+                        onClick = { openDirectory("服务器目录", emptyList()) },
                         enabled = isReady && hasServerFolder,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("打开文件管理器") }
-                    val modCore = preferences.getString("mc_core_$configInstanceId", null)
+                    ) { Text("浏览服务器目录") }
+                    OutlinedButton(
+                        onClick = { openDirectory("世界目录", listOf("world")) },
+                        enabled = isReady && hasServerFolder,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("浏览世界目录") }
+                    if (modCore in setOf("Paper", "Spigot", "Bukkit", "Purpur", "CatServer")) {
+                        OutlinedButton(
+                            onClick = { openDirectory("插件目录", listOf("plugins")) },
+                            enabled = isReady && hasServerFolder,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("浏览插件目录") }
+                    }
                     if (coreSupportsMods(modCore)) {
+                        OutlinedButton(
+                            onClick = { openDirectory("模组目录", listOf("mods")) },
+                            enabled = isReady && hasServerFolder,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("浏览模组目录") }
                         OutlinedButton(
                             onClick = { selectedTab = "mods" },
                             enabled = isReady && hasServerFolder && configInstanceId !in downloads,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("模组下载与管理（Modrinth / CurseForge）") }
                     }
-                    Text("文件管理器支持浏览目录、文本文件编辑、导入、导出、新建和删除。服务器设置直接编辑实例目录中的配置文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("目录浏览为只读查看，不会修改服务器文件。服务器配置请使用上方的服务器设置。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text("返回实例管理") }
         }
-        if (tab == "files") {
-            ServerFileManagerScreen(
+        if (tab == "directories") {
+            ServerDirectoryBrowserScreen(
                 treeUri = selectedTreeUri,
                 folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId,
-                instanceId = configInstanceId,
+                initialPath = directoryInitialPath,
+                title = directoryTitle,
                 onBack = { selectedTab = "detail" }
             )
         }
@@ -2475,10 +2495,11 @@ private fun MCServerOneHome(
                     ) {
                         SelectionContainer {
                             Column(
-                                modifier = Modifier.fillMaxSize().nestedScroll(consoleScrollGuard).verticalScroll(rememberScrollState()).padding(12.dp),
+                                modifier = Modifier.fillMaxSize().padding(12.dp),
+                                state = consoleListState,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                ServerRuntimeState.logs.takeLast(500).forEach { line ->
+                                items(consoleLines) { line ->
                                     Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Color(0xFF39E75F))
                                 }
                             }
