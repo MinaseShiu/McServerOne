@@ -72,6 +72,18 @@ internal object ServerRuntimeState {
         buffer.clear()
         logs = emptyList()
     }
+
+    @Synchronized fun clearInstanceState(instanceId: String) {
+        if (statusInstanceId == instanceId) {
+            statusInstanceId = null
+            status = "服务器尚未启动"
+        }
+        if (logsInstanceId == instanceId) {
+            buffer.clear()
+            logs = emptyList()
+            logsInstanceId = null
+        }
+    }
 }
 
 class ServerRuntimeService : Service() {
