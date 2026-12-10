@@ -24,7 +24,10 @@ android {
         // CI provides GITHUB_RUN_NUMBER, so every build gets a higher versionCode and a visible build number.
         val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
         versionCode = ciRunNumber ?: 6
-        versionName = if (ciRunNumber != null) "0.5.0.$ciRunNumber" else "0.5.0-local"
+        val releaseTag = System.getenv("GITHUB_REF_NAME")?.takeIf {
+            System.getenv("GITHUB_REF")?.startsWith("refs/tags/") == true
+        }
+        versionName = releaseTag ?: if (ciRunNumber != null) "0.5.0.$ciRunNumber" else "0.5.0-local"
 
         ndk {
             abiFilters += setOf("arm64-v8a")
