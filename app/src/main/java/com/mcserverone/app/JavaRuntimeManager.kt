@@ -172,13 +172,13 @@ internal suspend fun installJavaRuntime(
     val selectedSource = preferences.getString("java_download_source", "auto") ?: "auto"
     val sources = when (selectedSource) {
         "official" -> listOf("官方 GitHub" to spec.url)
-        "ghproxy" -> listOf("GH-Proxy 镜像" to "https://gh-proxy.org/\${spec.url}")
-        "ghproxy-com" -> listOf("GH-Proxy.com 镜像" to "https://gh-proxy.com/\${spec.url}")
-        "ghproxy-net" -> listOf("ghproxy.net 镜像" to "https://ghproxy.net/\${spec.url}")
+        "ghproxy" -> listOf("GH-Proxy 镜像" to "https://gh-proxy.org/${spec.url}")
+        "ghproxy-com" -> listOf("GH-Proxy.com 镜像" to "https://gh-proxy.com/${spec.url}")
+        "ghproxy-net" -> listOf("ghproxy.net 镜像" to "https://ghproxy.net/${spec.url}")
         else -> listOf(
-            "GH-Proxy 镜像" to "https://gh-proxy.org/\${spec.url}",
-            "GH-Proxy.com 镜像" to "https://gh-proxy.com/\${spec.url}",
-            "ghproxy.net 镜像" to "https://ghproxy.net/\${spec.url}",
+            "GH-Proxy 镜像" to "https://gh-proxy.org/${spec.url}",
+            "GH-Proxy.com 镜像" to "https://gh-proxy.com/${spec.url}",
+            "ghproxy.net 镜像" to "https://ghproxy.net/${spec.url}",
             "官方 GitHub" to spec.url
         )
     }
@@ -213,7 +213,7 @@ internal suspend fun installJavaRuntime(
                         downloaded += count
                         if (downloaded - lastProgressBytes >= 512 * 1024 || (total > 0 && downloaded >= total)) {
                             val fraction = if (total > 0) downloaded.toFloat() / total else 0f
-                            onProgress((fraction * 0.45f).coerceIn(0f, 0.45f), "$sourceName：Java $major \${(fraction * 100).toInt()}%")
+                            onProgress((fraction * 0.45f).coerceIn(0f, 0.45f), "$sourceName：Java $major ${(fraction * 100).toInt()}%")
                             lastProgressBytes = downloaded
                         }
                     }
@@ -231,13 +231,13 @@ internal suspend fun installJavaRuntime(
             break
         } catch (error: Exception) {
             partial.delete()
-            failures.add("$sourceName：\${error.message ?: error.javaClass.simpleName}")
+            failures.add("$sourceName：${error.message ?: error.javaClass.simpleName}")
         } finally {
             connection.disconnect()
         }
     }
     if (downloadedFrom == null) {
-        throw IOException("Java $major 所有下载源均失败：\\n" + failures.joinToString("\\n"))
+        throw IOException("Java $major 所有下载源均失败：\n" + failures.joinToString("\n"))
     }
     onProgress(0.46f, "已通过 SHA-256 校验（来源：$downloadedFrom）")
 
