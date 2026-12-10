@@ -2150,6 +2150,7 @@ private fun MCServerOneHome(
                 "loader" -> if (core == "Forge" || core == "NeoForge") "选择 $core 版本" else "选择加载器版本"
                 "build" -> "选择 Paper Build"
                 "java" -> "选择 Java 版本"
+                "javaSource" -> "选择 Java 下载源"
                 "downloads" -> "正在下载的实例"
                 else -> "选择下载源"
             },
@@ -2285,7 +2286,15 @@ private fun MCServerOneHome(
                                 }
                                 selectionSheet = ""
                             },
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (
+                                selectionSheet == "javaSource" && (
+                                    (choice.startsWith("官方") && selectedJavaSource == "official") ||
+                                    (choice.startsWith("GH-Proxy.com") && selectedJavaSource == "ghproxy-com") ||
+                                    (choice.startsWith("ghproxy.net") && selectedJavaSource == "ghproxy-net") ||
+                                    (choice.startsWith("GH-Proxy 镜像") && selectedJavaSource == "ghproxy") ||
+                                    (choice.startsWith("自动") && selectedJavaSource == "auto")
+                                )
+                            ) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             shape = MaterialTheme.shapes.medium
                         ) {
                             Row(
@@ -2295,6 +2304,15 @@ private fun MCServerOneHome(
                             ) {
                                 if (selectionSheet == "core") {
                                     CoreIcon(choice, size = 36)
+                                }
+                                if (selectionSheet == "javaSource" && (
+                                    (choice.startsWith("官方") && selectedJavaSource == "official") ||
+                                    (choice.startsWith("GH-Proxy.com") && selectedJavaSource == "ghproxy-com") ||
+                                    (choice.startsWith("ghproxy.net") && selectedJavaSource == "ghproxy-net") ||
+                                    (choice.startsWith("GH-Proxy 镜像") && selectedJavaSource == "ghproxy") ||
+                                    (choice.startsWith("自动") && selectedJavaSource == "auto")
+                                )) {
+                                    androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前下载源", tint = MaterialTheme.colorScheme.primary)
                                 }
                                 if (selectionSheet == "core") {
                                     val coreDescription = when (choice) {
