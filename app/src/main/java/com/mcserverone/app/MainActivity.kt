@@ -330,13 +330,15 @@ private fun MCServerOneHome(
     var pendingServerJar by remember { mutableStateOf<String?>(null) }
     var consoleCommand by remember { mutableStateOf("") }
     var showConsoleFullscreen by remember { mutableStateOf(false) }
-    val consoleListState = rememberLazyListState()
+    val inlineConsoleListState = rememberLazyListState()
+    val fullscreenConsoleListState = rememberLazyListState()
     val consoleLines = ServerRuntimeState.logs.takeLast(500)
     LaunchedEffect(consoleLines.size, consoleLines.lastOrNull(), showConsoleFullscreen) {
         if (consoleLines.isNotEmpty()) {
-            // Share one list state between the inline and fullscreen consoles, and jump after layout.
+            // Scroll the currently visible console after its new rows have been laid out.
             withFrameNanos { }
-            consoleListState.scrollToItem(consoleLines.lastIndex)
+            val activeState = if (showConsoleFullscreen) fullscreenConsoleListState else inlineConsoleListState
+            activeState.scrollToItem(consoleLines.lastIndex)
         }
     }
 
@@ -1183,7 +1185,7 @@ private fun MCServerOneHome(
                                 SelectionContainer {
                                     LazyColumn(
                                         modifier = Modifier.fillMaxSize().padding(12.dp),
-                                        state = consoleListState,
+                                        state = inlineConsoleListState,
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         items(consoleLines) { line ->
@@ -2496,7 +2498,7 @@ private fun MCServerOneHome(
                         SelectionContainer {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize().padding(12.dp),
-                                state = consoleListState,
+                                state = fullscreenConsoleListState,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 items(consoleLines) { line ->
