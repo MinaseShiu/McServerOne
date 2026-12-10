@@ -47,8 +47,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.DropdownMenu
@@ -209,6 +207,7 @@ private fun MCServerOneHome(
     // Warm all official server-core avatars concurrently so the selector can display
     // cached images immediately when a core icon is first needed.
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(2500) // let the first frames and navigation animations run before background warm-up
         listOf(
             "https://avatars.githubusercontent.com/u/1162641?v=4",
             "https://avatars.githubusercontent.com/u/7608950?v=4",
@@ -627,6 +626,7 @@ private fun MCServerOneHome(
     }
 
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(1500)
         javaRuntimeStatus = withContext(Dispatchers.IO) {
             SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major -> describeJavaRuntime(context, major) }
         }
@@ -879,6 +879,7 @@ private fun MCServerOneHome(
         }
     }
 
+    LaunchedEffect(downloadKeys) { if (downloads.isEmpty() && selectionSheet == "downloads") selectionSheet = "" }
     BackHandler(enabled = selectedTab != "home" && selectionSheet.isEmpty()) {
         selectedTab = when (selectedTab) {
             "downloads", "files", "serverSettings" -> "detail"
@@ -950,8 +951,7 @@ private fun MCServerOneHome(
     AnimatedContent(
         targetState = selectedTab,
         transitionSpec = {
-            (fadeIn(animationSpec = tween(180)) + slideInHorizontally(animationSpec = tween(220)) { it / 14 }) togetherWith
-                (fadeOut(animationSpec = tween(120)) + slideOutHorizontally(animationSpec = tween(180)) { -it / 14 })
+            fadeIn(animationSpec = tween(140)) togetherWith fadeOut(animationSpec = tween(90))
         },
         label = "bottom-navigation-content"
     ) { tab ->
@@ -1325,12 +1325,12 @@ private fun MCServerOneHome(
                     Text("实例管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     OutlinedButton(
                         onClick = { selectedTab = "files" },
-                        enabled = isReady && hasServerFolder && !homeDownloadBusy,
+                        enabled = isReady && hasServerFolder,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("打开文件管理器") }
                     OutlinedButton(
                         onClick = { selectedTab = "serverSettings" },
-                        enabled = isReady && hasServerFolder && !homeDownloadBusy,
+                        enabled = isReady && hasServerFolder,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("打开服务器设置") }
                     Text("文件管理器支持浏览目录、文本文件编辑、导入、导出、新建和删除。服务器设置直接编辑实例目录中的配置文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1411,22 +1411,30 @@ private fun MCServerOneHome(
                     }
                 }
             }
-            // Running downloads stay reachable from the list: tap a row to reopen its download page.
-            downloads.keys.sorted().forEach { dlId ->
-                val dl = downloads[dlId] ?: return@forEach
-                Card(
-                    onClick = { downloadTargetId = dlId; selectedTab = "downloads" },
+            // Running downloads: one selector-style card; the sheet lists the instances, tapping one opens its page.
+            if (downloads.isNotEmpty()) {
+                val dlValues = downloads.values.map { it.progress }
+                val dlDeterminate = dlValues.all { it >= 0f }
+                Surface(
+                    onClick = { selectionSheet = "downloads" },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.secondaryContainer
                 ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("正在下载：" + (preferences.getString("instance_name_$dlId", dlId) ?: dlId), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Text(if (dl.progress < 0f) "安装中" else "${(dl.progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                    Column {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "正在下载：" + downloads.keys.sorted().joinToString("、") { preferences.getString("instance_name_$it", it) ?: it },
+                                modifier = Modifier.weight(1f), maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                            androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "查看下载中的实例")
                         }
-                        if (dl.progress < 0f) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-                        else androidx.compose.material3.LinearProgressIndicator(progress = { dl.progress }, modifier = Modifier.fillMaxWidth())
-                        Text("点击查看下载详情", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                        if (dlDeterminate) androidx.compose.material3.LinearProgressIndicator(progress = { dlValues.average().toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -2079,6 +2087,7 @@ private fun MCServerOneHome(
                 "loader" -> if (core == "Forge" || core == "NeoForge") "选择 $core 版本" else "选择加载器版本"
                 "build" -> "选择 Paper Build"
                 "java" -> "选择 Java 版本"
+                "downloads" -> "正在下载的实例"
                 else -> "选择下载源"
             },
             onDismiss = { selectionSheet = "" },
@@ -2119,7 +2128,24 @@ private fun MCServerOneHome(
                 }
             }
         ) {
-            if (selectionSheet == "version") {
+            if (selectionSheet == "downloads") {
+                items(downloads.keys.sorted(), key = { it }) { dlId ->
+                    val dl = downloads[dlId]
+                    Surface(
+                        Modifier.fillMaxWidth().clickable { downloadTargetId = dlId; selectedTab = "downloads"; selectionSheet = "" },
+                        color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(preferences.getString("instance_name_$dlId", dlId) ?: dlId, maxLines = 1, modifier = Modifier.weight(1f), overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(if (dl == null || dl.progress < 0f) "安装中" else "${(dl.progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                            }
+                            if (dl == null || dl.progress < 0f) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                            else androidx.compose.material3.LinearProgressIndicator(progress = { dl.progress }, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            } else if (selectionSheet == "version") {
                     val matches = availableVersions.filter {
                         versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
                     }.take(160)
