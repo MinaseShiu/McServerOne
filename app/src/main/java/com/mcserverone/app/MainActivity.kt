@@ -340,6 +340,10 @@ private fun MCServerOneHome(
     LaunchedEffect(selectedTreeUri, instanceIds) {
         val tree = selectedTreeUri
         if (tree != null) {
+            // Prevent the periodic folder reconciler from observing a directory halfway through
+            // its one-time migration and mistakenly treating the instance as deleted.
+            isCheckingDirectory = true
+            try {
             // Older releases used the display name as the physical folder name. Migrate known
             // instances to their stable ASCII instance IDs before scanning or launching them.
             // Never rename a directory while a server process may still be using it.
@@ -365,6 +369,9 @@ private fun MCServerOneHome(
             // in preferences, so orphaned installers from force-stopped downloads are removed.
             withContext(Dispatchers.IO) {
                 runCatching { cleanupOrphanCoreInstallersOnStartup(context, tree) }
+            }
+            } finally {
+                isCheckingDirectory = false
             }
             instanceIds.forEach { id ->
                 val folder = preferences.getString("instance_folder_$id", id) ?: id
