@@ -524,7 +524,7 @@ private fun MCServerOneHome(
     // The "服务器" tab reopens the sub-page (detail/downloads/files/...) the user left, not always the list.
     var lastServerTab by remember { mutableStateOf("instances") }
     LaunchedEffect(selectedTab) {
-        if (selectedTab in setOf("instances", "detail", "downloads", "files", "serverSettings")) lastServerTab = selectedTab
+        if (selectedTab in setOf("instances", "detail", "downloads", "files", "serverSettings", "mods")) lastServerTab = selectedTab
     }
     val homeDownloadBusy = selectedInstanceId in downloads
     val targetDownloading = downloadInstanceId in downloads
@@ -870,7 +870,7 @@ private fun MCServerOneHome(
     LaunchedEffect(downloadKeys) { if (downloads.isEmpty() && selectionSheet == "downloads") selectionSheet = "" }
     BackHandler(enabled = selectedTab != "home" && selectionSheet.isEmpty()) {
         selectedTab = when (selectedTab) {
-            "downloads", "files", "serverSettings" -> "detail"
+            "downloads", "files", "serverSettings", "mods" -> "detail"
             "detail" -> "instances"
             else -> "home"
         }
@@ -920,10 +920,10 @@ private fun MCServerOneHome(
                         label = { Text("主页") }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "files" || selectedTab == "serverSettings",
+                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "files" || selectedTab == "serverSettings" || selectedTab == "mods",
                         onClick = {
                             // Come back to the downloads page only while that instance is still installing.
-                            selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "files", "serverSettings") &&
+                            selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "files", "serverSettings", "mods") &&
                                 lastServerTab == "downloads" && downloadInstanceId in downloads) "downloads" else "instances"
                         },
                         icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) },
@@ -947,7 +947,7 @@ private fun MCServerOneHome(
     ) { tab ->
     Column(
         modifier = Modifier.fillMaxSize().padding(contentPadding)
-            .then(if (tab == "instances" || tab == "files" || tab == "serverSettings" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
+            .then(if (tab == "instances" || tab == "files" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -1343,6 +1343,14 @@ private fun MCServerOneHome(
                         enabled = isReady && hasServerFolder,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("打开服务器设置") }
+                    val modCore = preferences.getString("mc_core_$configInstanceId", null)
+                    if (coreSupportsMods(modCore)) {
+                        OutlinedButton(
+                            onClick = { selectedTab = "mods" },
+                            enabled = isReady && hasServerFolder && configInstanceId !in downloads,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("模组下载与管理（Modrinth / CurseForge）") }
+                    }
                     Text("文件管理器支持浏览目录、文本文件编辑、导入、导出、新建和删除。服务器设置直接编辑实例目录中的配置文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -1353,6 +1361,16 @@ private fun MCServerOneHome(
                 treeUri = selectedTreeUri,
                 folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId,
                 instanceId = configInstanceId,
+                onBack = { selectedTab = "detail" }
+            )
+        }
+        if (tab == "mods") {
+            ModManagerScreen(
+                treeUri = selectedTreeUri,
+                folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId,
+                core = preferences.getString("mc_core_$configInstanceId", null).orEmpty(),
+                mcVersion = preferences.getString("mc_version_$configInstanceId", null)?.takeIf { it.isNotBlank() },
+                serverRunning = ServerRuntimeState.running && ServerRuntimeState.activeInstanceId == configInstanceId,
                 onBack = { selectedTab = "detail" }
             )
         }

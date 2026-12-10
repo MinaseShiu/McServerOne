@@ -31,6 +31,10 @@ android {
         val baseVersion = System.getenv("MCSERVERONE_BASE_VERSION")?.trim()?.takeIf { it.isNotEmpty() } ?: "0.5.0"
         versionName = releaseTag ?: if (ciRunNumber != null) "$baseVersion.$ciRunNumber" else "$baseVersion-local"
 
+        // Injected by CI from the CURSEFORGE_API_KEY secret; empty (CurseForge disabled) for local builds.
+        val curseForgeKey = (System.getenv("CURSEFORGE_API_KEY") ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "CURSEFORGE_API_KEY", "\"$curseForgeKey\"")
+
         ndk {
             abiFilters += setOf("arm64-v8a")
         }

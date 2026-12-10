@@ -1,0 +1,416 @@
+package com.mcserverone.app
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+
+internal enum class ModSource(val label: String) { MODRINTH("Modrinth"), CURSEFORGE("CurseForge") }
+
+internal enum class DepKind { REQUIRED, OPTIONAL, INCOMPATIBLE, OTHER }
+
+internal data class ModProject(
+    val source: ModSource,
+    val id: String,
+    val title: String,
+    val summary: String,
+    val downloads: Long,
+    val iconUrl: String?
+)
+
+internal data class ModDependency(val projectId: String?, val versionId: String?, val kind: DepKind)
+
+internal data class ModFileVersion(
+    val source: ModSource,
+    val projectId: String,
+    val versionId: String,
+    val versionNumber: String,
+    /** "release", "beta" or "alpha". */
+    val channel: String,
+    val fileName: String,
+    val downloadUrl: String?,
+    val sha1: String?,
+    val sha512: String?,
+    val dependencies: List<ModDependency>,
+    val published: String
+)
+
+internal data class ModPlanEntry(val project: ModProject?, val version: ModFileVersion)
+
+internal data class ModPlan(
+    val main: ModFileVersion,
+    val required: List<ModPlanEntry>,
+    val optional: List<ModPlanEntry>,
+    val warnings: List<String>
+)
+
+internal data class InstalledModRecord(
+    val source: String,
+    val projectId: String,
+    val versionId: String,
+    val title: String,
+    val fileName: String
+)
+
+/**
+ * Loader tags a mod must declare for this server core, or null when the core cannot load mods.
+ * CatServer is Forge-based; Quilt also loads Fabric mods.
+ */
+internal fun modLoadersFor(core: String?): List<String>? = when (core) {
+    "Forge", "CatServer" -> listOf("forge")
+    "NeoForge" -> listOf("neoforge")
+    "Fabric" -> listOf("fabric")
+    "Quilt" -> listOf("fabric", "quilt")
+    else -> null
+}
+
+internal fun coreSupportsMods(core: String?): Boolean = modLoadersFor(core) != null
+
+private fun modKey(source: ModSource, projectId: String) = "${source.name}:$projectId"
+
+private fun JSONObject.str(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+private fun jsonList(values: List<String>): String = JSONArray(values).toString()
+
+internal class ModRepository(private val curseForgeKey: String) {
+    val curseForgeAvailable: Boolean get() = curseForgeKey.isNotBlank()
+
+    private fun get(address: String, headers: Map<String, String> = emptyMap()): String {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 25000
+            setRequestProperty("User-Agent", "MinaseShiu/McServerOne (https://github.com/MinaseShiu/McServerOne)")
+            setRequestProperty("Accept", "application/json")
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IOException("接口返回 HTTP $code")
+            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun cfGet(path: String): JSONObject {
+        if (!curseForgeAvailable) throw IOException("此版本没有内置 CurseForge API Key")
+        return JSONObject(get("https://api.curseforge.com/v1$path", mapOf("x-api-key" to curseForgeKey)))
+    }
+
+    private fun cfLoaderType(loader: String): Int? = when (loader) {
+        "forge" -> 1
+        "fabric" -> 4
+        "quilt" -> 5
+        "neoforge" -> 6
+        else -> null
+    }
+
+    // ---------- search ----------
+
+    fun search(source: ModSource, query: String, mcVersion: String, loaders: List<String>, offset: Int, limit: Int = 20): List<ModProject> =
+        when (source) {
+            ModSource.MODRINTH -> searchModrinth(query, mcVersion, loaders, offset, limit)
+            ModSource.CURSEFORGE -> searchCurseForge(query, mcVersion, loaders, offset, limit)
+        }
+
+    private fun searchModrinth(query: String, mcVersion: String, loaders: List<String>, offset: Int, limit: Int): List<ModProject> {
+        val facets = JSONArray()
+            .put(JSONArray().put("project_type:mod"))
+            .put(JSONArray().put("versions:$mcVersion"))
+            .put(JSONArray(loaders.map { "categories:$it" }))
+            // Server-side support must not be "unsupported", so client-only mods are hidden.
+            .put(JSONArray().put("server_side:required").put("server_side:optional"))
+        val index = if (query.isBlank()) "downloads" else "relevance"
+        val url = "https://api.modrinth.com/v2/search?query=${enc(query)}&limit=$limit&offset=$offset&index=$index&facets=${enc(facets.toString())}"
+        val hits = JSONObject(get(url)).optJSONArray("hits") ?: return emptyList()
+        return (0 until hits.length()).map { i ->
+            val h = hits.getJSONObject(i)
+            ModProject(ModSource.MODRINTH, h.getString("project_id"), h.optString("title"), h.optString("description"), h.optLong("downloads"), h.str("icon_url"))
+        }
+    }
+
+    private fun searchCurseForge(query: String, mcVersion: String, loaders: List<String>, offset: Int, limit: Int): List<ModProject> {
+        val result = LinkedHashMap<String, ModProject>()
+        for (loader in loaders) {
+            val type = cfLoaderType(loader) ?: continue
+            val path = "/mods/search?gameId=432&classId=6&gameVersion=${enc(mcVersion)}&modLoaderType=$type" +
+                "&searchFilter=${enc(query)}&sortField=2&sortOrder=desc&index=$offset&pageSize=$limit"
+            val data = cfGet(path).optJSONArray("data") ?: continue
+            for (i in 0 until data.length()) {
+                val m = data.getJSONObject(i)
+                val id = m.get("id").toString()
+                result.getOrPut(id) {
+                    ModProject(ModSource.CURSEFORGE, id, m.optString("name"), m.optString("summary"), m.optLong("downloadCount"), m.optJSONObject("logo")?.str("thumbnailUrl"))
+                }
+            }
+        }
+        return result.values.toList()
+    }
+
+    fun projectInfo(source: ModSource, id: String): ModProject? = try {
+        when (source) {
+            ModSource.MODRINTH -> JSONObject(get("https://api.modrinth.com/v2/project/${enc(id)}")).let {
+                ModProject(source, id, it.optString("title"), it.optString("description"), it.optLong("downloads"), it.str("icon_url"))
+            }
+            ModSource.CURSEFORGE -> cfGet("/mods/${enc(id)}").getJSONObject("data").let {
+                ModProject(source, id, it.optString("name"), it.optString("summary"), it.optLong("downloadCount"), it.optJSONObject("logo")?.str("thumbnailUrl"))
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    // ---------- versions (strict: exact Minecraft version AND loader) ----------
+
+    fun versionsFor(source: ModSource, projectId: String, mcVersion: String, loaders: List<String>): List<ModFileVersion> =
+        when (source) {
+            ModSource.MODRINTH -> modrinthVersions(projectId, mcVersion, loaders)
+            ModSource.CURSEFORGE -> curseForgeVersions(projectId, mcVersion, loaders)
+        }.sortedByDescending { it.published }
+
+    private fun modrinthVersions(projectId: String, mcVersion: String, loaders: List<String>): List<ModFileVersion> {
+        val url = "https://api.modrinth.com/v2/project/${enc(projectId)}/version?game_versions=${enc(jsonList(listOf(mcVersion)))}&loaders=${enc(jsonList(loaders))}"
+        val array = JSONArray(get(url))
+        return (0 until array.length()).mapNotNull { parseModrinthVersion(array.getJSONObject(it)) }
+    }
+
+    private fun parseModrinthVersion(o: JSONObject): ModFileVersion? {
+        val files = o.optJSONArray("files") ?: return null
+        var chosen: JSONObject? = null
+        for (i in 0 until files.length()) {
+            val f = files.getJSONObject(i)
+            if (chosen == null) chosen = f
+            if (f.optBoolean("primary")) { chosen = f; break }
+        }
+        val file = chosen ?: return null
+        val hashes = file.optJSONObject("hashes")
+        val deps = o.optJSONArray("dependencies")
+        val dependencies = (0 until (deps?.length() ?: 0)).map { i ->
+            val d = deps!!.getJSONObject(i)
+            val kind = when (d.optString("dependency_type")) {
+                "required" -> DepKind.REQUIRED
+                "optional" -> DepKind.OPTIONAL
+                "incompatible" -> DepKind.INCOMPATIBLE
+                else -> DepKind.OTHER
+            }
+            ModDependency(d.str("project_id"), d.str("version_id"), kind)
+        }
+        return ModFileVersion(
+            ModSource.MODRINTH, o.getString("project_id"), o.getString("id"),
+            o.optString("version_number"), o.optString("version_type", "release"),
+            file.getString("filename"), file.str("url"),
+            hashes?.str("sha1"), hashes?.str("sha512"), dependencies, o.optString("date_published")
+        )
+    }
+
+    private fun curseForgeVersions(projectId: String, mcVersion: String, loaders: List<String>): List<ModFileVersion> {
+        val out = LinkedHashMap<String, ModFileVersion>()
+        for (loader in loaders) {
+            val type = cfLoaderType(loader) ?: continue
+            val data = cfGet("/mods/${enc(projectId)}/files?gameVersion=${enc(mcVersion)}&modLoaderType=$type&pageSize=50").optJSONArray("data") ?: continue
+            for (i in 0 until data.length()) {
+                val f = data.getJSONObject(i)
+                val versions = f.optJSONArray("gameVersions")
+                // Strict: the file itself must list this exact Minecraft version.
+                val exact = (0 until (versions?.length() ?: 0)).any { versions!!.optString(it) == mcVersion }
+                if (!exact) continue
+                val id = f.get("id").toString()
+                var sha1: String? = null
+                f.optJSONArray("hashes")?.let { hs ->
+                    for (h in 0 until hs.length()) if (hs.getJSONObject(h).optInt("algo") == 1) sha1 = hs.getJSONObject(h).optString("value")
+                }
+                val deps = f.optJSONArray("dependencies")
+                val dependencies = (0 until (deps?.length() ?: 0)).map { d ->
+                    val o = deps!!.getJSONObject(d)
+                    val kind = when (o.optInt("relationType")) {
+                        3 -> DepKind.REQUIRED
+                        2 -> DepKind.OPTIONAL
+                        5 -> DepKind.INCOMPATIBLE
+                        else -> DepKind.OTHER
+                    }
+                    ModDependency(o.get("modId").toString(), null, kind)
+                }
+                out.getOrPut(id) {
+                    ModFileVersion(
+                        ModSource.CURSEFORGE, projectId, id, f.optString("displayName"),
+                        when (f.optInt("releaseType")) { 1 -> "release"; 2 -> "beta"; else -> "alpha" },
+                        f.getString("fileName"), f.str("downloadUrl"), sha1, null, dependencies, f.optString("fileDate")
+                    )
+                }
+            }
+        }
+        return out.values.toList()
+    }
+
+    /** The newest stable release; beta, then alpha, only when nothing stable exists. */
+    fun recommended(versions: List<ModFileVersion>): ModFileVersion? =
+        versions.firstOrNull { it.channel == "release" }
+            ?: versions.firstOrNull { it.channel == "beta" }
+            ?: versions.firstOrNull()
+
+    private fun resolveDownloadUrl(v: ModFileVersion): String? {
+        v.downloadUrl?.let { return it }
+        if (v.source != ModSource.CURSEFORGE) return null
+        return try { cfGet("/mods/${enc(v.projectId)}/files/${enc(v.versionId)}/download-url").str("data") } catch (_: Exception) { null }
+    }
+
+    private fun dependencyProjectId(source: ModSource, dep: ModDependency): String? {
+        dep.projectId?.let { return it }
+        val versionId = dep.versionId ?: return null
+        if (source != ModSource.MODRINTH) return null
+        return try { JSONObject(get("https://api.modrinth.com/v2/version/${enc(versionId)}")).str("project_id") } catch (_: Exception) { null }
+    }
+
+    // ---------- dependency planning ----------
+
+    /**
+     * Required dependencies are resolved automatically (recursively) to their recommended matching version.
+     * Optional dependencies of the chosen mod are returned separately as suggestions.
+     */
+    fun buildPlan(main: ModFileVersion, mcVersion: String, loaders: List<String>, installedKeys: Set<String>): ModPlan {
+        val source = main.source
+        val seen = HashSet<String>(installedKeys)
+        seen.add(modKey(source, main.projectId))
+        val required = mutableListOf<ModPlanEntry>()
+        val optional = mutableListOf<ModPlanEntry>()
+        val warnings = mutableListOf<String>()
+        val queue = ArrayDeque<Pair<ModFileVersion, Int>>()
+        queue.add(main to 0)
+        while (queue.isNotEmpty()) {
+            val (current, depth) = queue.removeFirst()
+            for (dep in current.dependencies) {
+                val depId = dependencyProjectId(source, dep) ?: continue
+                val key = modKey(source, depId)
+                when (dep.kind) {
+                    DepKind.INCOMPATIBLE -> if (key in installedKeys) {
+                        warnings.add("已安装的「${projectInfo(source, depId)?.title ?: depId}」与「${current.fileName}」不兼容，请手动处理。")
+                    }
+                    DepKind.REQUIRED -> if (seen.add(key)) {
+                        val info = projectInfo(source, depId)
+                        val rec = recommended(versionsFor(source, depId, mcVersion, loaders))
+                        if (rec == null) warnings.add("缺少必要前置「${info?.title ?: depId}」：没有适配 $mcVersion 与当前核心的版本，安装后可能无法启动。")
+                        else {
+                            required.add(ModPlanEntry(info, rec))
+                            if (depth < 3) queue.add(rec to depth + 1)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        for (dep in main.dependencies) {
+            if (dep.kind != DepKind.OPTIONAL) continue
+            val depId = dependencyProjectId(source, dep) ?: continue
+            if (!seen.add(modKey(source, depId))) continue
+            val rec = recommended(versionsFor(source, depId, mcVersion, loaders)) ?: continue
+            optional.add(ModPlanEntry(projectInfo(source, depId), rec))
+        }
+        return ModPlan(main, required, optional, warnings)
+    }
+
+    // ---------- download ----------
+
+    fun download(version: ModFileVersion, modsDir: File, onProgress: (Float) -> Unit) {
+        val url = resolveDownloadUrl(version)
+            ?: throw IOException("「${version.fileName}」的作者禁止第三方下载，请到 ${version.source.label} 网站手动下载。")
+        if (!modsDir.isDirectory && !modsDir.mkdirs()) throw IOException("无法创建 mods 目录")
+        val safeName = File(version.fileName).name
+        if (safeName.isBlank() || !safeName.endsWith(".jar", ignoreCase = true)) throw IOException("不是有效的模组文件：${version.fileName}")
+        val target = File(modsDir, safeName)
+        val part = File(modsDir, "$safeName.part")
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "MinaseShiu/McServerOne (https://github.com/MinaseShiu/McServerOne)")
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IOException("下载失败：HTTP $code")
+            val total = connection.contentLengthLong
+            val digest = when {
+                version.sha512 != null -> MessageDigest.getInstance("SHA-512")
+                version.sha1 != null -> MessageDigest.getInstance("SHA-1")
+                else -> null
+            }
+            var done = 0L
+            connection.inputStream.use { input ->
+                part.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        output.write(buffer, 0, n)
+                        digest?.update(buffer, 0, n)
+                        done += n
+                        if (total > 0) onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+                    }
+                }
+            }
+            if (digest != null) {
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                val expected = (version.sha512 ?: version.sha1).orEmpty()
+                if (!actual.equals(expected, ignoreCase = true)) {
+                    part.delete()
+                    throw IOException("文件校验失败：${version.fileName}")
+                }
+            }
+            if (target.exists()) target.delete()
+            if (!part.renameTo(target)) throw IOException("无法保存 ${version.fileName}")
+            onProgress(1f)
+        } catch (e: Exception) {
+            part.delete()
+            throw e
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+// ---------- installed mods record (kept next to the server files) ----------
+
+private const val MOD_RECORD_NAME = "mc-server-one-mods.json"
+
+internal fun readInstalledMods(serverDir: File): List<InstalledModRecord> {
+    val file = File(serverDir, MOD_RECORD_NAME)
+    if (!file.isFile) return emptyList()
+    return try {
+        val array = JSONArray(file.readText(Charsets.UTF_8))
+        (0 until array.length()).map {
+            val o = array.getJSONObject(it)
+            InstalledModRecord(o.optString("source"), o.optString("projectId"), o.optString("versionId"), o.optString("title"), o.optString("fileName"))
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun writeInstalledMods(serverDir: File, records: List<InstalledModRecord>) {
+    val array = JSONArray()
+    records.forEach {
+        array.put(JSONObject().put("source", it.source).put("projectId", it.projectId).put("versionId", it.versionId).put("title", it.title).put("fileName", it.fileName))
+    }
+    File(serverDir, MOD_RECORD_NAME).writeText(array.toString(2), Charsets.UTF_8)
+}
+
+internal fun recordInstalledMod(serverDir: File, record: InstalledModRecord) {
+    val kept = readInstalledMods(serverDir).filterNot { it.source == record.source && it.projectId == record.projectId }
+    writeInstalledMods(serverDir, kept + record)
+}
+
+internal fun removeInstalledMod(serverDir: File, fileName: String) {
+    File(File(serverDir, "mods"), File(fileName).name).delete()
+    writeInstalledMods(serverDir, readInstalledMods(serverDir).filterNot { it.fileName == fileName })
+}
+
+internal fun installedModKeys(serverDir: File): Set<String> =
+    readInstalledMods(serverDir).mapNotNull { r ->
+        ModSource.values().firstOrNull { it.name == r.source }?.let { modKey(it, r.projectId) }
+    }.toSet()
