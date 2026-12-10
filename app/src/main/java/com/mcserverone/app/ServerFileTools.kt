@@ -240,7 +240,7 @@ internal fun ServerDirectoryBrowserScreen(
                         withContext(Dispatchers.IO) { resolveChildDirectory(instanceRoot, requestedPath) }
                         path = requestedPath
                     } catch (_: Exception) {
-                        message = "$title尚未创建，已显示实例根目录"
+                        message = "${title}尚未创建，已显示实例根目录"
                     }
                 }
             } catch (e: Exception) {
