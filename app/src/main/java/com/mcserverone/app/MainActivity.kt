@@ -2784,6 +2784,8 @@ private fun MCServerOneHome(
         }
     }
 }
+    }
+}
 
 @Composable
 private fun DetailInfoRow(label: String, value: String) {
