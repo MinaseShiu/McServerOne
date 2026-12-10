@@ -204,26 +204,6 @@ private fun MCServerOneHome(
     onThemeColorChange: (String) -> Unit
 ) {
     val context = LocalContext.current
-    // Warm all official server-core avatars concurrently so the selector can display
-    // cached images immediately when a core icon is first needed.
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(2500) // let the first frames and navigation animations run before background warm-up
-        listOf(
-            "https://avatars.githubusercontent.com/u/1162641?v=4",
-            "https://avatars.githubusercontent.com/u/7608950?v=4",
-            "https://avatars.githubusercontent.com/u/94729614?v=4",
-            "https://avatars.githubusercontent.com/u/4350249?v=4",
-            "https://avatars.githubusercontent.com/u/544609?v=4",
-            "https://avatars.githubusercontent.com/u/21025855?v=4",
-            "https://avatars.githubusercontent.com/u/1390178?v=4",
-            "https://avatars.githubusercontent.com/u/138629134?v=4",
-            "https://avatars.githubusercontent.com/u/78571508?v=4"
-        ).forEach { imageUrl ->
-            context.imageLoader.enqueue(
-                ImageRequest.Builder(context).data(imageUrl).crossfade(false).build()
-            )
-        }
-    }
     val clipboardManager = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     val scope = rememberCoroutineScope()
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
@@ -268,14 +248,15 @@ private fun MCServerOneHome(
     // Which instance installedVersion was loaded for; it lags behind quick instance switches.
     var installedVersionOwner by remember { mutableStateOf<String?>(null) }
     var preloadRevision by remember { mutableStateOf(0) }
+    // One entry per instance with a core install running; several can run in parallel.
+    val downloads = remember { androidx.compose.runtime.mutableStateMapOf<String, InstallProgress>() }
     fun versionFor(id: String): String? {
         preloadRevision
+        downloads[id]?.version?.let { return it } // the version being installed decides Java while downloading
         return if (installedVersionOwner == id) installedVersion else preferences.getString("mc_version_$id", null)
     }
     var installedBuild by remember { mutableStateOf<Int?>(null) }
     var core by remember { mutableStateOf("Vanilla") }
-    // One entry per instance with a core install running; several can run in parallel.
-    val downloads = remember { androidx.compose.runtime.mutableStateMapOf<String, InstallProgress>() }
     val isDownloading by remember { androidx.compose.runtime.derivedStateOf { downloads.isNotEmpty() } }
     var installFailureMessage by remember { mutableStateOf<String?>(null) }
     // The instance a core download/install is running for, and the instance the downloads page targets.
@@ -1201,7 +1182,8 @@ private fun MCServerOneHome(
             val detailHasJar = preferences.getBoolean("instance_has_jar_$configInstanceId", false) ||
                 !detailCore.isNullOrBlank() || !detailVersion.isNullOrBlank()
             val detailJarName = preferences.getString("instance_jar_name_$configInstanceId", null)
-            val detailRecommendedJava = recommendedJavaMajor(detailVersion)
+            val javaBasisVersion = versionFor(configInstanceId)
+            val detailRecommendedJava = if (javaBasisVersion.isNullOrBlank()) null else recommendedJavaMajor(javaBasisVersion)
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("实例详情", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -1245,12 +1227,12 @@ private fun MCServerOneHome(
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text("Java 运行环境", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Java $configuredJavaMajor" + if (configuredJavaMajor == detailRecommendedJava) " · 推荐" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Java $configuredJavaMajor" + if (detailRecommendedJava != null && configuredJavaMajor == detailRecommendedJava) " · 推荐" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             }
                             androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Java 版本")
                         }
                     }
-                    Text("Minecraft ${detailVersion ?: "当前"} 推荐 Java $detailRecommendedJava（默认自动跟随）；启动时若不兼容会提示切换。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (detailRecommendedJava == null) "尚未安装核心，安装后会按 Minecraft 版本给出推荐 Java；启动时若不兼容会提示切换。" else "Minecraft $javaBasisVersion 推荐 Java $detailRecommendedJava（默认自动跟随）；启动时若不兼容会提示切换。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("内存（单位：M）", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1529,7 +1511,7 @@ private fun MCServerOneHome(
             val source = downloadSource
             val template = customDownloadTemplate
             showReplaceCoreDialog = false
-            downloads[target] = InstallProgress(0f, if (replacing) "正在更换旧核心并安装 $coreName……" else "正在查询 $coreName 版本并下载……")
+            downloads[target] = InstallProgress(0f, if (replacing) "正在更换旧核心并安装 $coreName……" else "正在查询 $coreName 版本并下载……", versionName)
             scope.launch {
                 var lastUpdate = 0L
                 try {
@@ -1541,7 +1523,7 @@ private fun MCServerOneHome(
                         // Throttled so a chatty installer cannot make the UI flicker.
                         if (now - lastUpdate >= 400 || value >= 1f) {
                             lastUpdate = now
-                            downloads[target] = InstallProgress(value, message)
+                            downloads[target] = InstallProgress(value, message, versionName)
                         }
                     }
                     status = if (replacing && keepBackup) "$target：核心安装完成：$result。旧核心备份保留在实例目录中。" else "$target：核心安装完成：$result。"
@@ -2178,7 +2160,7 @@ private fun MCServerOneHome(
                                 it.channel.contains(buildSearch.trim(), ignoreCase = true)
                         }.map { "Build ${it.id}（${it.channel}）" }
                         "java" -> SUPPORTED_JAVA_VERSIONS.map { major ->
-                            "Java $major" + if (major == recommendedJavaMajor(versionFor(configInstanceId))) "（推荐）" else ""
+                            "Java $major" + if (versionFor(configInstanceId)?.isNotBlank() == true && major == recommendedJavaMajor(versionFor(configInstanceId))) "（推荐）" else ""
                         }
                         else -> listOf("官方源（推荐）", "BMCLAPI 镜像（Vanilla / Forge / NeoForge）", "自定义下载地址模板")
                     }
@@ -2413,7 +2395,7 @@ private const val DEFAULT_XMX_MB = 2048
 private fun memoryMbDigits(stored: String?, defaultMb: Int): String = (stored?.let { parseMemoryMb(it) } ?: defaultMb).toString()
 private fun memoryArgMb(stored: String?, defaultMb: Int): String = memoryMbDigits(stored, defaultMb) + "M"
 
-private data class InstallProgress(val progress: Float, val message: String)
+private data class InstallProgress(val progress: Float, val message: String, val version: String? = null)
 
 private suspend fun downloadSelectedServer(
     context: Context,
@@ -2837,16 +2819,23 @@ private fun coreIconUrlFor(core: String?): String? = when (core?.lowercase()?.re
     else -> null
 }
 
+private fun coreIconAssetFor(core: String?): String? =
+    core?.lowercase()?.replace("-", "")?.replace("_", "")?.takeIf { coreIconUrlFor(core) != null }?.let { "file:///android_asset/core-icons/$it.png" }
+
 @Composable
 private fun CoreIcon(core: String?, size: Int) {
-    val imageUrl = coreIconUrlFor(core)
-    var imageFailed by remember(imageUrl) { mutableStateOf(false) }
-    if (imageUrl != null && !imageFailed) {
+    // Bundled copy first (instant); the remote avatar is only a fallback if the asset is missing.
+    val assetUrl = coreIconAssetFor(core)
+    val remoteUrl = coreIconUrlFor(core)
+    var assetFailed by remember(assetUrl) { mutableStateOf(false) }
+    var remoteFailed by remember(remoteUrl) { mutableStateOf(false) }
+    val model = if (assetUrl != null && !assetFailed) assetUrl else if (remoteUrl != null && !remoteFailed) remoteUrl else null
+    if (model != null) {
         AsyncImage(
-            model = imageUrl,
+            model = model,
             contentDescription = core?.let { "$it 官方项目图标" },
             modifier = Modifier.size(size.dp),
-            onError = { imageFailed = true }
+            onError = { if (model == assetUrl) assetFailed = true else remoteFailed = true }
         )
     } else {
         Text(core?.take(1)?.uppercase() ?: "◇", modifier = Modifier.size(size.dp), style = MaterialTheme.typography.titleLarge)

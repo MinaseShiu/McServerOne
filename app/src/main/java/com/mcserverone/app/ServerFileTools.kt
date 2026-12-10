@@ -4,8 +4,6 @@ import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.AnimatedContent
@@ -216,6 +214,8 @@ internal fun ServerFileManagerScreen(
     var path by remember(treeUri, folderName) { mutableStateOf<List<String>>(emptyList()) }
     var entries by remember { mutableStateOf<List<ServerFileEntry>>(emptyList()) }
     var selected by remember { mutableStateOf<DocumentFile?>(null) }
+    val lastSelectedFile = remember { object { var value: DocumentFile? = null } }
+    if (selected != null) lastSelectedFile.value = selected
     var preview by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var exportFile by remember { mutableStateOf<DocumentFile?>(null) }
@@ -227,7 +227,6 @@ internal fun ServerFileManagerScreen(
     BackHandler(enabled = selected != null || path.isNotEmpty()) {
         if (selected != null) {
             selected = null
-            preview = null
         } else if (path.isNotEmpty()) {
             path = path.dropLast(1)
         }
@@ -312,8 +311,7 @@ internal fun ServerFileManagerScreen(
             targetState = if (selected != null) "preview:${selected?.uri}" else "directory:${path.joinToString("/")}",
             modifier = Modifier.weight(1f).fillMaxWidth(),
             transitionSpec = {
-                (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 14 }) togetherWith
-                    (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { -it / 14 })
+                fadeIn(tween(140)) togetherWith fadeOut(tween(90))
             },
             label = "nested-page-transition"
         ) { page ->
@@ -353,7 +351,7 @@ internal fun ServerFileManagerScreen(
                 items(visibleEntries, key = { it.file.uri.toString() }, contentType = { if (it.isDirectory) "directory" else "file" }) { entry ->
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable {
-                            if (entry.isDirectory) { path = path + entry.name; searchQuery = "" } else selected = entry.file
+                            if (entry.isDirectory) { path = path + entry.name; searchQuery = "" } else { preview = null; selected = entry.file }
                         },
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
@@ -383,6 +381,7 @@ internal fun ServerFileManagerScreen(
                 }
             }
         } else {
+            val shownFile = selected ?: lastSelectedFile.value
             LaunchedEffect(selected) {
                 val file = selected ?: return@LaunchedEffect
                 val extension = file.name?.substringAfterLast('.', "")?.lowercase()
@@ -396,7 +395,7 @@ internal fun ServerFileManagerScreen(
                     item { Text(preview.orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 3000, modifier = Modifier.padding(8.dp)) }
                 }
             } else Text("此文件类型不支持预览，或文件超过 256 KB。可导出后使用其他应用查看。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = { exportFile = selected; exportLauncher.launch(selected?.name ?: "server-file") }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { exportFile = shownFile; exportLauncher.launch(shownFile?.name ?: "server-file") }, modifier = Modifier.fillMaxWidth()) {
                 Text("导出文件")
             }
             }
@@ -534,6 +533,8 @@ internal fun ServerSettingsScreen(
     val settingsEditorListState = rememberLazyListState()
     var selected by remember { mutableStateOf<DocumentFile?>(null) }
     var draft by remember { mutableStateOf("") }
+    val lastSelectedSetting = remember { object { var value: DocumentFile? = null } }
+    if (selected != null) lastSelectedSetting.value = selected
     var message by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
     var playerNameInput by remember(selected) { mutableStateOf("") }
@@ -584,8 +585,7 @@ internal fun ServerSettingsScreen(
             targetState = selected?.uri?.toString() ?: "settings-list",
             modifier = Modifier.weight(1f).fillMaxWidth(),
             transitionSpec = {
-                (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 14 }) togetherWith
-                    (fadeOut(tween(120)) + slideOutHorizontally(tween(180)) { -it / 14 })
+                fadeIn(tween(140)) togetherWith fadeOut(tween(90))
             },
             label = "nested-page-transition"
         ) { page ->
@@ -625,7 +625,9 @@ internal fun ServerSettingsScreen(
             }
             OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新配置文件") }
         } else {
-            val selectedName = selected?.name?.lowercase().orEmpty()
+            // The outgoing page of the transition must keep showing its own file, not the already-cleared selection.
+            val sel = selected ?: lastSelectedSetting.value
+            val selectedName = sel?.name?.lowercase().orEmpty()
             val isPlayerList = selectedName in setOf("ops.json", "whitelist.json", "banned-players.json", "banned-ips.json")
             if (isPlayerList) {
                 val isIpList = selectedName == "banned-ips.json"
@@ -689,7 +691,7 @@ internal fun ServerSettingsScreen(
                                             entries.forEach { updated.put(it) }
                                             updated.put(item)
                                             val updatedText = updated.toString(2)
-                                            writeDocumentText(context, selected!!, updatedText)
+                                            writeDocumentText(context, sel!!, updatedText)
                                             draft = updatedText
                                             playerNameInput = ""
                                             message = "已添加"
@@ -726,7 +728,7 @@ internal fun ServerSettingsScreen(
                                         val updatedText = updated.toString(2)
                                         try {
                                             if (isServerInstanceLocked(instanceId)) throw IOException("服务器已启动或在线，禁止修改配置")
-                                            writeDocumentText(context, selected!!, updatedText)
+                                            writeDocumentText(context, sel!!, updatedText)
                                             draft = updatedText
                                             message = "已移除"
                                         } catch (e: Exception) {
@@ -738,7 +740,7 @@ internal fun ServerSettingsScreen(
                         }
                     }
                 }
-            } else if (selected?.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "conf", "cfg", "txt") } == true) {
+            } else if (sel?.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "conf", "cfg", "txt") } == true) {
                 val lines = draft.split("\n")
                 LazyColumn(state = settingsEditorListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(lines.indices.toList(), key = { it }) { index ->
@@ -836,12 +838,12 @@ internal fun ServerSettingsScreen(
                     Button(enabled = !locked, onClick = {
                         try {
                             if (isServerInstanceLocked(instanceId)) throw IOException("服务器已启动或在线，禁止修改配置")
-                            writeDocumentText(context, selected!!, draft)
-                            message = "已保存到 ${selected?.name}"
+                            writeDocumentText(context, sel!!, draft)
+                            message = "已保存到 ${sel?.name}"
                         } catch (e: Exception) { message = e.message ?: "保存失败" }
                     }) { Text("保存") }
                     OutlinedButton(onClick = {
-                        try { draft = readDocumentText(context, selected!!); message = "已重新载入磁盘内容" }
+                        try { draft = readDocumentText(context, sel!!); message = "已重新载入磁盘内容" }
                         catch (e: Exception) { message = e.message }
                     }) { Text("重新载入") }
                 }
