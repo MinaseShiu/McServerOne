@@ -2841,8 +2841,15 @@ private fun coreIconUrlFor(core: String?): String? = when (core?.lowercase()?.re
     else -> null
 }
 
-private fun coreIconAssetFor(core: String?): String? =
-    core?.lowercase()?.replace("-", "")?.replace("_", "")?.takeIf { coreIconUrlFor(core) != null }?.let { "file:///android_asset/core-icons/$it.png" }
+private fun coreIconAssetFor(core: String?): String? {
+    val assetName = core
+        ?.lowercase()
+        ?.filter { it.isLetterOrDigit() }
+        ?.takeIf { it.isNotBlank() }
+        ?: return null
+    // Any matching PNG bundled in assets/core-icons is supported, including custom cores.
+    return "file:///android_asset/core-icons/$assetName.png"
+}
 
 @Composable
 private fun CoreIcon(core: String?, size: Int) {
