@@ -1259,7 +1259,7 @@ private fun MCServerOneHome(
                             renameInstanceDraft = preferences.getString("instance_name_$configInstanceId", configInstanceId) ?: configInstanceId
                             showRenameInstanceDialog = true
                         },
-                        enabled = !isCheckingDirectory && !homeDownloadBusy && !(ServerRuntimeState.activeInstanceId == configInstanceId && (ServerRuntimeState.running || ServerRuntimeState.starting)),
+                        enabled = !isCheckingDirectory,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("重命名实例") }
                 }
