@@ -210,7 +210,7 @@ internal fun openServerDirectory(
                 .ifEmpty { listOf("world") }
         } else requestedPath
         val target = if (path.isEmpty()) instanceRoot else resolveChildDirectory(instanceRoot, path)
-        if (!target.isDirectory) throw IOException("$title不是有效目录")
+        if (!target.isDirectory) throw IOException("${title}不是有效目录")
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(target.uri, "vnd.android.document/directory")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
