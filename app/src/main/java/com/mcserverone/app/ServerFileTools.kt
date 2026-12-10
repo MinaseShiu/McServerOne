@@ -223,10 +223,22 @@ internal fun ServerDirectoryBrowserScreen(
             try {
                 val instanceRoot = withContext(Dispatchers.IO) { locateInstanceFolder(context, tree, folderName) }
                 root = instanceRoot
-                if (initialPath.isNotEmpty()) {
+                val requestedPath = if (initialPath == listOf("world")) {
+                    val configuredWorld = instanceRoot.findFile("server.properties")?.let { properties ->
+                        runCatching {
+                            readDocumentText(context, properties).lineSequence()
+                                .firstOrNull { it.substringBefore('#').trim().startsWith("level-name=") }
+                                ?.substringAfter('=')?.trim()?.trim('"', '\\'')
+                        }.getOrNull()
+                    }.orEmpty()
+                    val segments = configuredWorld.replace('\\\\', '/').split('/')
+                        .filter { it.isNotBlank() && it != "." && it != ".." }
+                    segments.ifEmpty { listOf("world") }
+                } else initialPath
+                if (requestedPath.isNotEmpty()) {
                     try {
-                        withContext(Dispatchers.IO) { resolveChildDirectory(instanceRoot, initialPath) }
-                        path = initialPath
+                        withContext(Dispatchers.IO) { resolveChildDirectory(instanceRoot, requestedPath) }
+                        path = requestedPath
                     } catch (_: Exception) {
                         message = "$title尚未创建，已显示实例根目录"
                     }
