@@ -1862,6 +1862,34 @@ private fun MCServerOneHome(
                     OutlinedButton(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
                     androidx.compose.material3.HorizontalDivider()
                     Text("Java 运行环境（Android ARM64）", style = MaterialTheme.typography.titleSmall)
+                    Text("Java 下载来源", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    val javaSourceOptions = listOf(
+                        "auto" to "自动选择（依次尝试镜像和官方源）",
+                        "official" to "官方 GitHub",
+                        "ghproxy" to "GH-Proxy 镜像",
+                        "ghproxy-com" to "GH-Proxy.com 镜像",
+                        "ghproxy-net" to "ghproxy.net 镜像"
+                    )
+                    val selectedJavaSource = preferences.getString("java_download_source", "auto") ?: "auto"
+                    javaSourceOptions.forEach { (key, label) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                preferences.edit().putString("java_download_source", key).apply()
+                            }.padding(vertical = 2.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selectedJavaSource == key,
+                                onClick = { preferences.edit().putString("java_download_source", key).apply() }
+                            )
+                            Text(label, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    Text(
+                        "自动选择会按顺序尝试镜像，最后回退到官方 GitHub。每个来源下载完成后都会进行 SHA-256 校验；校验失败不会安装。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Text(javaRuntimeStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     if (isInstallingJava) LinearProgressIndicator(progress = { javaInstallProgress }, modifier = Modifier.fillMaxWidth())
                     SUPPORTED_JAVA_VERSIONS.forEach { major ->
