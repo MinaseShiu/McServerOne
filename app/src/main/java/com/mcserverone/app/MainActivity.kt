@@ -212,8 +212,6 @@ private fun MCServerOneHome(
     val preferences = remember { context.getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
     var selectedTab by remember { mutableStateOf("home") }
     var resumeRefreshToken by remember { mutableStateOf(0) }
-    var manualRefreshToken by remember { mutableStateOf(0) }
-    var isManualRefreshPending by remember { mutableStateOf(false) }
     val savedTreeUriAtLaunch = remember { preferences.getString("selected_tree_uri", null) }
     val hasSavedStoragePermission = remember(savedTreeUriAtLaunch) {
         !savedTreeUriAtLaunch.isNullOrBlank() && runCatching {
@@ -467,7 +465,7 @@ private fun MCServerOneHome(
     }
 
     LaunchedEffect(
-        selectedTreeUri, selectedTab, resumeRefreshToken, manualRefreshToken,
+        selectedTreeUri, selectedTab, resumeRefreshToken,
         instanceIds, selectedInstanceId, isCheckingDirectory, isDownloading
     ) {
         val tree = selectedTreeUri
@@ -489,11 +487,6 @@ private fun MCServerOneHome(
                             isRestoringStorage = false
                             isReady = true
                             status = "暂时无法读取 MC Server One/servers，已保留存储位置，可稍后点击检测实例刷新。"
-                        }
-                        if (actualFolders == null && isManualRefreshPending) {
-                            status = "无法读取 MC Server One/servers 目录，未修改实例记录。"
-                            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
-                            isManualRefreshPending = false
                         }
                         if (actualFolders != null) {
                             val sync = reconcileInstances(
@@ -544,25 +537,12 @@ private fun MCServerOneHome(
                                 isReady = true
                             }
                             if (updatedIds.isEmpty() && selectedTab == "detail") selectedTab = "home"
-                            if (isManualRefreshPending) {
-                                val message = if (sync.removedIds.isNotEmpty() || sync.addedIds.isNotEmpty())
-                                    "检测完成，实例列表已同步"
-                                else if (sync.ignoredFolderCount > 0) "检测完成，但实例数量超过 5 个上限"
-                                else "检测完成，实例文件夹没有变化"
-                                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                                isManualRefreshPending = false
-                            }
                         }
                     } catch (error: Exception) {
                         if (isRestoringStorage) {
                             isRestoringStorage = false
                             isReady = true
                             status = "恢复存储位置时出错，已保留存储位置：" + (error.message ?: "未知错误")
-                        }
-                        if (isManualRefreshPending) {
-                            status = "检测实例文件夹失败：${error.message ?: "无法读取存储目录"}"
-                            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
-                            isManualRefreshPending = false
                         }
                     }
                 }
@@ -969,13 +949,30 @@ private fun MCServerOneHome(
         detailPageScrollState.scrollTo(0)
     }
 
+    var settingsSpin by remember { mutableStateOf(false) }
+    val settingsRotation by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (settingsSpin) 360f else 0f,
+        animationSpec = tween(durationMillis = 520),
+        label = "settings-icon-rotation"
+    )
+    val homeScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (selectedTab == "home") 1.08f else 1f,
+        animationSpec = tween(durationMillis = 180),
+        label = "home-icon-scale"
+    )
     Scaffold(
         bottomBar = {
             NavigationBar {
                     NavigationBarItem(
                         selected = selectedTab == "home",
                         onClick = { selectedTab = "home" },
-                        icon = { androidx.compose.material3.Icon(Icons.Filled.Home, contentDescription = null) },
+                        icon = {
+                            androidx.compose.material3.Icon(
+                                Icons.Filled.Home,
+                                contentDescription = null,
+                                modifier = Modifier.graphicsLayer { scaleX = homeScale; scaleY = homeScale }
+                            )
+                        },
                         label = { Text("主页") }
                     )
                     NavigationBarItem(
@@ -985,13 +982,19 @@ private fun MCServerOneHome(
                             selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "serverSettings", "mods") &&
                                 lastServerTab == "downloads" && downloadInstanceId in downloads) "downloads" else "instances"
                         },
-                        icon = { androidx.compose.material3.Icon(Icons.Filled.Dns, contentDescription = null) },
+                        icon = { ServerNavGlyph(selected = selectedTab in setOf("instances", "detail", "downloads", "serverSettings", "mods")) },
                         label = { Text("服务器") }
                     )
                     NavigationBarItem(
                         selected = selectedTab == "settings",
-                        onClick = { selectedTab = "settings" },
-                        icon = { androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null) },
+                        onClick = { selectedTab = "settings"; settingsSpin = !settingsSpin },
+                        icon = {
+                            androidx.compose.material3.Icon(
+                                Icons.Filled.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.graphicsLayer { rotationZ = settingsRotation }
+                            )
+                        },
                         label = { Text("设置") }
                     )
             }
@@ -1486,12 +1489,12 @@ private fun MCServerOneHome(
                     }
                 }
             }
-            OutlinedButton(
-                onClick = { if (!isReady) openStoragePicker() else { isManualRefreshPending = true; manualRefreshToken++ } },
-                enabled = !isCheckingDirectory && !homeDownloadBusy,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(if (!isReady) "选择服务器存储位置" else if (isManualRefreshPending) "正在同步…" else "刷新服务器列表")
+            if (!isReady) {
+                OutlinedButton(
+                    onClick = { openStoragePicker() },
+                    enabled = !isCheckingDirectory && !homeDownloadBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("选择服务器存储位置") }
             }
             if (isDeleteSelectionMode) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -2115,7 +2118,6 @@ private fun MCServerOneHome(
                                 preferences.edit().putString("instance_name_$targetId", cleanName).apply()
                                 if (selectedInstanceId == targetId) instanceName = cleanName
                                 if (configInstanceId == targetId) renameInstanceDraft = cleanName
-                                manualRefreshToken++
                                 status = "实例已重命名为：$cleanName"
                                 Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
                                 showRenameInstanceDialog = false
@@ -3327,5 +3329,47 @@ private fun CoreIcon(core: String?, size: Int) {
         )
     } else {
         Text(core?.take(1)?.uppercase() ?: "◇", modifier = Modifier.size(size.dp), style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+ 
+@Composable
+private fun ServerNavGlyph(selected: Boolean) {
+    val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val topX by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (selected) 0f else -5f,
+        animationSpec = tween(260),
+        label = "server-top-slide"
+    )
+    val bottomX by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (selected) 0f else 5f,
+        animationSpec = tween(260),
+        label = "server-bottom-slide"
+    )
+    Column(
+        modifier = Modifier.size(24.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp, androidx.compose.ui.Alignment.CenterVertically)
+    ) {
+        listOf(topX, bottomX).forEach { offset ->
+            Row(
+                modifier = Modifier.fillMaxWidth().height(8.dp).graphicsLayer { translationX = offset },
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f).height(8.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
+                        .background(color.copy(alpha = 0.18f))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 3.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Box(Modifier.size(3.dp).clip(CircleShape).background(color))
+                        Box(Modifier.fillMaxWidth(0.62f).height(2.dp).clip(CircleShape).background(color.copy(alpha = 0.8f)))
+                    }
+                }
+            }
+        }
     }
 }
