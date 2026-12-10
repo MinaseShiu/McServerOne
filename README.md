@@ -13,8 +13,8 @@
 
 ## 应用特色
 
-- **手机上直接开服**：不依赖 Termux 或 proot，应用自带 Java 8 / 17 / 21 运行时管理，创建实例、下载核心、启动、控制台一站完成。
-- **支持 1.12.2 到最新版本**：按 Minecraft 版本自动推荐 Java（≤1.16.5 → Java 8，1.17–1.20.4 → Java 17，≥1.20.5 → Java 21），启动时若 Java 不兼容会提示并可一键切换。
+- **手机上直接开服**：不依赖 Termux 或 proot，应用自带 Java 8 / 17 / 21 / 25 运行时管理，创建实例、下载核心、启动、控制台一站完成。
+- **支持 1.12.2 到最新版本**：按 Minecraft 版本自动推荐 Java（≤1.16.5 → Java 8，1.17–1.20.4 → Java 17，1.20.5–1.21.x → Java 21，26.1+ → Java 25），启动时若 Java 不兼容会提示并可一键切换。
 - **多种服务端核心**：Vanilla、Paper、Fabric、Forge、NeoForge、Quilt、CatServer，支持官方源、BMCLAPI 镜像与自定义下载地址。
 - **多实例、并行下载**：每个实例独立保存核心、版本和启动参数，多个实例可以同时下载或替换核心，互不阻塞；运行中的实例不受其他实例下载影响。
 - **清晰的服务器状态**：离线 / 启动中 / 在线与日志一一对应，从启动到日志出现 `For help, type "help"` 之前显示“启动中”（带呼吸动效）。
@@ -40,13 +40,13 @@
 
 | 核心 | 当前支持情况 |
 | --- | --- |
-| Vanilla | 支持版本查询与服务端下载 |
-| Paper | 支持版本、Build 查询与服务端下载 |
-| Fabric | 支持加载器版本查询与服务端下载 |
-| Forge | 支持安装器下载及运行安装器生成服务端文件 |
-| NeoForge | 支持安装器下载及运行安装器生成服务端文件 |
-| Quilt | 支持查询 Minecraft / Loader 版本；通过官方 Quilt Installer 安装服务端、下载 server.jar 和 libraries，并生成 quilt-server-launch.jar |
-| CatServer | 从官方 GitHub Releases 获取可用版本及服务端 JAR；目前提供的版本以官方发布附件为准（当前查到 1.12.2、1.16.5、1.18.2） |
+| Vanilla | Minecraft 官方原版服务端，不含额外插件或模组加载器；支持版本查询与服务端下载 |
+| Paper | 基于 Spigot 的高性能服务端，适合插件服；支持版本、Build 查询与服务端下载 |
+| Fabric | 轻量模组加载器，适合 Fabric 模组服务端；支持加载器版本查询与服务端下载 |
+| Forge | 经典模组加载器；支持安装器下载及运行安装器生成服务端文件 |
+| NeoForge | 面向新版本 Minecraft 的模组加载器；支持安装器下载及运行安装器生成服务端文件 |
+| Quilt | 基于 Fabric 生态的开源模组加载器；支持查询 Minecraft / Loader 版本，通过官方 Quilt Installer 安装服务端 |
+| CatServer | Forge 与 Bukkit/Spigot 混合核心，可同时运行模组和插件；从官方 GitHub Releases 获取服务端 JAR |
 
 Forge 和 NeoForge 安装时需要下载官方安装器并在设备上运行，安装过程还可能继续从上游站点下载依赖，因此需要网络连接和合适的 Java 运行环境。Quilt 同样使用官方命令行安装器，当前安装器需要 Java 17；即使目标 Minecraft 版本使用较旧的 Java，安装阶段仍需先安装 Java 17。CatServer 使用官方 GitHub Releases 的现成服务端 JAR。具体可用版本取决于上游发布情况。
 
@@ -61,16 +61,17 @@ Forge 和 NeoForge 安装时需要下载官方安装器并在设备上运行，�
 | Java 8 | 1.16.5 及更早版本 |
 | Java 17 | 1.17.x–1.20.4 |
 | Java 21 | 1.20.5–1.21.x |
+| Java 25 | 26.1 及更新版本 |
 
-- 运行时按需下载并安装到应用私有目录。
-- 设置中可选择 Java 下载来源：官方 GitHub、GH-Proxy、GH-Proxy.com、ghproxy.net，或自动选择并按顺序回退。
+- 运行时按需下载并安装到应用私有目录；Java 8、17、21、25 可分别并行下载和安装，同一版本不会重复启动安装任务。
+- 设置中通过选择器选择 Java 下载来源：官方 GitHub、GH-Proxy、GH-Proxy.com、ghproxy.net，或自动选择并按顺序回退。
 - 自动选择会先尝试镜像源，最后回退到官方 GitHub；来源选择会保存到应用设置。
 - 无论使用哪个来源，下载完成后都必须通过固定 SHA-256 校验，校验失败的文件不会安装。
 - 安装时检查 SHA-256、Java 版本信息和运行环境文件。
 - 启动前根据 Minecraft 版本提示或限制不匹配的 Java 主版本；每个实例默认使用当前版本推荐的 Java。
 - 现代 Forge / NeoForge（`@libraries/.../unix_args.txt` 启动方式）需要 Java 9 以上，选择 Java 8 时会直接提示而不是启动失败。
 - 所有 Java 运行时都会预加载一个小型原生垫片 `libnotag.so`，关闭 Android 的堆指针标记（heap tagging），否则 HotSpot 会因 `Pointer tag … was truncated` 崩溃（退出码 134）。
-- Java 25 尚未提供；需要 Java 25 或更高版本的 Minecraft 版本暂不支持。
+- Java 25 使用 HostCraft OpenJDK Android ARM64 构建；下载后仍会执行 SHA-256、ARM64 ELF、版本和 JVM 启动自检。
 
 不同服务端核心、加载器或模组可能有额外要求，请以对应项目的说明为准。
 
@@ -149,7 +150,7 @@ CI 产物会使用构建编号生成版本号，格式为 `0.5.0.<构建编号>`
 ## 已知限制
 
 - 目前仅面向 Android ARM64（`arm64-v8a`），不提供 x86 / x86_64 构建。
-- Java 25 尚未集成。
+- Java 25 运行时来自第三方 Android ARM64 OpenJDK 构建，设备兼容性仍需实机验证。
 - Quilt 安装依赖官方 Meta、Maven 和安装器运行期间所需的上游资源；安装器本身需要 Java 17。
 - Forge / NeoForge / Quilt 安装过程依赖上游安装器和网络环境，可能因上游服务、依赖下载或设备兼容性而失败。
 - CatServer 仅能安装官方 Releases 已发布服务端 JAR 对应的 Minecraft 版本；上游未发布的版本不会显示为可下载。
