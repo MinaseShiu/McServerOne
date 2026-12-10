@@ -36,6 +36,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -1012,14 +1014,33 @@ private fun MCServerOneHome(
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Start
                 ) {
-                    androidx.compose.material3.Surface(
-                        modifier = Modifier.size(9.dp),
-                        shape = CircleShape,
-                        color = selectedStatusColor
-                    ) {}
+                    // "启动中" breathes (dot scale + glow + text alpha) until the server is online.
+                    val breathing = selectedStatus == "启动中"
+                    val breath by androidx.compose.animation.core.rememberInfiniteTransition(label = "status-breath").animateFloat(
+                        initialValue = 0f, targetValue = 1f,
+                        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                            animation = androidx.compose.animation.core.tween(1100, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+                        ),
+                        label = "status-breath-value"
+                    )
+                    val phase = if (breathing) breath else 0f
+                    Box(modifier = Modifier.size(18.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                        if (breathing) {
+                            Box(
+                                Modifier.size(9.dp).graphicsLayer { scaleX = 1f + 0.9f * phase; scaleY = 1f + 0.9f * phase; alpha = 0.5f * (1f - phase) }
+                                    .background(selectedStatusColor, CircleShape)
+                            )
+                        }
+                        androidx.compose.material3.Surface(
+                            modifier = Modifier.size(9.dp).graphicsLayer { alpha = if (breathing) 0.55f + 0.45f * (1f - phase) else 1f },
+                            shape = CircleShape,
+                            color = selectedStatusColor
+                        ) {}
+                    }
                     Text(
                         selectedStatus,
-                        modifier = Modifier.padding(start = 6.dp),
+                        modifier = Modifier.padding(start = 2.dp).graphicsLayer { alpha = if (breathing) 0.6f + 0.4f * (1f - phase) else 1f },
                         color = selectedStatusColor,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
@@ -2834,7 +2855,9 @@ private fun CoreIcon(core: String?, size: Int) {
         AsyncImage(
             model = model,
             contentDescription = core?.let { "$it 官方项目图标" },
-            modifier = Modifier.size(size.dp),
+            modifier = Modifier.size(size.dp).then(
+                if (core?.equals("quilt", ignoreCase = true) == true) Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape((size * 0.22f).dp)) else Modifier
+            ),
             onError = { if (model == assetUrl) assetFailed = true else remoteFailed = true }
         )
     } else {

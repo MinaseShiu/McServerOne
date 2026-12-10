@@ -26,6 +26,7 @@ jobs:
           mkdir -p app/src/main/assets/core-icons
           for entry in vanilla:1162641 paper:7608950 purpur:94729614 spigot:4350249 bukkit:544609 fabric:21025855 forge:1390178 neoforge:138629134 quilt:78571508; do
             name="${entry%%:*}"; id="${entry##*:}"
+            [ -f "app/src/main/assets/core-icons/$name.png" ] && continue # icons committed to the repo win
             curl -fsSL --retry 3 -o "app/src/main/assets/core-icons/$name.png" "https://avatars.githubusercontent.com/u/$id?v=4&s=128" || rm -f "app/src/main/assets/core-icons/$name.png"
           done
           ls -l app/src/main/assets/core-icons || true

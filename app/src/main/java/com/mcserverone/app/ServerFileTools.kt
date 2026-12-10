@@ -213,6 +213,7 @@ internal fun ServerFileManagerScreen(
     var root by remember(treeUri, folderName) { mutableStateOf<DocumentFile?>(null) }
     var path by remember(treeUri, folderName) { mutableStateOf<List<String>>(emptyList()) }
     var entries by remember { mutableStateOf<List<ServerFileEntry>>(emptyList()) }
+    var entriesLoaded by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<DocumentFile?>(null) }
     val lastSelectedFile = remember { object { var value: DocumentFile? = null } }
     if (selected != null) lastSelectedFile.value = selected
@@ -241,6 +242,8 @@ internal fun ServerFileManagerScreen(
     }
     LaunchedEffect(root, path) {
         val base = root ?: return@LaunchedEffect
+        entriesLoaded = false
+        entries = emptyList()
         try {
             entries = withContext(Dispatchers.IO) {
                 resolveChildDirectory(base, path).listFiles().map { file ->
@@ -255,6 +258,7 @@ internal fun ServerFileManagerScreen(
             }
             error = null
         } catch (e: Exception) { error = e.message ?: "读取目录失败" }
+        entriesLoaded = true
     }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val source = exportFile
@@ -324,7 +328,7 @@ internal fun ServerFileManagerScreen(
                         Text("正在打开服务器目录…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            } else if (entries.isEmpty()) {
+            } else if (entriesLoaded && entries.isEmpty()) {
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                     Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("📂", style = MaterialTheme.typography.headlineLarge)
