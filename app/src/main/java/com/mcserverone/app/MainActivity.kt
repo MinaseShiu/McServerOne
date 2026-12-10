@@ -519,6 +519,7 @@ private fun MCServerOneHome(
                             instanceIds = updatedIds
                             if (activeId != selectedInstanceId) {
                                 selectedInstanceId = activeId
+                                configInstanceId = activeId
                                 instanceName = activeName
                                 renameInstanceDraft = activeName
                             } else if (instanceName != activeName) {
@@ -2152,10 +2153,12 @@ private fun MCServerOneHome(
                                     } else {
                                         val displayName = preferences.getString("instance_name_$targetId", targetId) ?: targetId
                                         selectedInstanceId = targetId
+                                        configInstanceId = targetId
                                         instanceName = displayName
                                         renameInstanceDraft = displayName
                                         preferences.edit().putString("selected_instance", targetId).apply()
                                         ServerRuntimeState.clearLogs()
+                                        ServerRuntimeState.statusInstanceId = targetId
                                         ServerRuntimeState.status = "已切换到 $displayName"
                                     }
                                     pendingInstanceId = null
@@ -2573,6 +2576,7 @@ private fun MCServerOneHome(
                                 showRunningSwitchDialog = true
                             } else {
                                 selectedInstanceId = id
+                                configInstanceId = id
                                 instanceName = displayName
                                 renameInstanceDraft = displayName
                                 // Switch the visible metadata in the same frame as the instance selection.
