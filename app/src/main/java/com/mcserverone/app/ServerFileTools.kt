@@ -228,10 +228,10 @@ internal fun ServerDirectoryBrowserScreen(
                         runCatching {
                             readDocumentText(context, properties).lineSequence()
                                 .firstOrNull { it.substringBefore('#').trim().startsWith("level-name=") }
-                                ?.substringAfter('=')?.trim()?.trim('"', '\\'')
+                                ?.substringAfter('=')?.trim()?.trim('"')
                         }.getOrNull()
                     }.orEmpty()
-                    val segments = configuredWorld.replace('\\\\', '/').split('/')
+                    val segments = configuredWorld.replace('\\', '/').split('/')
                         .filter { it.isNotBlank() && it != "." && it != ".." }
                     segments.ifEmpty { listOf("world") }
                 } else initialPath
