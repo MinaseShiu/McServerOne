@@ -24,10 +24,16 @@ jobs:
         uses: actions/checkout@v5
       - name: Bundle core icons as local assets
         run: |
-          mkdir -p app/src/main/assets/core-icons
+          mkdir -p app/src/assets/core-icons app/src/main/assets/core-icons
+          # Custom PNGs in app/src/assets/core-icons take priority over downloaded defaults.
+          for icon in app/src/assets/core-icons/*.png; do
+            [ -f "$icon" ] || continue
+            filename="$(basename "$icon" .png | tr '[:upper:]' '[:lower:]' | tr -d ' _-')"
+            cp "$icon" "app/src/main/assets/core-icons/$filename.png"
+          done
           for entry in vanilla:1162641 paper:7608950 purpur:94729614 spigot:4350249 bukkit:544609 fabric:21025855 forge:1390178 neoforge:138629134 quilt:78571508; do
             name="${entry%%:*}"; id="${entry##*:}"
-            [ -f "app/src/main/assets/core-icons/$name.png" ] && continue # icons committed to the repo win
+            [ -f "app/src/main/assets/core-icons/$name.png" ] && continue
             curl -fsSL --retry 3 -o "app/src/main/assets/core-icons/$name.png" "https://avatars.githubusercontent.com/u/$id?v=4&s=128" || rm -f "app/src/main/assets/core-icons/$name.png"
           done
           ls -l app/src/main/assets/core-icons || true
