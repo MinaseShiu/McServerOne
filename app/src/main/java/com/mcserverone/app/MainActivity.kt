@@ -503,6 +503,7 @@ private fun MCServerOneHome(
                             ) { id -> preferences.getString("instance_folder_$id", id) ?: id }
 
                             sync.removedIds.forEach { id ->
+                                ServerRuntimeState.clearInstanceState(id)
                                 preferences.edit().remove("instance_name_$id")
                                     .remove("instance_folder_$id").apply()
                             }
@@ -2190,7 +2191,10 @@ private fun MCServerOneHome(
                                         withContext(Dispatchers.IO) { targets.forEach { id -> deleteServerInstance(context, tree, id) } }
                                         val remaining = instanceIds.filterNot { it in targets }
                                         val nextId = if (selectedInstanceId in targets) remaining.firstOrNull().orEmpty() else selectedInstanceId
-                                        targets.forEach { id -> preferences.edit().remove("instance_name_$id").remove("instance_folder_$id").apply() }
+                                        targets.forEach { id ->
+                                            ServerRuntimeState.clearInstanceState(id)
+                                            preferences.edit().remove("instance_name_$id").remove("instance_folder_$id").apply()
+                                        }
                                         instanceIds = remaining
                                         selectedInstanceId = nextId
                                         if (configInstanceId in targets) configInstanceId = nextId
@@ -2229,6 +2233,7 @@ private fun MCServerOneHome(
                         try {
                             withContext(Dispatchers.IO) { deleteServerInstance(context, tree, selectedInstanceId) }
                             val removedId = selectedInstanceId
+                            ServerRuntimeState.clearInstanceState(removedId)
                             val oldIndex = instanceIds.indexOf(removedId)
                             val remaining = instanceIds.filterNot { it == removedId }
                             val nextId = remaining.getOrNull(oldIndex - 1) ?: remaining.firstOrNull().orEmpty()
