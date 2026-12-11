@@ -106,6 +106,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.ui.graphics.Color
