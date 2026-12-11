@@ -1363,7 +1363,7 @@ private fun MCServerOneHome(
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
                 Card(
-                    modifier = Modifier.weight(2f).clickable(enabled = isReady && instanceIds.isNotEmpty()) { showInstanceSheet = true },
+                    modifier = Modifier.weight(2.5f).clickable(enabled = isReady && instanceIds.isNotEmpty()) { showInstanceSheet = true },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = MaterialTheme.shapes.large
                 ) {
@@ -1391,7 +1391,7 @@ private fun MCServerOneHome(
                                 val currentBuild = preferences.getInt("mc_build_$selectedInstanceId", -1)
                                 val versionLabel = buildList {
                                     currentCore?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                    currentVersion?.takeIf { it.isNotBlank() }?.let { add("Minecraft $it") }
+                                    currentVersion?.takeIf { it.isNotBlank() }?.let { add(it) }
                                     if (currentCore == "Paper" && currentBuild >= 0) add("Build $currentBuild")
                                 }.joinToString(" · ").ifBlank { "尚未安装服务端核心" }
                                 Text(
@@ -1419,7 +1419,7 @@ private fun MCServerOneHome(
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Start
+                    horizontalArrangement = Arrangement.End
                 ) {
                     // "启动中" breathes (dot scale + glow + text alpha) until the server is online.
                     val breathing = selectedStatus == "启动中"
