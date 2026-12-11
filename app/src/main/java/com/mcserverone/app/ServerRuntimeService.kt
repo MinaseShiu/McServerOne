@@ -380,9 +380,7 @@ class ServerRuntimeService : Service() {
             if (forceStopRequested && child != null && child.isAlive) {
                 try {
                     child.destroyForcibly()
-                    if (!child.waitFor(10, TimeUnit.SECONDS)) {
-                        ServerRuntimeState.append("[MC Server One] 等待 Java 进程退出超时，仍保留运行占用状态")
-                    }
+                    child.waitFor()
                 } catch (error: Exception) {
                     ServerRuntimeState.append("[MC Server One] 等待 Java 进程退出失败：${error.message}")
                 }
