@@ -156,6 +156,7 @@ class ServerRuntimeService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var stopping = false
     @Volatile private var launched = false
+    @Volatile private var forceStopRequested = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -170,6 +171,7 @@ class ServerRuntimeService : Service() {
                 val instanceId = intent.getStringExtra(EXTRA_INSTANCE_ID)
                 ServerRuntimeState.beginSession(instanceId)
                 stopping = false
+                forceStopRequested = false
                 val xms = intent.getStringExtra(EXTRA_XMS) ?: "1024M"
                 val xmx = intent.getStringExtra(EXTRA_XMX) ?: "2048M"
                 val jvmArgs = intent.getStringExtra(EXTRA_JVM_ARGS).orEmpty()
@@ -191,13 +193,19 @@ class ServerRuntimeService : Service() {
             }
             ACTION_STOP -> commandWorker.execute { stopServer() }
             // Runs on its own thread: the command worker may be blocked waiting for a graceful stop.
-            ACTION_KILL -> worker.execute {
-                val child = ServerRuntimeState.process
-                if (child != null && child.isAlive) {
-                    stopping = true
-                    main.post { ServerRuntimeState.stopping = true }
-                    ServerRuntimeState.append("[MC Server One] 已强制结束服务器进程")
-                    child.destroyForcibly()
+            ACTION_KILL -> {
+                // Mark cancellation immediately, including the window before ProcessBuilder publishes the child.
+                forceStopRequested = true
+                stopping = true
+                main.post { ServerRuntimeState.stopping = true }
+                worker.execute {
+                    val child = ServerRuntimeState.process
+                    if (child != null && child.isAlive) {
+                        ServerRuntimeState.append("[MC Server One] 正在强制结束服务器进程…")
+                        child.destroyForcibly()
+                    } else {
+                        ServerRuntimeState.append("[MC Server One] 已取消尚未完成的启动流程")
+                    }
                 }
             }
         }
@@ -216,6 +224,12 @@ class ServerRuntimeService : Service() {
     ) {
         if (launched || ServerRuntimeState.process?.isAlive == true) return
         launched = true
+        if (forceStopRequested) {
+            launched = false
+            finishForcedStop()
+            stopSelf()
+            return
+        }
         if (!java.isFile || !java.canExecute()) {
             updateStatus("Java 启动文件不存在或不可执行：${java.absolutePath}")
             stopSelf()
@@ -303,8 +317,15 @@ class ServerRuntimeService : Service() {
                 .directory(working)
                 .redirectErrorStream(true)
             configureJavaEnvironment(this, builder.environment(), runtime, home, temp, isJava8) { ServerRuntimeState.append(it) }
+            if (forceStopRequested) {
+                launched = false
+                finishForcedStop()
+                stopSelf()
+                return
+            }
             val child = builder.start()
             ServerRuntimeState.process = child
+            if (forceStopRequested) child.destroyForcibly()
             ServerRuntimeState.input = BufferedWriter(OutputStreamWriter(child.outputStream, Charsets.UTF_8))
             main.post { ServerRuntimeState.startedAtMs = System.currentTimeMillis() }
             startStatsSampler(child)
@@ -343,8 +364,12 @@ class ServerRuntimeService : Service() {
                 ServerRuntimeState.append("[MC Server One] 进程退出，代码：$exitCode")
             }
         } catch (error: Exception) {
-            updateStatus("启动失败：${error.message ?: error.javaClass.simpleName}")
-            main.post { ServerRuntimeState.append("[启动错误] ${error.stackTraceToString()}") }
+            if (forceStopRequested) {
+                ServerRuntimeState.append("[MC Server One] 强制关闭期间结束了启动读取：${error.message ?: error.javaClass.simpleName}")
+            } else {
+                updateStatus("启动失败：${error.message ?: error.javaClass.simpleName}")
+                main.post { ServerRuntimeState.append("[启动错误] ${error.stackTraceToString()}") }
+            }
         } finally {
             stopping = false
             releaseLocks()
@@ -355,6 +380,7 @@ class ServerRuntimeService : Service() {
                 ServerRuntimeState.ready = false
                 ServerRuntimeState.starting = false
                 ServerRuntimeState.stopping = false
+                ServerRuntimeState.status = if (forceStopRequested) "服务器已强制关闭" else ServerRuntimeState.status
                 ServerRuntimeState.activeInstanceId = null
             }
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -402,6 +428,21 @@ class ServerRuntimeService : Service() {
         } catch (error: InterruptedException) {
             Thread.currentThread().interrupt()
             child.destroy()
+        }
+    }
+
+    private fun finishForcedStop() {
+        launched = false
+        stopping = false
+        ServerRuntimeState.process = null
+        ServerRuntimeState.input = null
+        main.post {
+            ServerRuntimeState.running = false
+            ServerRuntimeState.ready = false
+            ServerRuntimeState.starting = false
+            ServerRuntimeState.stopping = false
+            ServerRuntimeState.activeInstanceId = null
+            ServerRuntimeState.status = "服务器已强制关闭"
         }
     }
 
