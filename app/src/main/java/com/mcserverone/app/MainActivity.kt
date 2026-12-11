@@ -104,6 +104,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FloatingActionButton
@@ -411,8 +413,9 @@ private fun MCServerOneHome(
         }
     }
     var showConsoleFullscreen by remember { mutableStateOf(false) }
-    val inlineConsoleListState = rememberLazyListState()
-    val fullscreenConsoleListState = rememberLazyListState()
+    // One Text per console (not one per line) so selection handles line up with the selected line.
+    val inlineConsoleScroll = rememberScrollState()
+    val fullscreenConsoleScroll = rememberScrollState()
     val consoleLines = if (ServerRuntimeState.logsInstanceId == selectedInstanceId) ServerRuntimeState.logs.takeLast(500) else emptyList()
     fun runtimeStatusFor(instanceId: String): String {
         val activeId = ServerRuntimeState.activeInstanceId
@@ -428,8 +431,9 @@ private fun MCServerOneHome(
         if (consoleLines.isNotEmpty()) {
             // Scroll the currently visible console after its new rows have been laid out.
             withFrameNanos { }
-            val activeState = if (showConsoleFullscreen) fullscreenConsoleListState else inlineConsoleListState
-            activeState.scrollToItem(consoleLines.lastIndex)
+            withFrameNanos { }
+            val activeState = if (showConsoleFullscreen) fullscreenConsoleScroll else inlineConsoleScroll
+            activeState.scrollTo(activeState.maxValue)
         }
     }
 
@@ -1304,25 +1308,6 @@ private fun MCServerOneHome(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-            if (ServerRuntimeState.activeInstanceId == selectedInstanceId && ServerRuntimeState.running && ServerRuntimeState.startedAtMs > 0L) {
-                var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(ServerRuntimeState.startedAtMs) {
-                    while (true) { nowMs = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) }
-                }
-                val uptime = ((nowMs - ServerRuntimeState.startedAtMs) / 1000).coerceAtLeast(0)
-                val uptimeText = "%02d:%02d:%02d".format(uptime / 3600, (uptime % 3600) / 60, uptime % 60)
-                val ramText = ServerRuntimeState.rssMb.let { if (it >= 1024) "%.2f GB".format(it / 1024.0) else "$it MB" }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("CPU" to "%.0f%%".format(ServerRuntimeState.cpuPercent), "内存" to ramText, "运行时间" to uptimeText).forEach { (label, value) ->
-                        Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
-                            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-            }
             if (isDownloading) {
                 // Fixed height, one line per text and no installer log lines: nothing here changes size.
                 val names = downloads.keys.sorted().joinToString("、") { preferences.getString("instance_name_$it", it) ?: it }
@@ -1348,7 +1333,7 @@ private fun MCServerOneHome(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         !isReady -> {
                             Text("首先连接服务器存储位置", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -1377,16 +1362,53 @@ private fun MCServerOneHome(
                             }
                         }
                         else -> {
-                            Text("服务端核心已下载", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text(runtimeStatusFor(selectedInstanceId), color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    TextButton(onClick = { ServerRuntimeState.clearLogs() }) { Text("清空") }
-                                    IconButton(onClick = { showConsoleFullscreen = true }) {
-                                        Text("⛶", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-                                    }
+                            val statusText = runtimeStatusFor(selectedInstanceId)
+                            val statusIsError = listOf("失败", "错误", "不匹配", "不完整").any { statusText.contains(it) } ||
+                                (statusText.contains("退出（代码") && !statusText.contains("代码 0）"))
+                            val serverBusy = ServerRuntimeState.running || ServerRuntimeState.starting
+                            var restartPending by remember { mutableStateOf(false) }
+                            LaunchedEffect(restartPending, ServerRuntimeState.running, ServerRuntimeState.starting) {
+                                if (restartPending && !ServerRuntimeState.running && !ServerRuntimeState.starting) {
+                                    restartPending = false
+                                    kotlinx.coroutines.delay(600)
+                                    startCurrentServer()
                                 }
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
+                                Button(
+                                    onClick = {
+                                        if (serverBusy) context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
+                                        else startCurrentServer()
+                                    },
+                                    enabled = !homeDownloadBusy && !isCheckingDirectory,
+                                    modifier = Modifier.height(34.dp),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                        containerColor = if (serverBusy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                        contentColor = if (serverBusy) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
+                                    )
+                                ) { Text(if (serverBusy) "停止" else "启动", style = MaterialTheme.typography.labelLarge) }
+                                OutlinedButton(
+                                    onClick = {
+                                        restartPending = true
+                                        context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
+                                    },
+                                    enabled = ServerRuntimeState.running && !restartPending,
+                                    modifier = Modifier.height(34.dp),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                                ) { Text("重启", style = MaterialTheme.typography.labelLarge) }
+                                TextButton(
+                                    onClick = { ServerRuntimeState.clearLogs() },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) { Text("清空", style = MaterialTheme.typography.labelLarge) }
+                                IconButton(onClick = { showConsoleFullscreen = true }, modifier = Modifier.size(34.dp)) {
+                                    Text("⛶", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                            if (statusIsError) {
+                                Text(statusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
                             val consoleNestedScrollGuard = remember {
                                 object : NestedScrollConnection {
@@ -1402,22 +1424,20 @@ private fun MCServerOneHome(
                                 }
                             }
                             Surface(
-                                modifier = Modifier.fillMaxWidth().height(250.dp)
+                                modifier = Modifier.fillMaxWidth().height(200.dp)
                                     .nestedScroll(consoleNestedScrollGuard),
                                 color = Color(0xFF101722),
                                 shape = MaterialTheme.shapes.large,
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
                             ) {
                                 SelectionContainer {
-                                    LazyColumn(
-                                        modifier = Modifier.fillMaxSize().padding(12.dp),
-                                        state = inlineConsoleListState,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        items(consoleLines) { line ->
-                                            Text(line, style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = true)), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Color(0xFF8FE3A0))
-                                        }
-                                    }
+                                    Text(
+                                        consoleLines.joinToString("\n"),
+                                        modifier = Modifier.fillMaxSize().verticalScroll(inlineConsoleScroll).padding(10.dp),
+                                        style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = true)),
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                        color = Color(0xFF8FE3A0)
+                                    )
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -1452,20 +1472,41 @@ private fun MCServerOneHome(
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 16.dp)
                                 ) { Text("发送  ➤", fontWeight = FontWeight.SemiBold) }
                             }
-                            Button(
-                                onClick = {
-                                    if (ServerRuntimeState.running || ServerRuntimeState.starting) {
-                                        context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
-                                    } else startCurrentServer()
-                                },
-                                enabled = !homeDownloadBusy && !isCheckingDirectory,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                    containerColor = if (ServerRuntimeState.running || ServerRuntimeState.starting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                    contentColor = if (ServerRuntimeState.running || ServerRuntimeState.starting) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
-                                )
-                            ) {
-                                Text(if (ServerRuntimeState.running || ServerRuntimeState.starting) "停止服务器" else "启动服务器")
+                            // Always-visible live figures: process CPU, phone RAM in use / total, server uptime.
+                            var sysMemText by remember { mutableStateOf("--") }
+                            LaunchedEffect(Unit) {
+                                val am = context.getSystemService(android.app.ActivityManager::class.java)
+                                while (true) {
+                                    val info = android.app.ActivityManager.MemoryInfo()
+                                    am?.getMemoryInfo(info)
+                                    if (info.totalMem > 0) {
+                                        val gb = 1024.0 * 1024.0 * 1024.0
+                                        sysMemText = "%.1f/%.1f GB".format((info.totalMem - info.availMem) / gb, info.totalMem / gb)
+                                    }
+                                    kotlinx.coroutines.delay(2000)
+                                }
+                            }
+                            var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+                            LaunchedEffect(ServerRuntimeState.startedAtMs) {
+                                while (ServerRuntimeState.startedAtMs > 0L) { nowMs = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) }
+                            }
+                            val activeHere = ServerRuntimeState.activeInstanceId == selectedInstanceId && ServerRuntimeState.running && ServerRuntimeState.startedAtMs > 0L
+                            val uptimeSeconds = if (activeHere) ((nowMs - ServerRuntimeState.startedAtMs) / 1000).coerceAtLeast(0) else -1L
+                            val cpuText = if (activeHere) "%.0f%%".format(ServerRuntimeState.cpuPercent) else "--"
+                            val uptimeText = if (uptimeSeconds >= 0) "%02d:%02d:%02d".format(uptimeSeconds / 3600, (uptimeSeconds % 3600) / 60, uptimeSeconds % 60) else "--:--:--"
+                            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    listOf(
+                                        Triple(Icons.Outlined.Memory, cpuText, 0.8f),
+                                        Triple(RamIcon, sysMemText, 1.5f),
+                                        Triple(Icons.Outlined.Alarm, uptimeText, 1.2f)
+                                    ).forEach { (icon, text, weight) ->
+                                        Row(Modifier.weight(weight), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            androidx.compose.material3.Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
                             }
                             OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
                                 Text("管理当前实例")
@@ -2722,15 +2763,13 @@ private fun MCServerOneHome(
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
                     ) {
                         SelectionContainer {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize().padding(12.dp),
-                                state = fullscreenConsoleListState,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                items(consoleLines) { line ->
-                                    Text(line, style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = true)), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, color = Color(0xFF39E75F))
-                                }
-                            }
+                            Text(
+                                consoleLines.joinToString("\n"),
+                                modifier = Modifier.fillMaxSize().verticalScroll(fullscreenConsoleScroll).padding(12.dp),
+                                style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = true)),
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                color = Color(0xFF39E75F)
+                            )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
