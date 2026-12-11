@@ -4,14 +4,14 @@ package com.mcserverone.app
 
 import android.net.Uri
 import com.mcserverone.app.ui.BottomSelectionSheet
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -224,51 +224,37 @@ internal fun ModManagerScreen(
             trailingIcon = { TextButton(onClick = { submittedQuery = queryText.trim() }) { Text("搜索") } },
             shape = MaterialTheme.shapes.large
         )
-        Row(
-            Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surfaceVariant).padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            ModSource.values().forEach { s ->
-                val enabled = s != ModSource.CURSEFORGE || repo.curseForgeAvailable
-                val chosen = source == s
-                Surface(
-                    onClick = {
-                        if (enabled && source != s) {
-                            source = s
-                            results.clear()
-                            canLoadMore = false
-                            searchError = null
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).height(40.dp).clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                ModSource.values().forEach { s ->
+                    val enabled = s != ModSource.CURSEFORGE || repo.curseForgeAvailable
+                    val chosen = source == s
+                    Surface(
+                        onClick = {
+                            if (enabled && source != s) {
+                                source = s
+                                results.clear()
+                                canLoadMore = false
+                                searchError = null
+                            }
+                        },
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        contentColor = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    ) {
+                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                            Text(if (enabled) s.label else "${s.label}（不可用）", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
-                    },
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    shape = RoundedCornerShape(9.dp),
-                    color = if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    contentColor = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                ) {
-                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                        Text(if (enabled) s.label else "${s.label}（不可用）", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
             }
-        }
-
-        AnimatedContent(
-            targetState = source,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            transitionSpec = {
-                if (targetState == ModSource.CURSEFORGE) {
-                    (slideInHorizontally(animationSpec = tween(360)) { fullWidth -> fullWidth } + fadeIn(animationSpec = tween(220))) togetherWith
-                        (slideOutHorizontally(animationSpec = tween(360)) { fullWidth -> -fullWidth } + fadeOut(animationSpec = tween(180)))
-                } else {
-                    (slideInHorizontally(animationSpec = tween(360)) { fullWidth -> -fullWidth } + fadeIn(animationSpec = tween(220))) togetherWith
-                        (slideOutHorizontally(animationSpec = tween(360)) { fullWidth -> fullWidth } + fadeOut(animationSpec = tween(180)))
-                }
-            },
-            label = "modSourceSlide"
-        ) { displayedSource ->
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
                 OutlinedButton(
                     onClick = { categorySheet = true },
                     enabled = categories.isNotEmpty(),
@@ -279,20 +265,34 @@ internal fun ModManagerScreen(
                     Text(category?.label ?: "全部类型", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = "选择模组类型")
                 }
+            }
+        }
+        AnimatedContent(
+            targetState = source,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                if (targetState == ModSource.CURSEFORGE) {
+                    (slideInHorizontally(animationSpec = tween(360)) { width -> width } + fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(360)) { width -> -width } + fadeOut(tween(180)))
+                } else {
+                    (slideInHorizontally(animationSpec = tween(360)) { width -> -width } + fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(360)) { width -> width } + fadeOut(tween(180)))
+                }
+            },
+            label = "modSourceSlide"
+        ) { displayedSource ->
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 searchError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (displayedSource == ModSource.CURSEFORGE) {
                     Text("CurseForge 无法区分仅客户端模组，安装前请确认模组支持服务端。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-
                 val listState = rememberLazyListState()
                 LaunchedEffect(displayedSource, listState, results.size, canLoadMore) {
                     androidx.compose.runtime.snapshotFlow {
                         val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
                         last >= listState.layoutInfo.totalItemsCount - 3
                     }.collect { nearEnd ->
-                        if (displayedSource == source && nearEnd && canLoadMore && !loading && results.isNotEmpty()) {
-                            runSearch(results.size)
-                        }
+                        if (displayedSource == source && nearEnd && canLoadMore && !loading && results.isNotEmpty()) runSearch(results.size)
                     }
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
