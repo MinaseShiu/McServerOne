@@ -3,6 +3,15 @@
 package com.mcserverone.app
 
 import android.net.Uri
+import com.mcserverone.app.ui.BottomSelectionSheet
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -102,6 +111,7 @@ internal fun ModManagerScreen(
     var canLoadMore by remember { mutableStateOf(false) }
     var opened by remember { mutableStateOf<ModProject?>(null) }
     var category by remember { mutableStateOf<ModCategory?>(null) }
+    var categorySheet by remember { mutableStateOf(false) }
     var categories by remember { mutableStateOf<List<ModCategory>>(emptyList()) }
     var installedRevision by remember { mutableStateOf(0) }
 
@@ -214,33 +224,53 @@ internal fun ModManagerScreen(
             trailingIcon = { TextButton(onClick = { submittedQuery = queryText.trim() }) { Text("搜索") } },
             shape = MaterialTheme.shapes.large
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f).height(40.dp).clip(MaterialTheme.shapes.medium)
-                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                ModSource.values().forEach { s ->
-                    val enabled = s != ModSource.CURSEFORGE || repo.curseForgeAvailable
-                    val chosen = source == s
-                    Surface(
-                        onClick = { if (enabled) source = s },
-                        enabled = enabled,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        contentColor = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                    ) {
-                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                            Text(if (enabled) s.label else "${s.label}（不可用）", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Row(
+            Modifier.fillMaxWidth().height(40.dp).clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            ModSource.values().forEach { s ->
+                val enabled = s != ModSource.CURSEFORGE || repo.curseForgeAvailable
+                val chosen = source == s
+                Surface(
+                    onClick = {
+                        if (enabled && source != s) {
+                            source = s
+                            results.clear()
+                            canLoadMore = false
+                            searchError = null
                         }
+                    },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    contentColor = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                ) {
+                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                        Text(if (enabled) s.label else "${s.label}（不可用）", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
             }
-            var categoryMenu by remember { mutableStateOf(false) }
-            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+        }
+
+        AnimatedContent(
+            targetState = source,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                if (targetState == ModSource.CURSEFORGE) {
+                    (slideInHorizontally(animationSpec = tween(360)) { fullWidth -> fullWidth } + fadeIn(animationSpec = tween(220))) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(360)) { fullWidth -> -fullWidth } + fadeOut(animationSpec = tween(180)))
+                } else {
+                    (slideInHorizontally(animationSpec = tween(360)) { fullWidth -> -fullWidth } + fadeIn(animationSpec = tween(220))) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(360)) { fullWidth -> fullWidth } + fadeOut(animationSpec = tween(180)))
+                }
+            },
+            label = "modSourceSlide"
+        ) { displayedSource ->
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = { categoryMenu = true },
+                    onClick = { categorySheet = true },
                     enabled = categories.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().height(40.dp),
                     shape = MaterialTheme.shapes.medium,
@@ -249,54 +279,84 @@ internal fun ModManagerScreen(
                     Text(category?.label ?: "全部类型", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = "选择模组类型")
                 }
-                androidx.compose.material3.DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
-                    (listOf<ModCategory?>(null) + categories).forEach { c ->
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text(c?.label ?: "全部类型", fontWeight = if (category?.id == c?.id) FontWeight.Bold else FontWeight.Normal) },
-                            onClick = { category = c; categoryMenu = false }
-                        )
+                searchError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (displayedSource == ModSource.CURSEFORGE) {
+                    Text("CurseForge 无法区分仅客户端模组，安装前请确认模组支持服务端。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                val listState = rememberLazyListState()
+                LaunchedEffect(displayedSource, listState, results.size, canLoadMore) {
+                    androidx.compose.runtime.snapshotFlow {
+                        val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                        last >= listState.layoutInfo.totalItemsCount - 3
+                    }.collect { nearEnd ->
+                        if (displayedSource == source && nearEnd && canLoadMore && !loading && results.isNotEmpty()) {
+                            runSearch(results.size)
+                        }
                     }
                 }
-            }
-        }
-        searchError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        if (source == ModSource.CURSEFORGE) {
-            Text("CurseForge 无法区分仅客户端模组，安装前请确认模组支持服务端。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-        LaunchedEffect(listState, results.size, canLoadMore) {
-            androidx.compose.runtime.snapshotFlow {
-                val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                last >= listState.layoutInfo.totalItemsCount - 3
-            }.collect { nearEnd ->
-                if (nearEnd && canLoadMore && !loading && results.isNotEmpty()) runSearch(results.size)
-            }
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(results, key = { it.source.name + it.id }) { project ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth().clickable { opened = project },
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AsyncImage(
-                            model = project.iconUrl, contentDescription = null,
-                            modifier = Modifier.size(44.dp).then(Modifier)
-                        )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(project.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(project.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${formatCount(project.downloads)} 次下载", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(results, key = { it.source.name + it.id }) { project ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable { opened = project },
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                AsyncImage(
+                                    model = project.iconUrl, contentDescription = null,
+                                    modifier = Modifier.size(44.dp).then(Modifier)
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(project.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(project.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${formatCount(project.downloads)} 次下载", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        when {
+                            loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                            results.isEmpty() && searchError == null -> Text("没有找到适配 $core / Minecraft $mcVersion 的模组。", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                         }
                     }
                 }
             }
-            item {
-                when {
-                    loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                    results.isEmpty() && searchError == null -> Text("没有找到适配 $core / Minecraft $mcVersion 的模组。", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+        }
+        if (categorySheet) {
+            BottomSelectionSheet(
+                title = "选择模组类型",
+                subtitle = "筛选适配当前 Minecraft 版本的模组",
+                onDismiss = { categorySheet = false }
+            ) {
+                items(
+                    listOf<ModCategory?>(null) + categories,
+                    key = { it?.id ?: "__all_categories__" }
+                ) { option ->
+                    val selected = category?.id == option?.id
+                    Surface(
+                        onClick = {
+                            category = option
+                            categorySheet = false
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                        )
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(option?.label ?: "全部类型", fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                            if (selected) Text("✓", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
