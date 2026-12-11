@@ -446,7 +446,10 @@ private fun MCServerOneHome(
         if (tree != null) {
             // Prevent the periodic folder reconciler from observing a directory halfway through
             // its one-time migration and mistakenly treating the instance as deleted.
-            isCheckingDirectory = true
+            // Only the one-time folder migration needs the "checking" lock. The orphan-installer sweep below walks every
+            // server folder through SAF (slow, one query per entry) and must not keep the Start button disabled.
+            val needsMigration = instanceIds.any { (preferences.getString("instance_folder_$it", it) ?: it) != it }
+            if (needsMigration) isCheckingDirectory = true
             try {
             // Older releases used the display name as the physical folder name. Migrate known
             // instances to their stable ASCII instance IDs before scanning or launching them.
@@ -469,13 +472,16 @@ private fun MCServerOneHome(
                     Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                 }
             }
-            // Scan every server folder on every app start, including folders not currently listed
-            // in preferences, so orphaned installers from force-stopped downloads are removed.
-            withContext(Dispatchers.IO) {
-                runCatching { cleanupOrphanCoreInstallersOnStartup(context, tree) }
-            }
             } finally {
                 isCheckingDirectory = false
+            }
+            // Scan every server folder on every app start, including folders not currently listed
+            // in preferences, so orphaned installers from force-stopped downloads are removed.
+            // Runs in the background; skipped while a core download is already running.
+            if (downloads.isEmpty()) {
+                withContext(Dispatchers.IO) {
+                    runCatching { cleanupOrphanCoreInstallersOnStartup(context, tree) }
+                }
             }
             instanceIds.forEach { id ->
                 val folder = preferences.getString("instance_folder_$id", id) ?: id
