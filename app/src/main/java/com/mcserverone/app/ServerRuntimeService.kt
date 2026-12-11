@@ -188,7 +188,7 @@ class ServerRuntimeService : Service() {
                     val xmx = intent.getStringExtra(EXTRA_XMX) ?: "2048M"
                     val jvmArgs = intent.getStringExtra(EXTRA_JVM_ARGS).orEmpty()
                     val serverArgs = intent.getStringExtra(EXTRA_SERVER_ARGS) ?: "nogui"
-                    worker.execute { launch(java, runtime, working, jar, xms, xmx, jvmArgs, serverArgs) }
+                    worker.execute { launch(java, runtime, working, jar, xms, xmx, jvmArgs, serverArgs, startId) }
                 }
             }
             ACTION_INPUT -> {
@@ -211,7 +211,11 @@ class ServerRuntimeService : Service() {
                     }
                     if (child?.isAlive == true) {
                         worker.execute {
-                            try { child.destroyForcibly() } catch (_: Exception) { }
+                            try {
+                                child.destroyForcibly()
+                                // destroyForcibly() is asynchronous; wait for actual process death.
+                                child.waitFor(10, TimeUnit.SECONDS)
+                            } catch (_: Exception) { }
                         }
                     }
                 }
@@ -228,7 +232,8 @@ class ServerRuntimeService : Service() {
         xms: String,
         xmx: String,
         jvmArgsText: String,
-        serverArgsText: String
+        serverArgsText: String,
+        startId: Int
     ) {
         if (!launchTaskActive || launched || ServerRuntimeState.process?.isAlive == true) return
         launched = true
@@ -351,16 +356,15 @@ class ServerRuntimeService : Service() {
                 }
             }
             val exitCode = child.waitFor()
-            launched = false
-            ServerRuntimeState.process = null
-            ServerRuntimeState.input = null
             main.post {
-                ServerRuntimeState.running = false
-                ServerRuntimeState.ready = false
-                ServerRuntimeState.starting = false
-                ServerRuntimeState.stopping = false
-                ServerRuntimeState.status = if (stopping) "服务器已停止" else "服务器进程已退出（代码 $exitCode）"
-                ServerRuntimeState.append("[MC Server One] 进程退出，代码：$exitCode")
+                if (ServerRuntimeState.process === child) {
+                    ServerRuntimeState.running = false
+                    ServerRuntimeState.ready = false
+                    ServerRuntimeState.starting = false
+                    ServerRuntimeState.stopping = false
+                    ServerRuntimeState.status = if (stopping) "服务器已停止" else "服务器进程已退出（代码 $exitCode）"
+                    ServerRuntimeState.append("[MC Server One] 进程退出，代码：$exitCode")
+                }
             }
         } catch (error: Exception) {
             if (forceStopRequested) {
@@ -370,38 +374,48 @@ class ServerRuntimeService : Service() {
                 main.post { ServerRuntimeState.append("[启动错误] ${error.stackTraceToString()}") }
             }
         } finally {
+            val child = ServerRuntimeState.process
+            // Do not release the session or clear the process reference until the OS confirms
+            // that the Java child has actually exited. destroyForcibly() alone is asynchronous.
+            if (forceStopRequested && child != null && child.isAlive) {
+                try {
+                    child.destroyForcibly()
+                    if (!child.waitFor(10, TimeUnit.SECONDS)) {
+                        ServerRuntimeState.append("[MC Server One] 等待 Java 进程退出超时，仍保留运行占用状态")
+                    }
+                } catch (error: Exception) {
+                    ServerRuntimeState.append("[MC Server One] 等待 Java 进程退出失败：${error.message}")
+                }
+            }
+            val childStillAlive = child?.isAlive == true
             stopping = false
             releaseLocks()
-            ServerRuntimeState.process = null
-            ServerRuntimeState.input = null
-            main.post {
-                ServerRuntimeState.running = false
-                ServerRuntimeState.ready = false
-                ServerRuntimeState.starting = false
-                ServerRuntimeState.stopping = false
-                ServerRuntimeState.status = if (forceStopRequested) "服务器已强制关闭" else ServerRuntimeState.status
-                ServerRuntimeState.activeInstanceId = null
-            }
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        }
-        } finally {
-            launched = false
-            launchTaskActive = false
-            if (forceStopRequested) {
+            if (!childStillAlive) {
                 ServerRuntimeState.process = null
                 ServerRuntimeState.input = null
+                launched = false
                 main.post {
                     ServerRuntimeState.running = false
                     ServerRuntimeState.ready = false
                     ServerRuntimeState.starting = false
                     ServerRuntimeState.stopping = false
+                    if (forceStopRequested) {
+                        ServerRuntimeState.status = "服务器已强制关闭"
+                        ServerRuntimeState.append("[MC Server One] 服务器已确认退出，启动状态已复位")
+                    }
                     ServerRuntimeState.activeInstanceId = null
-                    ServerRuntimeState.status = "服务器已强制关闭"
-                    ServerRuntimeState.append("[MC Server One] 服务器已强制关闭，启动状态已复位")
+                    launchTaskActive = false
+                    forceStopRequested = false
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
                 }
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+            } else {
+                // Keep the task busy and the process reference intact; never permit an overlapping launch.
+                main.post {
+                    ServerRuntimeState.status = "服务器进程仍在退出，暂时不能重新启动"
+                    ServerRuntimeState.starting = false
+                    ServerRuntimeState.stopping = true
+                }
             }
         }
     }
