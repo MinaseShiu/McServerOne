@@ -78,7 +78,22 @@ private fun javaMajor(version: String): Int? {
     return Regex("^(\\d+)").find(normalized)?.groupValues?.get(1)?.toIntOrNull()
 }
 
+private val smokeTestLock = Any()
+
 private fun smokeTestJavaRuntime(context: Context, runtime: File, major: Int) {
+    // Serialize: concurrent checks shared one output file and could read a blank/deleted log.
+    synchronized(smokeTestLock) {
+        try {
+            smokeTestJavaRuntimeOnce(context, runtime, major)
+        } catch (error: IOException) {
+            if (error.message?.contains("没有返回版本信息") != true) throw error
+            Thread.sleep(300)
+            smokeTestJavaRuntimeOnce(context, runtime, major)
+        }
+    }
+}
+
+private fun smokeTestJavaRuntimeOnce(context: Context, runtime: File, major: Int) {
     val java = File(runtime, "bin/java")
     if (!java.isFile) throw IOException("Java $major 缺少 bin/java，无法执行启动自检")
     val output = File(context.cacheDir, "java-$major-smoke-test.log")

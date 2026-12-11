@@ -4,7 +4,13 @@ package com.mcserverone.app
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -196,50 +202,59 @@ internal fun ModManagerScreen(
             return@Column
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            ModSource.values().forEach { s ->
-                val enabled = s != ModSource.CURSEFORGE || repo.curseForgeAvailable
-                val chosen = source == s
-                Surface(
-                    onClick = { if (enabled) source = s },
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f).height(40.dp),
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (chosen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, if (chosen) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                        Text(if (enabled) s.label else "${s.label}（不可用）", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-        }
-
         OutlinedTextField(
             value = queryText,
             onValueChange = { queryText = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("搜索模组（留空显示热门）") },
+            placeholder = { Text("搜索模组（留空显示热门）") },
+            leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Search, contentDescription = null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submittedQuery = queryText.trim() }),
             trailingIcon = { TextButton(onClick = { submittedQuery = queryText.trim() }) { Text("搜索") } },
             shape = MaterialTheme.shapes.large
         )
-        if (categories.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (listOf<ModCategory?>(null) + categories).forEach { c ->
-                    val chosen = category?.id == c?.id
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).height(40.dp).clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                ModSource.values().forEach { s ->
+                    val enabled = s != ModSource.CURSEFORGE || repo.curseForgeAvailable
+                    val chosen = source == s
                     Surface(
-                        onClick = { category = c },
-                        modifier = Modifier.height(34.dp),
-                        shape = RoundedCornerShape(17.dp),
-                        color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                        onClick = { if (enabled) source = s },
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        shape = RoundedCornerShape(9.dp),
+                        color = if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        contentColor = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                     ) {
-                        androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                            Text(c?.label ?: "全部类型", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                            Text(if (enabled) s.label else "${s.label}（不可用）", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
+                    }
+                }
+            }
+            var categoryMenu by remember { mutableStateOf(false) }
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                OutlinedButton(
+                    onClick = { categoryMenu = true },
+                    enabled = categories.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)
+                ) {
+                    Text(category?.label ?: "全部类型", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = "选择模组类型")
+                }
+                androidx.compose.material3.DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
+                    (listOf<ModCategory?>(null) + categories).forEach { c ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(c?.label ?: "全部类型", fontWeight = if (category?.id == c?.id) FontWeight.Bold else FontWeight.Normal) },
+                            onClick = { category = c; categoryMenu = false }
+                        )
                     }
                 }
             }
@@ -249,7 +264,16 @@ internal fun ModManagerScreen(
             Text("CurseForge 无法区分仅客户端模组，安装前请确认模组支持服务端。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(listState, results.size, canLoadMore) {
+            androidx.compose.runtime.snapshotFlow {
+                val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                last >= listState.layoutInfo.totalItemsCount - 3
+            }.collect { nearEnd ->
+                if (nearEnd && canLoadMore && !loading && results.isNotEmpty()) runSearch(results.size)
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(results, key = { it.source.name + it.id }) { project ->
                 Surface(
                     modifier = Modifier.fillMaxWidth().clickable { opened = project },
@@ -273,7 +297,6 @@ internal fun ModManagerScreen(
                 when {
                     loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
                     results.isEmpty() && searchError == null -> Text("没有找到适配 $core / Minecraft $mcVersion 的模组。", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
-                    canLoadMore -> OutlinedButton(onClick = { scope.launch { runSearch(results.size) } }, modifier = Modifier.fillMaxWidth()) { Text("加载更多") }
                 }
             }
         }

@@ -777,14 +777,29 @@ private fun MCServerOneHome(
         }
     }
 
+    val javaDetectMutex = remember { kotlinx.coroutines.sync.Mutex() }
+    suspend fun detectJavaRuntimes() {
+        if (!javaDetectMutex.tryLock()) return
+        try {
+            val results = withContext(Dispatchers.IO) {
+                SUPPORTED_JAVA_VERSIONS.associateWith { major -> describeJavaRuntime(context, major) }
+            }
+            results.forEach { (major, text) ->
+                if (!javaInstallProgresses.containsKey(major)) javaInstallMessages[major] = text
+            }
+            javaRuntimeStatus = ""
+        } finally {
+            javaDetectMutex.unlock()
+        }
+    }
+
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(1500)
-        javaRuntimeStatus = withContext(Dispatchers.IO) {
-            SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major -> describeJavaRuntime(context, major) }
-        }
-        SUPPORTED_JAVA_VERSIONS.forEach { major ->
-            javaInstallMessages[major] = withContext(Dispatchers.IO) { describeJavaRuntime(context, major) }
-        }
+        detectJavaRuntimes()
+    }
+    // Re-detect in the background whenever the settings page is opened.
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == "settings") detectJavaRuntimes()
     }
 
     LaunchedEffect(core) {
@@ -1522,10 +1537,21 @@ private fun MCServerOneHome(
                                 shape = MaterialTheme.shapes.large,
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
                             ) {
-                                Column(Modifier.fillMaxSize()) {
-                                    // Translucent tool bar across the top of the log area.
+                                Box(Modifier.fillMaxSize()) {
+                                    // Same structure as the fullscreen log (which selects correctly):
+                                    // SelectionContainer directly wraps the scrolling Text, bar is an overlay.
+                                    SelectionContainer {
+                                        Text(
+                                            consoleLines.joinToString("\n"),
+                                            modifier = Modifier.fillMaxSize().verticalScroll(inlineConsoleScroll)
+                                                .padding(start = 10.dp, end = 10.dp, top = 42.dp, bottom = 10.dp),
+                                            style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = true)),
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                            color = Color(0xFF8FE3A0)
+                                        )
+                                    }
                                     Row(
-                                        Modifier.fillMaxWidth().height(32.dp).background(Color(0x55808080)).padding(horizontal = 4.dp),
+                                        Modifier.fillMaxWidth().height(32.dp).align(androidx.compose.ui.Alignment.TopStart).background(Color(0x55808080)).padding(horizontal = 4.dp),
                                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.End
                                     ) {
@@ -1537,15 +1563,6 @@ private fun MCServerOneHome(
                                         IconButton(onClick = { showConsoleFullscreen = true }, modifier = Modifier.size(30.dp)) {
                                             Text("⛶", style = MaterialTheme.typography.titleMedium, color = Color(0xFFDDE6F0))
                                         }
-                                    }
-                                    SelectionContainer(Modifier.weight(1f)) {
-                                        Text(
-                                            consoleLines.joinToString("\n"),
-                                            modifier = Modifier.fillMaxSize().verticalScroll(inlineConsoleScroll).padding(10.dp),
-                                            style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = true)),
-                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                            color = Color(0xFF8FE3A0)
-                                        )
                                     }
                                 }
                             }
@@ -2331,11 +2348,15 @@ private fun MCServerOneHome(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    Text(javaRuntimeStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     SUPPORTED_JAVA_VERSIONS.forEach { major ->
                         val running = javaInstallProgresses.containsKey(major)
                         val message = javaInstallMessages[major] ?: "正在检测 Java $major…"
-                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2381,22 +2402,8 @@ private fun MCServerOneHome(
                                 )
                             }
                         }
+                        }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                javaRuntimeStatus = withContext(Dispatchers.IO) {
-                                    SUPPORTED_JAVA_VERSIONS.joinToString("\n") { major -> describeJavaRuntime(context, major) }
-                                }
-                                SUPPORTED_JAVA_VERSIONS.forEach { major ->
-                                    if (!javaInstallProgresses.containsKey(major)) {
-                                        javaInstallMessages[major] = withContext(Dispatchers.IO) { describeJavaRuntime(context, major) }
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("重新检测全部 Java") }
                     Text(
                         "Java 8：Minecraft 1.16.5 及更早版本；Java 17：1.17–1.20.4；Java 21：1.20.5–1.21.x；Java 25：26.1 及更新版本。",
                         style = MaterialTheme.typography.bodySmall,
