@@ -1480,7 +1480,7 @@ private fun MCServerOneHome(
                                 else -> "启动"
                             }
                             val showForceClose = startPending || serverStarting || restartPending || stopPending
-                            val showRestart = serverOnline || restartPending
+                            val showRestart = (serverOnline && !stopPending) || restartPending
                             Row(
                                 modifier = Modifier.fillMaxWidth().animateContentSize(
                                     tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
