@@ -1693,7 +1693,7 @@ private fun MCServerOneHome(
                             onClick = { selectedTab = "mods" },
                             enabled = isReady && hasServerFolder && configInstanceId !in downloads,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("模组下载与管理（Modrinth / CurseForge）") }
+                        ) { Text("模组下载与管理") }
                     }
                 }
             }
