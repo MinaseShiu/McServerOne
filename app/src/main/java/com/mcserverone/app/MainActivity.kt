@@ -1478,7 +1478,7 @@ private fun MCServerOneHome(
                                 startPending || serverStarting || (serverBusy && !serverOnline) -> "启动中"
                                 else -> "启动"
                             }
-                            val showForceClose = (startPending || serverStarting || restartPending) && !stopPending
+                            val showForceClose = startPending || serverStarting || restartPending || stopPending
                             val showRestart = serverOnline || restartPending
                             Row(
                                 modifier = Modifier.fillMaxWidth().animateContentSize(
