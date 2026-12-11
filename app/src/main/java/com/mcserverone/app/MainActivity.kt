@@ -1565,7 +1565,14 @@ private fun MCServerOneHome(
                                         androidx.compose.animation.shrinkHorizontally(tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = androidx.compose.ui.Alignment.End)
                                 ) {
                                     OutlinedButton(
-                                        onClick = { context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_KILL)) },
+                                        onClick = {
+                                            // Cancel any UI-side pending/restart flow as soon as force-close is requested.
+                                            startPending = false
+                                            startRequestSent = false
+                                            stopPending = false
+                                            restartPending = false
+                                            context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_KILL))
+                                        },
                                         enabled = showForceClose,
                                         modifier = Modifier.height(34.dp),
                                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
