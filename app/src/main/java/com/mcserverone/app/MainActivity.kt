@@ -1372,8 +1372,15 @@ private fun MCServerOneHome(
                             var restartPending by remember { mutableStateOf(false) }
                             LaunchedEffect(restartPending, ServerRuntimeState.running, ServerRuntimeState.starting) {
                                 if (restartPending && !ServerRuntimeState.running && !ServerRuntimeState.starting) {
+                                    // The UI reports "stopped" as soon as the stop command is sent, but the old JVM keeps
+                                    // saving the world for a while and a new start is ignored until it is really gone.
+                                    var waited = 0
+                                    while (ServerRuntimeState.process?.isAlive == true && waited < 120_000) {
+                                        kotlinx.coroutines.delay(300)
+                                        waited += 300
+                                    }
+                                    kotlinx.coroutines.delay(1000)
                                     // Start first, clear the flag last: changing the effect key cancels this coroutine.
-                                    kotlinx.coroutines.delay(600)
                                     startCurrentServer()
                                     restartPending = false
                                 }
@@ -1381,6 +1388,16 @@ private fun MCServerOneHome(
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
                                 val serverOnline = ServerRuntimeState.isOnline
+                                // Escape hatch while the server is still starting (Stop is greyed out) or a restart hangs.
+                                if ((serverBusy && !serverOnline) || (restartPending && ServerRuntimeState.running)) {
+                                    OutlinedButton(
+                                        onClick = { context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_KILL)) },
+                                        modifier = Modifier.height(34.dp),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+                                    ) { Text("强制关闭", style = MaterialTheme.typography.labelLarge) }
+                                }
                                 val buttonColor by androidx.compose.animation.animateColorAsState(
                                     if (serverBusy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, label = "start-stop-color"
                                 )
@@ -1411,16 +1428,6 @@ private fun MCServerOneHome(
                                             Text(if (busy) "停止" else "启动", style = MaterialTheme.typography.labelLarge)
                                         }
                                     }
-                                }
-                                // Escape hatch while the server is still starting (Stop is greyed out) or a restart hangs.
-                                if ((serverBusy && !serverOnline) || (restartPending && ServerRuntimeState.running)) {
-                                    OutlinedButton(
-                                        onClick = { context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_KILL)) },
-                                        modifier = Modifier.height(34.dp),
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error)
-                                    ) { Text("强制关闭", style = MaterialTheme.typography.labelLarge) }
                                 }
                                 val restartSpin = remember { androidx.compose.animation.core.Animatable(0f) }
                                 LaunchedEffect(restartPending) {
