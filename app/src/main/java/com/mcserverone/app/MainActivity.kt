@@ -980,10 +980,14 @@ private fun MCServerOneHome(
             storagePermissionLauncher.launch(permissions)
         }
     }
+    var startPending by remember { mutableStateOf(false) }
+    var stopPending by remember { mutableStateOf(false) }
     val startCurrentServer = {
+        startPending = true
         val tree = selectedTreeUri
         val jarName = detectedJarName
         if (tree == null || jarName.isNullOrBlank()) {
+            startPending = false
             status = "请先选择存储位置并安装服务端 JAR。"
             Toast.makeText(context, status, Toast.LENGTH_LONG).show()
         } else {
@@ -996,6 +1000,7 @@ private fun MCServerOneHome(
                     if (requiredPermissions.any {
                         ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
                     }) {
+                        startPending = false
                         status = "需要文件访问权限才能让 Java 直接使用外部服务器目录，请先授权。"
                         openStoragePicker()
                         return@launch
@@ -1003,6 +1008,7 @@ private fun MCServerOneHome(
                     val selectedJavaMajor = effectiveJavaMajor(preferences, selectedInstanceId, versionFor(selectedInstanceId))
                     if (requiredJavaMajor(versionFor(selectedInstanceId)) > 21) throw IOException("当前 Minecraft 版本需要 Java ${requiredJavaMajor(versionFor(selectedInstanceId))}，应用暂不支持")
                     if (!isJavaCompatible(selectedJavaMajor, versionFor(selectedInstanceId))) {
+                        startPending = false
                         javaPromptRecommended = recommendedJavaMajor(versionFor(selectedInstanceId))
                         return@launch
                     }
@@ -1040,8 +1046,10 @@ private fun MCServerOneHome(
                         pendingServerJar = jarName
                         eulaConfirmed = false
                         showEulaDialog = true
+                        startPending = false
                     }
                 } catch (error: Exception) {
+                    startPending = false
                     status = "准备启动失败：${error.message ?: "无法访问实例目录"}"
                     Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                 }
@@ -1049,6 +1057,25 @@ private fun MCServerOneHome(
         }
     }
 
+    LaunchedEffect(startPending, ServerRuntimeState.activeInstanceId, ServerRuntimeState.running, ServerRuntimeState.starting, ServerRuntimeState.ready, ServerRuntimeState.process) {
+        if (startPending) {
+            if (ServerRuntimeState.isOnline && ServerRuntimeState.activeInstanceId == selectedInstanceId) {
+                startPending = false
+            } else if (!ServerRuntimeState.running && !ServerRuntimeState.starting &&
+                ServerRuntimeState.process?.isAlive != true &&
+                ServerRuntimeState.statusInstanceId == selectedInstanceId &&
+                !ServerRuntimeState.status.contains("正在准备")) {
+                startPending = false
+            }
+        }
+    }
+    LaunchedEffect(stopPending) {
+        if (stopPending) {
+            while (ServerRuntimeState.process?.isAlive == true) kotlinx.coroutines.delay(150)
+            while (ServerRuntimeState.running || ServerRuntimeState.starting) kotlinx.coroutines.delay(100)
+            stopPending = false
+        }
+    }
     LaunchedEffect(downloadKeys) { if (downloads.isEmpty() && selectionSheet == "downloads") selectionSheet = "" }
     BackHandler(enabled = selectedTab != "home" && selectionSheet.isEmpty()) {
         selectedTab = when (selectedTab) {
@@ -1419,33 +1446,45 @@ private fun MCServerOneHome(
                             val statusText = runtimeStatusFor(selectedInstanceId)
                             val statusIsError = listOf("失败", "错误", "不匹配", "不完整").any { statusText.contains(it) } ||
                                 (statusText.contains("退出（代码") && !statusText.contains("代码 0）"))
-                            val serverBusy = ServerRuntimeState.running || ServerRuntimeState.starting
+                            val runtimeBelongsToSelectedInstance = ServerRuntimeState.activeInstanceId == selectedInstanceId
+                            val serverOnline = runtimeBelongsToSelectedInstance && ServerRuntimeState.isOnline
+                            val serverStarting = runtimeBelongsToSelectedInstance &&
+                                (ServerRuntimeState.starting || (ServerRuntimeState.running && !ServerRuntimeState.ready))
+                            val serverBusy = runtimeBelongsToSelectedInstance &&
+                                (ServerRuntimeState.running || ServerRuntimeState.starting || ServerRuntimeState.process?.isAlive == true)
                             var restartPending by remember { mutableStateOf(false) }
-                            LaunchedEffect(restartPending, ServerRuntimeState.running, ServerRuntimeState.starting) {
-                                if (restartPending && !ServerRuntimeState.running && !ServerRuntimeState.starting) {
-                                    // The UI reports "stopped" as soon as the stop command is sent, but the old JVM keeps
-                                    // saving the world for a while and a new start is ignored until it is really gone.
-                                    var waited = 0
-                                    while (ServerRuntimeState.process?.isAlive == true && waited < 120_000) {
-                                        kotlinx.coroutines.delay(300)
-                                        waited += 300
-                                    }
-                                    kotlinx.coroutines.delay(1000)
-                                    // Start first, clear the flag last: changing the effect key cancels this coroutine.
+                            LaunchedEffect(restartPending) {
+                                if (restartPending) {
+                                    while (ServerRuntimeState.process?.isAlive == true) kotlinx.coroutines.delay(150)
+                                    while (ServerRuntimeState.running || ServerRuntimeState.starting) kotlinx.coroutines.delay(100)
                                     startCurrentServer()
-                                    restartPending = false
+                                    while (startPending && !ServerRuntimeState.isOnline) kotlinx.coroutines.delay(150)
+                                    while (ServerRuntimeState.running && !ServerRuntimeState.isOnline) kotlinx.coroutines.delay(150)
+                                    if (ServerRuntimeState.isOnline) restartPending = false
                                 }
                             }
-                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val startStopLabel = when {
+                                stopPending -> "停止中"
+                                serverOnline -> "停止"
+                                startPending || serverStarting || (serverBusy && !serverOnline) -> "启动中"
+                                else -> "启动"
+                            }
+                            val showForceClose = (serverStarting || (restartPending && serverBusy)) && !stopPending
+                            val showRestart = serverOnline || (restartPending && serverBusy)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().animateContentSize(
+                                    tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                                ),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
-                                val serverOnline = ServerRuntimeState.isOnline
-                                // Escape hatch while the server is still starting (Stop is greyed out) or a restart hangs.
                                 androidx.compose.animation.AnimatedVisibility(
-                                    visible = (serverBusy && !serverOnline) || (restartPending && ServerRuntimeState.running),
+                                    visible = showForceClose,
                                     enter = androidx.compose.animation.fadeIn(tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
-                                        androidx.compose.animation.expandHorizontally(tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
+                                        androidx.compose.animation.expandHorizontally(tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing), expandFrom = androidx.compose.ui.Alignment.End),
                                     exit = androidx.compose.animation.fadeOut(tween(160)) +
-                                        androidx.compose.animation.shrinkHorizontally(tween(160))
+                                        androidx.compose.animation.shrinkHorizontally(tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = androidx.compose.ui.Alignment.End)
                                 ) {
                                     OutlinedButton(
                                         onClick = { context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_KILL)) },
@@ -1455,62 +1494,89 @@ private fun MCServerOneHome(
                                         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error)
                                     ) { Text("强制关闭", style = MaterialTheme.typography.labelLarge) }
                                 }
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = showRestart,
+                                    enter = androidx.compose.animation.fadeIn(tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                        androidx.compose.animation.expandHorizontally(tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing), expandFrom = androidx.compose.ui.Alignment.End),
+                                    exit = androidx.compose.animation.fadeOut(tween(160)) +
+                                        androidx.compose.animation.shrinkHorizontally(tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = androidx.compose.ui.Alignment.End)
+                                ) {
+                                    val restartSpin = remember { androidx.compose.animation.core.Animatable(0f) }
+                                    LaunchedEffect(restartPending) {
+                                        if (restartPending) {
+                                            while (true) {
+                                                restartSpin.snapTo(0f)
+                                                restartSpin.animateTo(360f, tween(850, easing = androidx.compose.animation.core.LinearEasing))
+                                            }
+                                        } else restartSpin.snapTo(0f)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (!restartPending && serverOnline) {
+                                                restartPending = true
+                                                stopPending = false
+                                                context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
+                                            }
+                                        },
+                                        enabled = serverOnline && !restartPending && !stopPending,
+                                        modifier = Modifier.height(34.dp),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                                    ) {
+                                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            androidx.compose.material3.Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = restartSpin.value })
+                                            Text(if (restartPending) "重启中" else "重启", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
+                                }
                                 val buttonColor by androidx.compose.animation.animateColorAsState(
-                                    if (serverBusy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, label = "start-stop-color"
+                                    if (serverOnline || stopPending || restartPending) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                                    label = "start-stop-color"
                                 )
                                 Button(
                                     onClick = {
-                                        if (serverBusy) context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
-                                        else startCurrentServer()
+                                        when {
+                                            serverOnline && !stopPending && !restartPending -> {
+                                                stopPending = true
+                                                restartPending = false
+                                                context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
+                                            }
+                                            !serverBusy && !startPending && !stopPending && !restartPending -> startCurrentServer()
+                                        }
                                     },
-                                    // Stopping is only possible once the server has finished starting.
-                                    enabled = if (serverBusy) serverOnline && !restartPending else (!homeDownloadBusy && !isCheckingDirectory && !restartPending),
+                                    enabled = when {
+                                        stopPending || restartPending || startPending || serverStarting -> false
+                                        serverOnline -> true
+                                        serverBusy -> false
+                                        else -> !homeDownloadBusy && !isCheckingDirectory
+                                    },
                                     modifier = Modifier.height(34.dp),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                                         containerColor = buttonColor,
-                                        contentColor = if (serverBusy) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
+                                        contentColor = if (serverOnline || stopPending || restartPending) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                                        disabledContainerColor = buttonColor.copy(alpha = 0.55f),
+                                        disabledContentColor = if (serverOnline || stopPending || restartPending) MaterialTheme.colorScheme.onError.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
                                     )
                                 ) {
                                     androidx.compose.animation.AnimatedContent(
-                                        targetState = serverBusy,
+                                        targetState = startStopLabel,
                                         transitionSpec = {
-                                            (androidx.compose.animation.fadeIn(tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
-                                                androidx.compose.animation.slideInVertically(tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 3 }) togetherWith
-                                                (androidx.compose.animation.fadeOut(tween(150)) +
-                                                    androidx.compose.animation.slideOutVertically(tween(150)) { -it / 4 })
+                                            (androidx.compose.animation.fadeIn(tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                                androidx.compose.animation.slideInVertically(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 3 }) togetherWith
+                                                (androidx.compose.animation.fadeOut(tween(160)) +
+                                                    androidx.compose.animation.slideOutVertically(tween(180)) { -it / 4 })
                                         },
-                                        label = "start-stop-content"
-                                    ) { busy ->
+                                        label = "start-stop-state"
+                                    ) { label ->
                                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            androidx.compose.material3.Icon(if (busy) Icons.Filled.Stop else Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Text(if (busy) "停止" else "启动", style = MaterialTheme.typography.labelLarge)
+                                            androidx.compose.material3.Icon(
+                                                if (label == "启动") Icons.Filled.PlayArrow else Icons.Filled.Stop,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(label, style = MaterialTheme.typography.labelLarge)
                                         }
-                                    }
-                                }
-                                val restartSpin = remember { androidx.compose.animation.core.Animatable(0f) }
-                                LaunchedEffect(restartPending) {
-                                    if (restartPending) {
-                                        while (true) {
-                                            restartSpin.snapTo(0f)
-                                            restartSpin.animateTo(360f, tween(900, easing = androidx.compose.animation.core.LinearEasing))
-                                        }
-                                    } else {
-                                        restartSpin.snapTo(0f)
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        restartPending = true
-                                        context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_STOP))
-                                    },
-                                    enabled = serverOnline && !restartPending,
-                                    modifier = Modifier.height(34.dp),
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-                                ) {
-                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        androidx.compose.material3.Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = restartSpin.value })
-                                        Text(if (restartPending) "重启中" else "重启", style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
                             }
