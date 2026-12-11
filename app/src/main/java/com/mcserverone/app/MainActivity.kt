@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalFocusManager
@@ -168,6 +169,11 @@ private fun effectiveJavaMajor(prefs: android.content.SharedPreferences, instanc
 }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val language = newBase.getSharedPreferences("download_settings", Context.MODE_PRIVATE).getString("app_language", "system") ?: "system"
+        super.attachBaseContext(wrapWithLanguage(newBase, language))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -285,7 +291,7 @@ private fun MCServerOneHome(
     if (showBackgroundDialog) {
         AlertDialog(
             onDismissRequest = { showBackgroundDialog = false },
-            title = { Text("允许后台无限制运行") },
+            title = { Text(stringResource(R.string.allow_unrestricted_background_activity)) },
             text = {
                 Text(
                     "服务器运行和核心下载需要在后台持续工作。系统默认会在后台冻结或结束应用，导致服务器被杀或下载中断。\n\n" +
@@ -293,12 +299,12 @@ private fun MCServerOneHome(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showBackgroundDialog = false; BackgroundAccess.requestUnrestricted(context) }) { Text("去设置") }
+                TextButton(onClick = { showBackgroundDialog = false; BackgroundAccess.requestUnrestricted(context) }) { Text(stringResource(R.string.open_settings)) }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { showBackgroundDialog = false; BackgroundAccess.openAppDetails(context) }) { Text("应用详情") }
-                    TextButton(onClick = { showBackgroundDialog = false; preferences.edit().putBoolean("background_prompt_never", true).apply() }) { Text("不再提醒") }
+                    TextButton(onClick = { showBackgroundDialog = false; BackgroundAccess.openAppDetails(context) }) { Text(stringResource(R.string.app_details)) }
+                    TextButton(onClick = { showBackgroundDialog = false; preferences.edit().putBoolean("background_prompt_never", true).apply() }) { Text(stringResource(R.string.don_t_remind_me_again)) }
                 }
             }
         )
@@ -1017,7 +1023,7 @@ private fun MCServerOneHome(
         val current = effectiveJavaMajor(preferences, selectedInstanceId, versionFor(selectedInstanceId))
         AlertDialog(
             onDismissRequest = { javaPromptRecommended = null },
-            title = { Text("Java 版本不兼容") },
+            title = { Text(stringResource(R.string.java_version_incompatible)) },
             text = { Text("Minecraft ${versionFor(selectedInstanceId) ?: "当前版本"} 不兼容 Java $current，推荐使用 Java $recommended。是否改用 Java $recommended 并启动？") },
             confirmButton = {
                 TextButton(onClick = {
@@ -1025,9 +1031,9 @@ private fun MCServerOneHome(
                     if (configInstanceId == selectedInstanceId) configuredJavaMajor = recommended
                     javaPromptRecommended = null
                     startCurrentServer()
-                }) { Text("确定") }
+                }) { Text(stringResource(R.string.ok)) }
             },
-            dismissButton = { TextButton(onClick = { javaPromptRecommended = null }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { javaPromptRecommended = null }) { Text(stringResource(R.string.cancel)) } }
         )
     }
 
@@ -1085,7 +1091,7 @@ private fun MCServerOneHome(
                         selected = selectedTab == "home",
                         onClick = { resetHiddenTerminalSequence(); selectedTab = "home"; homeTapTrigger++ },
                         icon = { HomeNavGlyph(animationTrigger = homeTapTrigger) },
-                        label = { Text("主页") }
+                        label = { Text(stringResource(R.string.home)) }
                     )
                     NavigationBarItem(
                         selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods",
@@ -1102,7 +1108,7 @@ private fun MCServerOneHome(
                                 animationTrigger = serverTapTrigger
                             )
                         },
-                        label = { Text("服务器") }
+                        label = { Text(stringResource(R.string.server)) }
                     )
                     NavigationBarItem(
                         selected = selectedTab == "settings",
@@ -1118,7 +1124,7 @@ private fun MCServerOneHome(
                                 modifier = Modifier.graphicsLayer { rotationZ = settingsRotation.value }
                             )
                         },
-                        label = { Text("设置") }
+                        label = { Text(stringResource(R.string.settings)) }
                     )
             }
         }
@@ -1173,7 +1179,7 @@ private fun MCServerOneHome(
                 onValueChange = { terminalCommand = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text("输入 Shell 命令", color = Color.White) },
+                label = { Text(stringResource(R.string.enter_a_shell_command), color = Color.White) },
                 enabled = !isTerminalRunning,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { executeTerminalCommand() }),
@@ -1193,11 +1199,11 @@ private fun MCServerOneHome(
                     onClick = { terminalOutput = "" },
                     enabled = !isTerminalRunning,
                     colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-                ) { Text("清屏", color = Color.White) }
+                ) { Text(stringResource(R.string.clear_screen), color = Color.White) }
                 OutlinedButton(onClick = {
                     clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One terminal", terminalOutput))
                     Toast.makeText(context, "终端内容已复制", Toast.LENGTH_SHORT).show()
-                }, colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text("复制", color = Color.White) }
+                }, colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text(stringResource(R.string.copy), color = Color.White) }
                 Button(
                     onClick = { executeTerminalCommand() },
                     enabled = !isTerminalRunning && terminalCommand.isNotBlank(),
@@ -1213,7 +1219,7 @@ private fun MCServerOneHome(
         if (tab == "home") {
             Text("MC Server One", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         } else if (tab == "settings") {
-            Text("设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.settings), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         }
         if (tab == "home") {
             Row(
@@ -1305,7 +1311,7 @@ private fun MCServerOneHome(
                         ) {}
                     }
                     Text(
-                        selectedStatus,
+                        stringResource(when (selectedStatus) { "启动中" -> R.string.status_starting; "在线" -> R.string.status_online; else -> R.string.status_offline }),
                         modifier = Modifier.padding(start = 2.dp).graphicsLayer { alpha = if (breathing) 0.6f + 0.4f * (1f - phase) else 1f },
                         color = selectedStatusColor,
                         style = MaterialTheme.typography.titleSmall,
@@ -1345,29 +1351,29 @@ private fun MCServerOneHome(
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         !isReady -> {
-                            Text("首先连接服务器存储位置", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text("选择一个手机文件夹，用于保存实例、世界、模组和服务端文件。", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(stringResource(R.string.connect_a_server_storage_location_firs), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(stringResource(R.string.pick_a_folder_on_your_phone_to_store_i), color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Button(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) {
-                                Text("选择存储位置")
+                                Text(stringResource(R.string.choose_storage_location))
                             }
                         }
                         instanceIds.isEmpty() -> {
-                            Text("当前没有可用实例", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text("实例文件夹可能已被移除。你可以创建一个新的服务器实例。", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Button(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text("创建服务器实例") }
+                            Text(stringResource(R.string.no_instances_available), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(stringResource(R.string.the_instance_folder_may_have_been_remo), color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Button(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.create_server_instance)) }
                         }
                         !hasServerFolder -> {
-                            Text("实例目录尚未创建", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text("先准备当前实例的文件夹和基础配置，再选择服务端版本。", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(stringResource(R.string.instance_folder_has_not_been_created), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(stringResource(R.string.prepare_the_current_instance_s_folder), color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Button(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
-                                Text("准备实例")
+                                Text(stringResource(R.string.prepare_instance))
                             }
                         }
                         !hasServerJar -> {
-                            Text("等待安装服务端核心", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text("实例目录已就绪。选择 Minecraft 版本和核心类型后即可下载。", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(stringResource(R.string.waiting_for_a_server_core), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(stringResource(R.string.the_instance_folder_is_ready_choose_a), color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Button(onClick = { downloadTargetId = null; selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth()) {
-                                Text("选择版本并下载核心")
+                                Text(stringResource(R.string.choose_a_version_and_download_the_core))
                             }
                         }
                         else -> {
@@ -1392,7 +1398,7 @@ private fun MCServerOneHome(
                                 }
                             }
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
+                                Text(stringResource(R.string.console), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
                                 val serverOnline = ServerRuntimeState.isOnline
                                 // Escape hatch while the server is still starting (Stop is greyed out) or a restart hangs.
                                 if ((serverBusy && !serverOnline) || (restartPending && ServerRuntimeState.running)) {
@@ -1402,7 +1408,7 @@ private fun MCServerOneHome(
                                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error)
-                                    ) { Text("强制关闭", style = MaterialTheme.typography.labelLarge) }
+                                    ) { Text(stringResource(R.string.force_stop), style = MaterialTheme.typography.labelLarge) }
                                 }
                                 val buttonColor by androidx.compose.animation.animateColorAsState(
                                     if (serverBusy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, label = "start-stop-color"
@@ -1495,7 +1501,7 @@ private fun MCServerOneHome(
                                             onClick = { ServerRuntimeState.clearLogs() },
                                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                             modifier = Modifier.height(30.dp)
-                                        ) { Text("清空", style = MaterialTheme.typography.labelLarge, color = Color(0xFFDDE6F0)) }
+                                        ) { Text(stringResource(R.string.clear), style = MaterialTheme.typography.labelLarge, color = Color(0xFFDDE6F0)) }
                                         IconButton(onClick = { showConsoleFullscreen = true }, modifier = Modifier.size(30.dp)) {
                                             Text("⛶", style = MaterialTheme.typography.titleMedium, color = Color(0xFFDDE6F0))
                                         }
@@ -1520,7 +1526,7 @@ private fun MCServerOneHome(
                                     modifier = Modifier.weight(1f),
                                     singleLine = true,
                                     label = { Text(if (ServerRuntimeState.running) "输入命令" else "服务器未运行") },
-                                    placeholder = { Text("例如：list、say Hello") },
+                                    placeholder = { Text(stringResource(R.string.e_g_list_say_hello)) },
                                     enabled = ServerRuntimeState.running,
                                     shape = MaterialTheme.shapes.large,
                                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
@@ -1541,7 +1547,7 @@ private fun MCServerOneHome(
                                     enabled = ServerRuntimeState.running && consoleCommand.isNotBlank(),
                                     shape = MaterialTheme.shapes.large,
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 16.dp)
-                                ) { Text("发送  ➤", fontWeight = FontWeight.SemiBold) }
+                                ) { Text(stringResource(R.string.send), fontWeight = FontWeight.SemiBold) }
                             }
                             // Always-visible live figures: process CPU, phone RAM in use / total, server uptime.
                             var sysMemText by remember { mutableStateOf("--") }
@@ -1580,7 +1586,7 @@ private fun MCServerOneHome(
                                 }
                             }
                             OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
-                                Text("管理当前实例")
+                                Text(stringResource(R.string.manage_current_instance))
                             }
                         }
                     }
@@ -1603,7 +1609,7 @@ private fun MCServerOneHome(
             val detailRecommendedJava = if (javaBasisVersion.isNullOrBlank()) null else recommendedJavaMajor(javaBasisVersion)
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("实例详情", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(stringResource(R.string.instance_details), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(preferences.getString("instance_name_$configInstanceId", configInstanceId) ?: configInstanceId, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text("实例编号：$configInstanceId", color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(if (detailHasJar) "服务端核心已安装" else if (detailHasFolder) "实例目录已准备，尚未安装核心" else "实例目录尚未创建", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -1615,12 +1621,12 @@ private fun MCServerOneHome(
                         },
                         enabled = !isCheckingDirectory,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("重命名实例") }
+                    ) { Text(stringResource(R.string.rename_instance)) }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("核心信息", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.core_info), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     DetailInfoRow("服务端核心", if (detailHasJar) detailCore ?: "读取中…" else "未安装")
                     DetailInfoRow("Minecraft 版本", if (detailHasJar) detailVersion ?: "读取中…" else "未安装")
                     if (detailBuild != null) DetailInfoRow("Paper Build", detailBuild.toString())
@@ -1636,8 +1642,8 @@ private fun MCServerOneHome(
                             androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.padding(9.dp), tint = MaterialTheme.colorScheme.primary)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("启动设置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text("Java 环境与服务器启动参数", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.launch_settings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.java_environment_and_server_launch_opt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Surface(
@@ -1647,7 +1653,7 @@ private fun MCServerOneHome(
                     ) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text("Java 运行环境", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.java_runtime), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("Java $configuredJavaMajor" + if (detailRecommendedJava != null && configuredJavaMajor == detailRecommendedJava) " · 推荐" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             }
                             androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Java 版本")
@@ -1655,7 +1661,7 @@ private fun MCServerOneHome(
                     }
                     Text(if (detailRecommendedJava == null) "尚未安装核心，安装后会按 Minecraft 版本给出推荐 Java；启动时若不兼容会提示切换。" else "Minecraft $javaBasisVersion 推荐 Java $detailRecommendedJava（默认自动跟随）；启动时若不兼容会提示切换。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("内存（单位：M）", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.memory_in_mb), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = configuredXms,
@@ -1664,7 +1670,7 @@ private fun MCServerOneHome(
                                     configuredXms = digits
                                     if (digits.isNotEmpty()) preferences.edit().putString("jvm_xms_$configInstanceId", digits + "M").apply()
                                 },
-                                label = { Text("最小内存 Xms") }, suffix = { Text("M") }, singleLine = true,
+                                label = { Text(stringResource(R.string.min_memory_xms)) }, suffix = { Text("M") }, singleLine = true,
                                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                                 modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large
                             )
@@ -1675,12 +1681,12 @@ private fun MCServerOneHome(
                                     configuredXmx = digits
                                     if (digits.isNotEmpty()) preferences.edit().putString("jvm_xmx_$configInstanceId", digits + "M").apply()
                                 },
-                                label = { Text("最大内存 Xmx") }, suffix = { Text("M") }, singleLine = true,
+                                label = { Text(stringResource(R.string.max_memory_xmx)) }, suffix = { Text("M") }, singleLine = true,
                                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                                 modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large
                             )
                         }
-                        Text("快捷设置最大内存", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.quick_max_memory), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(1024, 2048, 3072, 4096).forEach { mb ->
                                 val chosen = configuredXmx == mb.toString()
@@ -1706,13 +1712,13 @@ private fun MCServerOneHome(
                         val xmsValue = configuredXms.toIntOrNull()
                         val xmxValue = configuredXmx.toIntOrNull()
                         if (xmsValue == null || xmxValue == null) {
-                            Text("请填写数字，单位固定为 M。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            Text(stringResource(R.string.enter_a_number_the_unit_is_always_mb), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         } else if (xmsValue > xmxValue) {
-                            Text("最小内存不能大于最大内存，启动时会被拒绝。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            Text(stringResource(R.string.min_memory_cannot_exceed_max_memory_th), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
                     }
-                    OutlinedTextField(value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text("自定义 JVM 参数") }, placeholder = { Text("每行填写一项，可留空") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
-                    OutlinedTextField(value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text("服务端参数") }, placeholder = { Text("例如 nogui") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                    OutlinedTextField(value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text(stringResource(R.string.custom_jvm_arguments)) }, placeholder = { Text(stringResource(R.string.one_per_line_may_be_empty)) }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                    OutlinedTextField(value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text(stringResource(R.string.server_arguments)) }, placeholder = { Text(stringResource(R.string.e_g_nogui)) }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
                     Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
                         Text("java -Xms${configuredXms}M -Xmx${configuredXmx}M [JVM 参数] -jar [服务端 JAR] [服务端参数]", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -1720,12 +1726,12 @@ private fun MCServerOneHome(
                         configuredJavaMajor = recommendedJavaMajor(versionFor(configInstanceId))
                         configuredXms = DEFAULT_XMS_MB.toString(); configuredXmx = DEFAULT_XMX_MB.toString(); configuredJvmArgs = ""; configuredServerArgs = "nogui"
                         preferences.edit().remove("java_user_set_$configInstanceId").putInt("java_major_$configInstanceId", configuredJavaMajor).putString("jvm_xms_$configInstanceId", configuredXms).putString("jvm_xmx_$configInstanceId", configuredXmx).putString("jvm_args_$configInstanceId", "").putString("server_args_$configInstanceId", "nogui").apply()
-                    }, modifier = Modifier.fillMaxWidth()) { Text("恢复默认启动参数") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.restore_default_launch_options)) }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("实例管理", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.instances), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     val modCore = preferences.getString("mc_core_$configInstanceId", null)
                     fun openDirectory(title: String, path: List<String>) {
                         val folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId
@@ -1735,35 +1741,35 @@ private fun MCServerOneHome(
                         onClick = { openDirectory("服务器目录", emptyList()) },
                         enabled = isReady && hasServerFolder,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("打开服务器目录") }
+                    ) { Text(stringResource(R.string.open_server_folder)) }
                     OutlinedButton(
                         onClick = { openDirectory("世界目录", listOf("world")) },
                         enabled = isReady && hasServerFolder,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("打开世界目录") }
+                    ) { Text(stringResource(R.string.open_world_folder)) }
                     if (modCore in setOf("Paper", "CatServer")) {
                         OutlinedButton(
                             onClick = { openDirectory("插件目录", listOf("plugins")) },
                             enabled = isReady && hasServerFolder,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("打开插件目录") }
+                        ) { Text(stringResource(R.string.open_plugins_folder)) }
                     }
                     if (coreSupportsMods(modCore)) {
                         OutlinedButton(
                             onClick = { openDirectory("模组目录", listOf("mods")) },
                             enabled = isReady && hasServerFolder,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("打开模组目录") }
+                        ) { Text(stringResource(R.string.open_mods_folder)) }
                         OutlinedButton(
                             onClick = { selectedTab = "mods" },
                             enabled = isReady && hasServerFolder && configInstanceId !in downloads,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("模组下载与管理（Modrinth / CurseForge）") }
+                        ) { Text(stringResource(R.string.mod_downloads_and_management_modrinth)) }
                     }
-                    Text("目录将在手机的文件管理器中打开；若有多个可用应用，Android 会让你选择。服务器配置请使用上方的服务器设置。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.the_folder_opens_in_your_phone_s_file), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text("返回实例管理") }
+            OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.back_to_instances)) }
         }
         if (tab == "mods") {
             ModManagerScreen(
@@ -1790,8 +1796,8 @@ private fun MCServerOneHome(
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("服务器", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text("管理你的 Minecraft 实例", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.server), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.manage_your_minecraft_instances), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Box {
                     IconButton(onClick = { showServerActionsMenu = true }, enabled = isReady && !isCheckingDirectory && !homeDownloadBusy) {
@@ -1804,12 +1810,12 @@ private fun MCServerOneHome(
                         offset = androidx.compose.ui.unit.DpOffset(x = (-160).dp, y = 0.dp)
                     ) {
                         DropdownMenuItem(
-                            text = { Text("创建实例") },
+                            text = { Text(stringResource(R.string.create_instance)) },
                             onClick = { showServerActionsMenu = false; newInstanceName = ""; createInstanceDialog = true },
                             enabled = instanceIds.size < MAX_SERVER_INSTANCES
                         )
                         DropdownMenuItem(
-                            text = { Text("删除实例") },
+                            text = { Text(stringResource(R.string.delete_instance)) },
                             onClick = {
                                 showServerActionsMenu = false
                                 isDeleteSelectionMode = true
@@ -1825,7 +1831,7 @@ private fun MCServerOneHome(
                     onClick = { openStoragePicker() },
                     enabled = !isCheckingDirectory && !homeDownloadBusy,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("选择服务器存储位置") }
+                ) { Text(stringResource(R.string.choose_server_storage_location)) }
             }
             if (isDeleteSelectionMode) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -1841,13 +1847,13 @@ private fun MCServerOneHome(
                                 }
                             },
                             enabled = selectedDeleteIds.size == 1 && !isCheckingDirectory
-                        ) { Text("重命名") }
+                        ) { Text(stringResource(R.string.rename)) }
                         TextButton(
                             onClick = { showBatchDeleteDialog = true },
                             enabled = selectedDeleteIds.isNotEmpty(),
                             colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                        ) { Text("删除") }
-                        TextButton(onClick = { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() }) { Text("取消") }
+                        ) { Text(stringResource(R.string.delete)) }
+                        TextButton(onClick = { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() }) { Text(stringResource(R.string.cancel)) }
                     }
                 }
             }
@@ -1934,7 +1940,7 @@ private fun MCServerOneHome(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                 Text(instanceVersionLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("实例配置与文件管理", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.instance_settings_and_files), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 val isActuallyRunning = id == ServerRuntimeState.activeInstanceId && (ServerRuntimeState.running || ServerRuntimeState.starting)
                                 Text(if (isActuallyRunning) "运行中" else "已停止", style = MaterialTheme.typography.labelMedium, color = if (isActuallyRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -2001,19 +2007,19 @@ private fun MCServerOneHome(
         installFailureMessage?.let { failure ->
             AlertDialog(
                 onDismissRequest = { installFailureMessage = null },
-                title = { Text("核心安装失败") },
+                title = { Text(stringResource(R.string.core_installation_failed)) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         androidx.compose.foundation.text.selection.SelectionContainer { Text(failure) }
                     }
                 },
-                confirmButton = { TextButton(onClick = { installFailureMessage = null }) { Text("关闭") } },
+                confirmButton = { TextButton(onClick = { installFailureMessage = null }) { Text(stringResource(R.string.close)) } },
                 dismissButton = {
                     TextButton(onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("安装错误", failure))
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(stringResource(R.string.installation_error), failure))
                         Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
-                    }) { Text("复制") }
+                    }) { Text(stringResource(R.string.copy)) }
                 }
             )
         }
@@ -2021,10 +2027,10 @@ private fun MCServerOneHome(
         if (showEulaDialog) {
             AlertDialog(
                 onDismissRequest = { showEulaDialog = false },
-                title = { Text("Minecraft 最终用户许可协议") },
+                title = { Text(stringResource(R.string.minecraft_end_user_license_agreement)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("首次启动服务器前，请阅读 Minecraft EULA。只有你主动确认后，应用才会在当前实例的 eula.txt 中写入 eula=true。")
+                        Text(stringResource(R.string.please_read_the_minecraft_eula_before))
                         Text(
                             "https://aka.ms/MinecraftEULA",
                             modifier = Modifier.clickable {
@@ -2037,7 +2043,7 @@ private fun MCServerOneHome(
                                 checked = eulaConfirmed,
                                 onCheckedChange = { eulaConfirmed = it }
                             )
-                            Text("我已阅读并同意 Minecraft EULA")
+                            Text(stringResource(R.string.i_have_read_and_agree_to_the_minecraft))
                         }
                     }
                 },
@@ -2074,10 +2080,10 @@ private fun MCServerOneHome(
                                 Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                             }
                         }
-                    ) { Text("同意并启动") }
+                    ) { Text(stringResource(R.string.agree_and_start)) }
                 },
                 dismissButton = {
-                    OutlinedButton(onClick = { showEulaDialog = false }) { Text("暂不启动") }
+                    OutlinedButton(onClick = { showEulaDialog = false }) { Text(stringResource(R.string.not_now)) }
                 }
             )
         }
@@ -2101,7 +2107,7 @@ private fun MCServerOneHome(
                     )
                 }
 
-                Text("Minecraft 版本", fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.minecraft_version), fontWeight = FontWeight.Medium)
                 OutlinedButton(onClick = { versionSearch = ""; selectionSheet = "version" }, enabled = availableVersions.isNotEmpty() && !isLoadingVersions && !targetDownloading && !hasServerJar, modifier = Modifier.fillMaxWidth()) {
                     Text("当前版本：" + selectedVersion.ifBlank { if (isLoadingVersions) "正在加载…" else "尚未选择" })
                     Spacer(Modifier.weight(1f))
@@ -2139,7 +2145,7 @@ private fun MCServerOneHome(
                     }
                 }
 
-                Text("下载源", fontWeight = FontWeight.Medium)
+                Text(stringResource(R.string.download_source), fontWeight = FontWeight.Medium)
                 OutlinedButton(onClick = { selectionSheet = "source" }, enabled = !targetDownloading, modifier = Modifier.fillMaxWidth()) {
                     Text("当前下载源：" + when (downloadSource) { "bmclapi" -> "BMCLAPI 镜像（Vanilla / Forge / NeoForge）"; "custom" -> "自定义下载地址模板"; else -> "官方源（推荐）" })
                     Spacer(Modifier.weight(1f))
@@ -2152,10 +2158,10 @@ private fun MCServerOneHome(
                             customDownloadTemplate = it
                             preferences.edit().putString("custom_template", it).apply()
                         },
-                        label = { Text("自定义 URL 模板") },
+                        label = { Text(stringResource(R.string.custom_url_template)) },
                         placeholder = { Text("https://mirror.example/{file}") },
                         supportingText = {
-                            Text("支持 {file}、{version}、{build}。版本清单仍从官方 API 获取。")
+                            Text(stringResource(R.string.supports_file_version_and_build_the_ve))
                         },
                         singleLine = true,
                         enabled = !targetDownloading,
@@ -2218,16 +2224,34 @@ private fun MCServerOneHome(
             ) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("应用设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text("外观", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text("主题颜色", style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.app_settings), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.language), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    val currentLanguage = preferences.getString("app_language", "system") ?: "system"
+                    listOf("system" to stringResource(R.string.follow_system), "zh" to stringResource(R.string.language_zh), "en" to stringResource(R.string.language_en)).forEach { (key, label) ->
+                        val chooseLanguage = {
+                            if (key != currentLanguage) {
+                                preferences.edit().putString("app_language", key).apply()
+                                (context as? android.app.Activity)?.recreate()
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { chooseLanguage() }.padding(vertical = 2.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = currentLanguage == key, onClick = { chooseLanguage() })
+                            Text(label)
+                        }
+                    }
+                    androidx.compose.material3.HorizontalDivider()
+                    Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.theme_color), style = MaterialTheme.typography.bodyMedium)
                     val colorOptions = listOf(
-                        "blue" to ("蓝色" to Color(0xFF3569B8)),
-                        "green" to ("绿色" to Color(0xFF24B86B)),
-                        "purple" to ("紫色" to Color(0xFF7656A8)),
-                        "red" to ("红色" to Color(0xFFBA3B42)),
-                        "orange" to ("橙色" to Color(0xFFB66A22)),
-                        "teal" to ("青色" to Color(0xFF168477))
+                        "blue" to (stringResource(R.string.color_blue) to Color(0xFF3569B8)),
+                        "green" to (stringResource(R.string.color_green) to Color(0xFF24B86B)),
+                        "purple" to (stringResource(R.string.color_purple) to Color(0xFF7656A8)),
+                        "red" to (stringResource(R.string.color_red) to Color(0xFFBA3B42)),
+                        "orange" to (stringResource(R.string.color_orange) to Color(0xFFB66A22)),
+                        "teal" to (stringResource(R.string.color_teal) to Color(0xFF168477))
                     )
                     colorOptions.chunked(3).forEach { rowOptions ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -2248,8 +2272,8 @@ private fun MCServerOneHome(
                             repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
-                    Text("显示模式", style = MaterialTheme.typography.bodyMedium)
-                    listOf("light" to "浅色模式", "dark" to "深色模式", "system" to "跟随系统").forEach { (key, label) ->
+                    Text(stringResource(R.string.display_mode), style = MaterialTheme.typography.bodyMedium)
+                    listOf("light" to stringResource(R.string.mode_light), "dark" to stringResource(R.string.mode_dark), "system" to stringResource(R.string.follow_system)).forEach { (key, label) ->
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable { onThemeModeChange(key) }.padding(vertical = 2.dp),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
@@ -2259,12 +2283,12 @@ private fun MCServerOneHome(
                         }
                     }
                     androidx.compose.material3.HorizontalDivider()
-                    Text("存储位置", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.storage_location), style = MaterialTheme.typography.titleSmall)
                     Text(if (isReady) "已选择服务器数据目录" else "尚未选择服务器数据目录", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
                     androidx.compose.material3.HorizontalDivider()
-                    Text("Java 运行环境（Android ARM64）", style = MaterialTheme.typography.titleSmall)
-                    Text("Java 下载来源", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.java_runtime_android_arm64), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.java_download_source), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     val javaSourceLabels = mapOf(
                         "auto" to "自动选择（推荐）",
                         "official" to "官方 GitHub",
@@ -2350,17 +2374,17 @@ private fun MCServerOneHome(
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("重新检测全部 Java") }
+                    ) { Text(stringResource(R.string.re_detect_all_java_runtimes)) }
                     Text(
                         "Java 8：Minecraft 1.16.5 及更早版本；Java 17：1.17–1.20.4；Java 21：1.20.5–1.21.x；Java 25：26.1 及更新版本。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     androidx.compose.material3.HorizontalDivider()
-                    Text("关于 MC Server One", style = MaterialTheme.typography.titleSmall)
-                    Text("面向 Android ARM64 的 Minecraft Java 服务端管理工具。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.about_mc_server_one), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.a_minecraft_java_server_manager_for_an), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("应用版本：${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("当前支持 Vanilla、Paper、Fabric、Forge、NeoForge、Quilt 和 CatServer 的服务端安装。Quilt 使用官方安装器，CatServer 版本以官方 Releases 附件为准。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.vanilla_paper_fabric_forge_neoforge_qu), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
                 Spacer(Modifier.height(8.dp))
@@ -2370,8 +2394,8 @@ private fun MCServerOneHome(
         if (createInstanceDialog) {
             AlertDialog(
                 onDismissRequest = { createInstanceDialog = false },
-                title = { Text("创建服务器实例") },
-                text = { OutlinedTextField(value = newInstanceName, onValueChange = { newInstanceName = it }, label = { Text("自定义实例名称") }, singleLine = true) },
+                title = { Text(stringResource(R.string.create_server_instance)) },
+                text = { OutlinedTextField(value = newInstanceName, onValueChange = { newInstanceName = it }, label = { Text(stringResource(R.string.custom_instance_name)) }, singleLine = true) },
                 confirmButton = { Button(onClick = {
                     val cleanName = newInstanceName.trim()
                     if (cleanName.isBlank() || cleanName == "." || cleanName == ".." || cleanName.contains("/") || cleanName.contains("\\\\")) Toast.makeText(context, "名称不能为空，也不能包含 / 或 \\", Toast.LENGTH_LONG).show()
@@ -2416,21 +2440,21 @@ private fun MCServerOneHome(
                             }
                         }
                     }
-                }) { Text("创建") } },
-                dismissButton = { OutlinedButton(onClick = { createInstanceDialog = false }) { Text("取消") } }
+                }) { Text(stringResource(R.string.create)) } },
+                dismissButton = { OutlinedButton(onClick = { createInstanceDialog = false }) { Text(stringResource(R.string.cancel)) } }
             )
         }
 
         if (showRenameInstanceDialog) {
             AlertDialog(
                 onDismissRequest = { showRenameInstanceDialog = false; renameTargetInstanceId = null },
-                title = { Text("重命名服务器实例") },
+                title = { Text(stringResource(R.string.rename_server_instance)) },
                 text = {
                     OutlinedTextField(
                         value = renameInstanceDraft,
                         onValueChange = { renameInstanceDraft = it },
-                        label = { Text("实例显示名称") },
-                        supportingText = { Text("只修改应用内显示名称，不会移动服务器文件夹。") },
+                        label = { Text(stringResource(R.string.instance_display_name)) },
+                        supportingText = { Text(stringResource(R.string.only_changes_the_name_shown_in_the_app)) },
                         singleLine = true
                     )
                 },
@@ -2455,10 +2479,10 @@ private fun MCServerOneHome(
                                 renameTargetInstanceId = null
                             }
                         }
-                    }) { Text("保存") }
+                    }) { Text(stringResource(R.string.save)) }
                 },
                 dismissButton = {
-                    OutlinedButton(onClick = { showRenameInstanceDialog = false; renameTargetInstanceId = null }) { Text("取消") }
+                    OutlinedButton(onClick = { showRenameInstanceDialog = false; renameTargetInstanceId = null }) { Text(stringResource(R.string.cancel)) }
                 }
             )
         }
@@ -2466,8 +2490,8 @@ private fun MCServerOneHome(
         if (showRunningSwitchDialog) {
             AlertDialog(
                 onDismissRequest = { showRunningSwitchDialog = false; pendingInstanceId = null },
-                title = { Text("服务器正在运行中") },
-                text = { Text("当前实例尚未停止。切换到其他实例前，需要先正常关闭当前服务器。确认后会发送 stop 指令，等待服务器退出并完成切换。") },
+                title = { Text(stringResource(R.string.the_server_is_running)) },
+                text = { Text(stringResource(R.string.the_current_instance_is_still_running)) },
                 confirmButton = {
                     Button(
                         onClick = {
@@ -2498,17 +2522,17 @@ private fun MCServerOneHome(
                                 }
                             }
                         }
-                    ) { Text("停止并切换") }
+                    ) { Text(stringResource(R.string.stop_and_switch)) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showRunningSwitchDialog = false; pendingInstanceId = null }) { Text("取消") }
+                    TextButton(onClick = { showRunningSwitchDialog = false; pendingInstanceId = null }) { Text(stringResource(R.string.cancel)) }
                 }
             )
         }
         if (showBatchDeleteDialog) {
             AlertDialog(
                 onDismissRequest = { showBatchDeleteDialog = false },
-                title = { Text("删除所选服务器？") },
+                title = { Text(stringResource(R.string.delete_the_selected_servers)) },
                 text = { Text("将永久删除所选 ${selectedDeleteIds.size} 个实例目录及其中的世界、模组和配置文件。此操作无法撤销。") },
                 confirmButton = {
                     Button(
@@ -2551,15 +2575,15 @@ private fun MCServerOneHome(
                             }
                         },
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                    ) { Text("确认删除") }
+                    ) { Text(stringResource(R.string.confirm_delete)) }
                 },
-                dismissButton = { OutlinedButton(onClick = { showBatchDeleteDialog = false }) { Text("取消") } }
+                dismissButton = { OutlinedButton(onClick = { showBatchDeleteDialog = false }) { Text(stringResource(R.string.cancel)) } }
             )
         }
         if (deleteInstanceDialog) {
             AlertDialog(
                 onDismissRequest = { deleteInstanceDialog = false },
-                title = { Text("删除服务器实例？") },
+                title = { Text(stringResource(R.string.delete_this_server_instance)) },
                 text = { Text("将删除 " + selectedInstanceId + " 的实例目录及其中全部文件，包括世界、模组和配置。此操作无法撤销，请先备份。") },
                 confirmButton = { Button(onClick = {
                     deleteInstanceDialog = false
@@ -2588,8 +2612,8 @@ private fun MCServerOneHome(
                         } catch (error: Exception) { status = "删除失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
                         finally { isCheckingDirectory = false }
                     }
-                }) { Text("确认删除") } },
-                dismissButton = { OutlinedButton(onClick = { deleteInstanceDialog = false }) { Text("取消") } }
+                }) { Text(stringResource(R.string.confirm_delete)) } },
+                dismissButton = { OutlinedButton(onClick = { deleteInstanceDialog = false }) { Text(stringResource(R.string.cancel)) } }
             )
         }
 
@@ -2614,8 +2638,8 @@ private fun MCServerOneHome(
                     "version" -> OutlinedTextField(
                         value = versionSearch,
                         onValueChange = { versionSearch = it },
-                        label = { Text("搜索 Minecraft 版本") },
-                        placeholder = { Text("例如 1.12") },
+                        label = { Text(stringResource(R.string.search_minecraft_versions)) },
+                        placeholder = { Text(stringResource(R.string.e_g_1_12)) },
                         supportingText = {
                             val count = availableVersions.count {
                                 versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
@@ -2629,7 +2653,7 @@ private fun MCServerOneHome(
                         value = loaderSearch,
                         onValueChange = { loaderSearch = it },
                         label = { Text(if (core == "Forge" || core == "NeoForge") "搜索 $core 版本" else "搜索加载器版本") },
-                        placeholder = { Text("输入版本号或关键词") },
+                        placeholder = { Text(stringResource(R.string.enter_a_version_or_keyword)) },
                         supportingText = { Text("共 ${loaderVersions.size} 个版本") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
@@ -2637,8 +2661,8 @@ private fun MCServerOneHome(
                     "build" -> OutlinedTextField(
                         value = buildSearch,
                         onValueChange = { buildSearch = it },
-                        label = { Text("搜索 Paper Build") },
-                        placeholder = { Text("输入 Build 编号或渠道") },
+                        label = { Text(stringResource(R.string.search_paper_builds)) },
+                        placeholder = { Text(stringResource(R.string.enter_a_build_number_or_channel)) },
                         supportingText = { Text("共 ${paperBuilds.size} 个 Build") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
@@ -2668,7 +2692,7 @@ private fun MCServerOneHome(
                         versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
                     }.take(160)
                     if (matches.isEmpty()) {
-                        item { Text("没有找到匹配版本，请尝试输入版本前缀，例如 1.12。", color = MaterialTheme.colorScheme.error) }
+                        item { Text(stringResource(R.string.no_matching_version_found_try_a_versio), color = MaterialTheme.colorScheme.error) }
                     } else {
                         items(matches, key = { it }) { version ->
                             Surface(
@@ -2702,7 +2726,7 @@ private fun MCServerOneHome(
                         else -> listOf("官方源（推荐）", "BMCLAPI 镜像（Vanilla / Forge / NeoForge）", "自定义下载地址模板")
                     }
                     if ((selectionSheet == "loader" || selectionSheet == "build") && choices.isEmpty()) {
-                        item { Text("没有找到匹配项，请更换搜索内容。", color = MaterialTheme.colorScheme.error) }
+                        item { Text(stringResource(R.string.no_matches_found_try_different_search), color = MaterialTheme.colorScheme.error) }
                     }
                     items(choices) { choice ->
                         val disabled = selectionSheet == "source" && (
@@ -2814,15 +2838,15 @@ private fun MCServerOneHome(
                 Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("服务器控制台", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.server_console), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text(if (ServerRuntimeState.running) "实时输出 · 服务器运行中" else "日志记录 · 服务器已停止", color = Color(0xFF9BAFC2), style = MaterialTheme.typography.bodySmall)
                         }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = {
                             clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One logs", consoleLines.joinToString("\n")))
                             Toast.makeText(context, "全部日志已复制", Toast.LENGTH_SHORT).show()
-                        }) { Text("复制全部") }
-                        TextButton(onClick = { ServerRuntimeState.clearLogs() }) { Text("清空") }
+                        }) { Text(stringResource(R.string.copy_all)) }
+                        TextButton(onClick = { ServerRuntimeState.clearLogs() }) { Text(stringResource(R.string.clear)) }
                         IconButton(onClick = { showConsoleFullscreen = false }) {
                             androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "返回", tint = Color.White)
                         }
@@ -2852,7 +2876,7 @@ private fun MCServerOneHome(
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                             label = { Text(if (ServerRuntimeState.running) "输入命令" else "服务器未运行") },
-                            placeholder = { Text("例如：list、say Hello") },
+                            placeholder = { Text(stringResource(R.string.e_g_list_say_hello)) },
                             enabled = ServerRuntimeState.running,
                             shape = MaterialTheme.shapes.large,
                             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
@@ -2876,7 +2900,7 @@ private fun MCServerOneHome(
                             shape = MaterialTheme.shapes.large,
                             colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF248A52)),
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 16.dp)
-                        ) { Text("发送  ➤", fontWeight = FontWeight.SemiBold) }
+                        ) { Text(stringResource(R.string.send), fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }
@@ -2889,7 +2913,7 @@ private fun MCServerOneHome(
             onDismiss = { showInstanceSheet = false }
         ) {
                 if (instanceIds.isEmpty()) {
-                    item { Text("当前存储位置没有实例文件夹。返回实例页即可创建新实例。", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    item { Text(stringResource(R.string.there_are_no_instance_folders_in_this), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 items(instanceIds, key = { it }) { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
