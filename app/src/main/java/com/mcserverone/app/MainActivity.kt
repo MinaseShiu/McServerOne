@@ -227,7 +227,6 @@ class MainActivity : ComponentActivity() {
                   androidx.compose.foundation.layout.Box(
                     Modifier.fillMaxSize()
                         .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                        .imePadding()
                   ) {
                     MCServerOneHome(
                         themeMode = themeMode,
@@ -1235,6 +1234,12 @@ private fun MCServerOneHome(
         else
             Modifier.fillMaxSize().padding(contentPadding)
                 .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
+                .then(if (tab == "home") Modifier.pointerInput(tab) {
+                    detectTapGestures {
+                        terminalFocusManager.clearFocus(force = true)
+                        terminalKeyboardController?.hide()
+                    }
+                } else Modifier)
                 .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(if (tab == "terminal") 8.dp else 16.dp)
     ) {
