@@ -1229,10 +1229,10 @@ private fun MCServerOneHome(
         )
     ) {
     Column(
-        modifier = if (tab == "terminal") Modifier.fillMaxSize().background(Color(0xFF101820)).padding(12.dp)
+        modifier = if (tab == "terminal") Modifier.fillMaxSize().background(Color(0xFF101820)).imePadding().padding(12.dp)
             .pointerInput(tab) { detectTapGestures { terminalFocusManager.clearFocus(force = true); terminalKeyboardController?.hide() } }
         else
-            Modifier.fillMaxSize().padding(contentPadding)
+            Modifier.fillMaxSize().padding(contentPadding).imePadding()
                 .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
                 .then(if (tab == "home") Modifier.pointerInput(tab) {
                     detectTapGestures {
