@@ -1160,9 +1160,13 @@ private fun MCServerOneHome(
     }
     var homeTapTrigger by remember { mutableStateOf(0) }
     var serverTapTrigger by remember { mutableStateOf(0) }
+    val imeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     Scaffold(
+        contentWindowInsets = if (imeVisible) {
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        } else WindowInsets.safeDrawing,
         bottomBar = {
-            if (selectedTab != "terminal") NavigationBar {
+            if (selectedTab != "terminal" && !imeVisible) NavigationBar {
                     NavigationBarItem(
                         selected = selectedTab == "home",
                         onClick = { resetHiddenTerminalSequence(); selectedTab = "home"; homeTapTrigger++ },
