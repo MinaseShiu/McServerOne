@@ -29,7 +29,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -170,6 +177,17 @@ private fun effectiveJavaMajor(prefs: android.content.SharedPreferences, instanc
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Edge-to-edge: draw behind the system bars and into the display cutout; Scaffold, the cutout padding and
+        // the IME padding below keep content clear of them.
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.also {
+                it.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         setContent {
             val preferences = remember { getSharedPreferences("download_settings", Context.MODE_PRIVATE) }
             var themeMode by remember { mutableStateOf(preferences.getString("theme_mode", "light") ?: "light") }
@@ -194,11 +212,22 @@ class MainActivity : ComponentActivity() {
             } else {
                 lightColorScheme(primary = accent, secondary = accent, tertiary = accent)
             }
+            androidx.compose.runtime.SideEffect {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !useDarkTheme
+                    isAppearanceLightNavigationBars = !useDarkTheme
+                }
+            }
             MaterialTheme(colorScheme = scheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
+                  androidx.compose.foundation.layout.Box(
+                    Modifier.fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .imePadding()
+                  ) {
                     MCServerOneHome(
                         themeMode = themeMode,
                         themeColor = themeColor,
@@ -211,6 +240,7 @@ class MainActivity : ComponentActivity() {
                             preferences.edit().putString("theme_color", value).apply()
                         }
                     )
+                  }
                 }
             }
         }
@@ -1641,6 +1671,13 @@ private fun MCServerOneHome(
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId)
                     DetailInfoRow("运行状态", runtimeStatusFor(configInstanceId))
                     OutlinedButton(onClick = { if (detailHasJar) { selectedTab = "serverSettings" } else { downloadTargetId = configInstanceId; selectedTab = "downloads" } }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && (detailHasJar || configInstanceId !in downloads)) { Text(if (detailHasJar) "打开服务器设置" else "前往下载服务器核心") }
+                    if (detailHasJar && coreSupportsMods(preferences.getString("mc_core_$configInstanceId", null))) {
+                        OutlinedButton(
+                            onClick = { selectedTab = "mods" },
+                            enabled = isReady && hasServerFolder && configInstanceId !in downloads,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("模组下载与管理（Modrinth / CurseForge）") }
+                    }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -1768,11 +1805,6 @@ private fun MCServerOneHome(
                             enabled = isReady && hasServerFolder,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("打开模组目录") }
-                        OutlinedButton(
-                            onClick = { selectedTab = "mods" },
-                            enabled = isReady && hasServerFolder && configInstanceId !in downloads,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("模组下载与管理（Modrinth / CurseForge）") }
                     }
                     Text("目录将在手机的文件管理器中打开；若有多个可用应用，Android 会让你选择。服务器配置请使用上方的服务器设置。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -2819,13 +2851,13 @@ private fun MCServerOneHome(
         }
     }
     if (showConsoleFullscreen) {
-        Dialog(onDismissRequest = { showConsoleFullscreen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Dialog(onDismissRequest = { showConsoleFullscreen = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = Color(0xFF10141C),
                 shape = MaterialTheme.shapes.large
             ) {
-                Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("服务器控制台", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
