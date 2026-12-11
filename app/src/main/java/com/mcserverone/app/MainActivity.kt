@@ -1250,9 +1250,9 @@ private fun MCServerOneHome(
         else
             Modifier.fillMaxSize().padding(
                 PaddingValues(
-                    start = contentPadding.calculateStartPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
+                    start = contentPadding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
                     top = contentPadding.calculateTopPadding(),
-                    end = contentPadding.calculateEndPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
+                    end = contentPadding.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
                     bottom = if (imeVisible || tab == "terminal") 0.dp else contentPadding.calculateBottomPadding()
                 )
             ).imePadding()
