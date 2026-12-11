@@ -2017,7 +2017,7 @@ private fun MCServerOneHome(
                 dismissButton = {
                     TextButton(onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(stringResource(R.string.installation_error), failure))
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("安装错误", failure))
                         Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
                     }) { Text(stringResource(R.string.copy)) }
                 }
