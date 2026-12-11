@@ -506,6 +506,24 @@ private fun MCServerOneHome(
                     Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                 }
             }
+            }
+            // Backfill display names for instances created by older app versions. Their names
+            // may still exist in preferences, so persist them before a reinstall can erase them.
+            withContext(Dispatchers.IO) {
+                val root = DocumentFile.fromTreeUri(context, tree)
+                val servers = root?.findFile("MC Server One")?.findFile("servers")
+                instanceIds.forEach { id ->
+                    runCatching {
+                        val folderName = preferences.getString("instance_folder_$id", id) ?: id
+                        val serverFolder = servers?.findFile(folderName) ?: return@runCatching
+                        val existingName = readInstanceDisplayName(context, serverFolder)
+                        if (existingName == null) {
+                            val savedName = preferences.getString("instance_name_$id", id) ?: id
+                            writeInstanceDisplayName(context, serverFolder, id, savedName)
+                        }
+                    }
+                }
+            }
             } finally {
                 isCheckingDirectory = false
             }
