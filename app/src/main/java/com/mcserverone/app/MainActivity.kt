@@ -182,6 +182,9 @@ private fun effectiveJavaMajor(prefs: android.content.SharedPreferences, instanc
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A fresh app entry starts a new visible console session; this only clears the in-memory UI buffer,
+        // never the server's on-disk logs or the running Java process.
+        if (savedInstanceState == null) ServerRuntimeState.clearLogs()
         // Edge-to-edge: draw behind the system bars and into the display cutout; Scaffold, the cutout padding and
         // the IME padding below keep content clear of them.
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
