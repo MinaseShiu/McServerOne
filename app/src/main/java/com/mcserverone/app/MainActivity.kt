@@ -1466,8 +1466,10 @@ private fun MCServerOneHome(
                             var restartPending by remember { mutableStateOf(false) }
                             LaunchedEffect(restartPending) {
                                 if (restartPending) {
-                                    while (ServerRuntimeState.process?.isAlive == true) kotlinx.coroutines.delay(150)
-                                    while (ServerRuntimeState.running || ServerRuntimeState.starting) kotlinx.coroutines.delay(100)
+                                    while (ServerRuntimeState.process?.isAlive == true ||
+                                        ServerRuntimeState.running || ServerRuntimeState.starting || ServerRuntimeState.stopping) {
+                                        kotlinx.coroutines.delay(120)
+                                    }
                                     startCurrentServer()
                                     while (startPending && !ServerRuntimeState.isOnline) kotlinx.coroutines.delay(150)
                                     while (ServerRuntimeState.running && !ServerRuntimeState.isOnline) kotlinx.coroutines.delay(150)
