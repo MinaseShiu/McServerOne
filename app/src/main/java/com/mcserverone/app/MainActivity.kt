@@ -506,7 +506,6 @@ private fun MCServerOneHome(
                     Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                 }
             }
-            }
             // Backfill display names for instances created by older app versions. Their names
             // may still exist in preferences, so persist them before a reinstall can erase them.
             withContext(Dispatchers.IO) {
