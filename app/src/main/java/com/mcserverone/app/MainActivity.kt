@@ -1398,14 +1398,6 @@ private fun MCServerOneHome(
                                     modifier = Modifier.height(34.dp),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                                 ) { Text("重启", style = MaterialTheme.typography.labelLarge) }
-                                TextButton(
-                                    onClick = { ServerRuntimeState.clearLogs() },
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(34.dp)
-                                ) { Text("清空", style = MaterialTheme.typography.labelLarge) }
-                                IconButton(onClick = { showConsoleFullscreen = true }, modifier = Modifier.size(34.dp)) {
-                                    Text("⛶", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                                }
                             }
                             if (statusIsError) {
                                 Text(statusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -1424,20 +1416,37 @@ private fun MCServerOneHome(
                                 }
                             }
                             Surface(
-                                modifier = Modifier.fillMaxWidth().height(200.dp)
+                                modifier = Modifier.fillMaxWidth().height(220.dp)
                                     .nestedScroll(consoleNestedScrollGuard),
                                 color = Color(0xFF101722),
                                 shape = MaterialTheme.shapes.large,
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
                             ) {
-                                SelectionContainer {
-                                    Text(
-                                        consoleLines.joinToString("\n"),
-                                        modifier = Modifier.fillMaxSize().verticalScroll(inlineConsoleScroll).padding(10.dp),
-                                        style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = true)),
-                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                        color = Color(0xFF8FE3A0)
-                                    )
+                                Column(Modifier.fillMaxSize()) {
+                                    // Translucent tool bar across the top of the log area.
+                                    Row(
+                                        Modifier.fillMaxWidth().height(32.dp).background(Color(0x33FFFFFF)).padding(horizontal = 4.dp),
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        TextButton(
+                                            onClick = { ServerRuntimeState.clearLogs() },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(30.dp)
+                                        ) { Text("清空", style = MaterialTheme.typography.labelLarge, color = Color(0xFFDDE6F0)) }
+                                        IconButton(onClick = { showConsoleFullscreen = true }, modifier = Modifier.size(30.dp)) {
+                                            Text("⛶", style = MaterialTheme.typography.titleMedium, color = Color(0xFFDDE6F0))
+                                        }
+                                    }
+                                    SelectionContainer(Modifier.weight(1f)) {
+                                        Text(
+                                            consoleLines.joinToString("\n"),
+                                            modifier = Modifier.fillMaxSize().verticalScroll(inlineConsoleScroll).padding(10.dp),
+                                            style = MaterialTheme.typography.bodySmall.copy(platformStyle = PlatformTextStyle(includeFontPadding = true)),
+                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                            color = Color(0xFF8FE3A0)
+                                        )
+                                    }
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
