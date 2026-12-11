@@ -47,6 +47,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -1167,7 +1168,13 @@ private fun MCServerOneHome(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         } else WindowInsets.safeDrawing,
         bottomBar = {
-            if (selectedTab != "terminal" && !imeVisible) NavigationBar {
+            // Keep the navigation bar composed while the IME is visible. Only collapse
+            // its layout height so remembered icon animation state is not recreated.
+            NavigationBar(
+                modifier = if (selectedTab == "terminal" || imeVisible) {
+                    Modifier.height(0.dp).clipToBounds()
+                } else Modifier
+            ) {
                     NavigationBarItem(
                         selected = selectedTab == "home",
                         onClick = { resetHiddenTerminalSequence(); selectedTab = "home"; homeTapTrigger++ },
