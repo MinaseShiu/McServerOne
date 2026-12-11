@@ -164,6 +164,7 @@ class ServerRuntimeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
+                startForeground(NOTIFICATION_ID, notification("正在准备 Minecraft 服务器"))
                 val java = intent.getStringExtra(EXTRA_JAVA)?.let(::File)
                 val runtime = intent.getStringExtra(EXTRA_RUNTIME)?.let(::File)
                 val working = intent.getStringExtra(EXTRA_WORKING)?.let(::File)
@@ -178,7 +179,6 @@ class ServerRuntimeService : Service() {
                     launchTaskActive = true
                     forceStopRequested = false
                     stopping = false
-                    startForeground(NOTIFICATION_ID, notification("正在准备 Minecraft 服务器"))
                     ServerRuntimeState.beginSession(instanceId)
                     ServerRuntimeState.activeInstanceId = instanceId
                     ServerRuntimeState.statusInstanceId = instanceId
