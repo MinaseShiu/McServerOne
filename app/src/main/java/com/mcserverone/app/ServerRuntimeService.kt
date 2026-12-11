@@ -187,6 +187,15 @@ class ServerRuntimeService : Service() {
                 if (!command.isNullOrBlank()) commandWorker.execute { writeCommand(command) }
             }
             ACTION_STOP -> commandWorker.execute { stopServer() }
+            // Runs on its own thread: the command worker may be blocked waiting for a graceful stop.
+            ACTION_KILL -> worker.execute {
+                val child = ServerRuntimeState.process
+                if (child != null && child.isAlive) {
+                    stopping = true
+                    ServerRuntimeState.append("[MC Server One] 已强制结束服务器进程")
+                    child.destroyForcibly()
+                }
+            }
         }
         return START_NOT_STICKY
     }
@@ -477,6 +486,7 @@ class ServerRuntimeService : Service() {
     companion object {
         const val ACTION_START = "com.mcserverone.action.START_SERVER"
         const val ACTION_STOP = "com.mcserverone.action.STOP_SERVER"
+        const val ACTION_KILL = "com.mcserverone.action.KILL_SERVER"
         const val ACTION_INPUT = "com.mcserverone.action.SERVER_INPUT"
         const val EXTRA_JAVA = "java"
         const val EXTRA_RUNTIME = "runtime"

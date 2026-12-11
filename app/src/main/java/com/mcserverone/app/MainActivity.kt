@@ -1411,6 +1411,16 @@ private fun MCServerOneHome(
                                         }
                                     }
                                 }
+                                // Escape hatch while the server is still starting (Stop is greyed out) or a restart hangs.
+                                if ((serverBusy && !serverOnline) || (restartPending && ServerRuntimeState.running)) {
+                                    OutlinedButton(
+                                        onClick = { context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_KILL)) },
+                                        modifier = Modifier.height(34.dp),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error)
+                                    ) { Text("强制关闭", style = MaterialTheme.typography.labelLarge) }
+                                }
                                 val restartSpin = remember { androidx.compose.animation.core.Animatable(0f) }
                                 LaunchedEffect(restartPending) {
                                     if (restartPending) {
