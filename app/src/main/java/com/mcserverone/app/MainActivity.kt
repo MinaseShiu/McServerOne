@@ -2352,7 +2352,7 @@ private fun MCServerOneHome(
                         val running = javaInstallProgresses.containsKey(major)
                         val message = javaInstallMessages[major] ?: "正在检测 Java $major…"
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
