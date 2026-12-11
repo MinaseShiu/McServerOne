@@ -214,7 +214,7 @@ class ServerRuntimeService : Service() {
                             try {
                                 child.destroyForcibly()
                                 // destroyForcibly() is asynchronous; wait for actual process death.
-                                child.waitFor(10, TimeUnit.SECONDS)
+                                child.waitFor()
                             } catch (_: Exception) { }
                         }
                     }
