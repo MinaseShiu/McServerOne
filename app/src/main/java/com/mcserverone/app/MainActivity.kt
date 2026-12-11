@@ -30,6 +30,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateTopPadding
+import androidx.compose.foundation.layout.calculateBottomPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.imePadding
@@ -1168,12 +1173,15 @@ private fun MCServerOneHome(
             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         } else WindowInsets.safeDrawing,
         bottomBar = {
-            // Keep the navigation bar composed while the IME is visible. Only collapse
-            // its layout height so remembered icon animation state is not recreated.
+            // Keep the navigation bar at its normal measured size. Move only its
+            // drawing below the window while the IME/terminal is active, preserving
+            // both its layout and the remembered state of its icon animations.
             NavigationBar(
-                modifier = if (selectedTab == "terminal" || imeVisible) {
-                    Modifier.height(0.dp).clipToBounds()
-                } else Modifier
+                modifier = Modifier.graphicsLayer {
+                    val hidden = selectedTab == "terminal" || imeVisible
+                    translationY = if (hidden) size.height else 0f
+                    alpha = if (hidden) 0f else 1f
+                }
             ) {
                     NavigationBarItem(
                         selected = selectedTab == "home",
@@ -1244,7 +1252,14 @@ private fun MCServerOneHome(
         modifier = if (tab == "terminal") Modifier.fillMaxSize().background(Color(0xFF101820)).imePadding().padding(12.dp)
             .pointerInput(tab) { detectTapGestures { terminalFocusManager.clearFocus(force = true); terminalKeyboardController?.hide() } }
         else
-            Modifier.fillMaxSize().padding(contentPadding).imePadding()
+            Modifier.fillMaxSize().padding(
+                PaddingValues(
+                    start = contentPadding.calculateStartPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
+                    top = contentPadding.calculateTopPadding(),
+                    end = contentPadding.calculateEndPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
+                    bottom = if (imeVisible || tab == "terminal") 0.dp else contentPadding.calculateBottomPadding()
+                )
+            ).imePadding()
                 .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
                 .then(if (tab == "home") Modifier.pointerInput(tab) {
                     detectTapGestures {
