@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
@@ -1163,20 +1164,16 @@ private fun MCServerOneHome(
     }
     var homeTapTrigger by remember { mutableStateOf(0) }
     var serverTapTrigger by remember { mutableStateOf(0) }
-    val imeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    // Keyboard handling lives in exactly one place: the Scaffold reports the bar's height as consumed
+    // bottom inset and the page then applies imePadding(), which only adds what the keyboard needs
+    // beyond that. The bar simply stays under the keyboard, so there is no gap and no hide/show logic.
     Scaffold(
-        contentWindowInsets = if (imeVisible) {
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-        } else WindowInsets.safeDrawing,
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         bottomBar = {
-            // Keep the navigation bar at its normal measured size. Move only its
-            // drawing below the window while the IME/terminal is active, preserving
-            // both its layout and the remembered state of its icon animations.
+            // The hidden terminal page covers the bar by sliding it out of the window.
             NavigationBar(
                 modifier = Modifier.graphicsLayer {
-                    val hidden = selectedTab == "terminal" || imeVisible
-                    translationY = if (hidden) size.height else 0f
-                    alpha = if (hidden) 0f else 1f
+                    translationY = if (selectedTab == "terminal") size.height else 0f
                 }
             ) {
                     NavigationBarItem(
@@ -1245,7 +1242,7 @@ private fun MCServerOneHome(
         )
     ) {
     Column(
-        modifier = if (tab == "terminal") Modifier.fillMaxSize().background(Color(0xFF101820)).imePadding().padding(12.dp)
+        modifier = if (tab == "terminal") Modifier.fillMaxSize().background(Color(0xFF101820)).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)
             .pointerInput(tab) { detectTapGestures { terminalFocusManager.clearFocus(force = true); terminalKeyboardController?.hide() } }
         else
             Modifier.fillMaxSize().padding(
@@ -1253,9 +1250,10 @@ private fun MCServerOneHome(
                     start = contentPadding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
                     top = contentPadding.calculateTopPadding(),
                     end = contentPadding.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
-                    bottom = if (imeVisible || tab == "terminal") 0.dp else contentPadding.calculateBottomPadding()
+                    bottom = contentPadding.calculateBottomPadding()
                 )
-            ).imePadding()
+            ).consumeWindowInsets(PaddingValues(bottom = contentPadding.calculateBottomPadding()))
+                .imePadding()
                 .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
                 .then(if (tab == "home") Modifier.pointerInput(tab) {
                     detectTapGestures {
@@ -1263,7 +1261,12 @@ private fun MCServerOneHome(
                         terminalKeyboardController?.hide()
                     }
                 } else Modifier)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                // Pages whose own list scrolls end flush with the navigation bar (their scroller pads its own bottom);
+                // otherwise a 16dp strip of plain background shows above the bar.
+                .padding(
+                    start = 18.dp, end = 18.dp, top = 16.dp,
+                    bottom = if (tab == "home" || tab == "settings" || tab == "instances") 0.dp else 16.dp
+                ),
         verticalArrangement = Arrangement.spacedBy(if (tab == "terminal") 8.dp else 16.dp)
     ) {
         if (tab == "terminal") {
@@ -1425,7 +1428,7 @@ private fun MCServerOneHome(
                 }
             }
             Column(
-                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
             if (isDownloading) {
@@ -2067,7 +2070,7 @@ private fun MCServerOneHome(
             }
             // Only the instance cards scroll; the header, refresh and delete bar stay fixed.
             Column(
-                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
             if (instanceIds.isEmpty()) {
@@ -2400,7 +2403,7 @@ private fun MCServerOneHome(
         }
         if (tab == "settings") {
             Column(
-                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
             Card(modifier = Modifier.fillMaxWidth()) {
