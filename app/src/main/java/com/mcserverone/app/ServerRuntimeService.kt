@@ -157,33 +157,37 @@ class ServerRuntimeService : Service() {
     private var stopping = false
     @Volatile private var launched = false
     @Volatile private var forceStopRequested = false
+    @Volatile private var launchTaskActive = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                startForeground(NOTIFICATION_ID, notification("正在准备 Minecraft 服务器"))
                 val java = intent.getStringExtra(EXTRA_JAVA)?.let(::File)
                 val runtime = intent.getStringExtra(EXTRA_RUNTIME)?.let(::File)
                 val working = intent.getStringExtra(EXTRA_WORKING)?.let(::File)
                 val jar = intent.getStringExtra(EXTRA_JAR)
                 val instanceId = intent.getStringExtra(EXTRA_INSTANCE_ID)
-                ServerRuntimeState.beginSession(instanceId)
-                stopping = false
-                forceStopRequested = false
-                val xms = intent.getStringExtra(EXTRA_XMS) ?: "1024M"
-                val xmx = intent.getStringExtra(EXTRA_XMX) ?: "2048M"
-                val jvmArgs = intent.getStringExtra(EXTRA_JVM_ARGS).orEmpty()
-                val serverArgs = intent.getStringExtra(EXTRA_SERVER_ARGS) ?: "nogui"
-                if (java == null || runtime == null || working == null || jar.isNullOrBlank()) {
+                if (launchTaskActive || launched || ServerRuntimeState.process?.isAlive == true) {
+                    ServerRuntimeState.append("[MC Server One] 上一次启动或关闭流程尚未结束，请稍后再启动。")
+                } else if (java == null || runtime == null || working == null || jar.isNullOrBlank()) {
                     updateStatus("启动参数不完整")
                     stopSelf(startId)
                 } else {
+                    launchTaskActive = true
+                    forceStopRequested = false
+                    stopping = false
+                    startForeground(NOTIFICATION_ID, notification("正在准备 Minecraft 服务器"))
+                    ServerRuntimeState.beginSession(instanceId)
                     ServerRuntimeState.activeInstanceId = instanceId
                     ServerRuntimeState.statusInstanceId = instanceId
                     ServerRuntimeState.starting = true
                     ServerRuntimeState.ready = false
+                    val xms = intent.getStringExtra(EXTRA_XMS) ?: "1024M"
+                    val xmx = intent.getStringExtra(EXTRA_XMX) ?: "2048M"
+                    val jvmArgs = intent.getStringExtra(EXTRA_JVM_ARGS).orEmpty()
+                    val serverArgs = intent.getStringExtra(EXTRA_SERVER_ARGS) ?: "nogui"
                     worker.execute { launch(java, runtime, working, jar, xms, xmx, jvmArgs, serverArgs) }
                 }
             }
@@ -194,17 +198,21 @@ class ServerRuntimeService : Service() {
             ACTION_STOP -> commandWorker.execute { stopServer() }
             // Runs on its own thread: the command worker may be blocked waiting for a graceful stop.
             ACTION_KILL -> {
-                // Mark cancellation immediately, including the window before ProcessBuilder publishes the child.
-                forceStopRequested = true
-                stopping = true
-                main.post { ServerRuntimeState.stopping = true }
-                worker.execute {
-                    val child = ServerRuntimeState.process
-                    if (child != null && child.isAlive) {
-                        ServerRuntimeState.append("[MC Server One] 正在强制结束服务器进程…")
-                        child.destroyForcibly()
-                    } else {
-                        ServerRuntimeState.append("[MC Server One] 已取消尚未完成的启动流程")
+                val child = ServerRuntimeState.process
+                if (launchTaskActive || child?.isAlive == true) {
+                    if (!forceStopRequested) {
+                        forceStopRequested = true
+                        stopping = true
+                        main.post {
+                            ServerRuntimeState.stopping = true
+                            ServerRuntimeState.status = "正在强制关闭服务器…"
+                            ServerRuntimeState.append("[MC Server One] 正在取消启动流程并强制关闭服务器…")
+                        }
+                    }
+                    if (child?.isAlive == true) {
+                        worker.execute {
+                            try { child.destroyForcibly() } catch (_: Exception) { }
+                        }
                     }
                 }
             }
@@ -222,14 +230,10 @@ class ServerRuntimeService : Service() {
         jvmArgsText: String,
         serverArgsText: String
     ) {
-        if (launched || ServerRuntimeState.process?.isAlive == true) return
+        if (!launchTaskActive || launched || ServerRuntimeState.process?.isAlive == true) return
         launched = true
-        if (forceStopRequested) {
-            launched = false
-            finishForcedStop()
-            stopSelf()
-            return
-        }
+        try {
+        if (forceStopRequested) return
         if (!java.isFile || !java.canExecute()) {
             updateStatus("Java 启动文件不存在或不可执行：${java.absolutePath}")
             stopSelf()
@@ -317,12 +321,7 @@ class ServerRuntimeService : Service() {
                 .directory(working)
                 .redirectErrorStream(true)
             configureJavaEnvironment(this, builder.environment(), runtime, home, temp, isJava8) { ServerRuntimeState.append(it) }
-            if (forceStopRequested) {
-                launched = false
-                finishForcedStop()
-                stopSelf()
-                return
-            }
+            if (forceStopRequested) return
             val child = builder.start()
             ServerRuntimeState.process = child
             if (forceStopRequested) child.destroyForcibly()
@@ -386,6 +385,25 @@ class ServerRuntimeService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
+        } finally {
+            launched = false
+            launchTaskActive = false
+            if (forceStopRequested) {
+                ServerRuntimeState.process = null
+                ServerRuntimeState.input = null
+                main.post {
+                    ServerRuntimeState.running = false
+                    ServerRuntimeState.ready = false
+                    ServerRuntimeState.starting = false
+                    ServerRuntimeState.stopping = false
+                    ServerRuntimeState.activeInstanceId = null
+                    ServerRuntimeState.status = "服务器已强制关闭"
+                    ServerRuntimeState.append("[MC Server One] 服务器已强制关闭，启动状态已复位")
+                }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
     }
 
     private fun writeCommand(command: String) {
@@ -428,21 +446,6 @@ class ServerRuntimeService : Service() {
         } catch (error: InterruptedException) {
             Thread.currentThread().interrupt()
             child.destroy()
-        }
-    }
-
-    private fun finishForcedStop() {
-        launched = false
-        stopping = false
-        ServerRuntimeState.process = null
-        ServerRuntimeState.input = null
-        main.post {
-            ServerRuntimeState.running = false
-            ServerRuntimeState.ready = false
-            ServerRuntimeState.starting = false
-            ServerRuntimeState.stopping = false
-            ServerRuntimeState.activeInstanceId = null
-            ServerRuntimeState.status = "服务器已强制关闭"
         }
     }
 
