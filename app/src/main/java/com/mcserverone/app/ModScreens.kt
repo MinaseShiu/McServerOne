@@ -1,10 +1,12 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.mcserverone.app
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -93,6 +95,8 @@ internal fun ModManagerScreen(
     var searchError by remember { mutableStateOf<String?>(null) }
     var canLoadMore by remember { mutableStateOf(false) }
     var opened by remember { mutableStateOf<ModProject?>(null) }
+    var category by remember { mutableStateOf<ModCategory?>(null) }
+    var categories by remember { mutableStateOf<List<ModCategory>>(emptyList()) }
     var installedRevision by remember { mutableStateOf(0) }
 
     LaunchedEffect(treeUri, folderName) {
@@ -104,12 +108,17 @@ internal fun ModManagerScreen(
         }
     }
 
+    LaunchedEffect(source) {
+        category = null
+        categories = withContext(Dispatchers.IO) { repo.categories(source) }
+    }
+
     suspend fun runSearch(offset: Int) {
         val version = mcVersion ?: return
         loading = true
         searchError = null
         try {
-            val page = withContext(Dispatchers.IO) { repo.search(source, submittedQuery, version, loaders, offset) }
+            val page = withContext(Dispatchers.IO) { repo.search(source, submittedQuery, version, loaders, offset, category?.id) }
             if (offset == 0) results.clear()
             results.addAll(page.filter { p -> results.none { it.id == p.id } })
             canLoadMore = page.size >= 20
@@ -122,7 +131,7 @@ internal fun ModManagerScreen(
         }
     }
 
-    LaunchedEffect(source, submittedQuery, mcVersion, tab) {
+    LaunchedEffect(source, submittedQuery, mcVersion, tab, category) {
         if (tab == "browse" && opened == null) runSearch(0)
     }
 
@@ -183,7 +192,7 @@ internal fun ModManagerScreen(
         }
 
         if (tab == "installed") {
-            InstalledModsList(serverDir = serverDir, revision = installedRevision, onChanged = { installedRevision++ }, modifier = Modifier.weight(1f))
+            InstalledModsPanel(repo = repo, serverDir = serverDir, mcVersion = mcVersion, loaders = loaders, revision = installedRevision, onChanged = { installedRevision++ }, modifier = Modifier.weight(1f))
             return@Column
         }
 
@@ -217,6 +226,24 @@ internal fun ModManagerScreen(
             trailingIcon = { TextButton(onClick = { submittedQuery = queryText.trim() }) { Text("搜索") } },
             shape = MaterialTheme.shapes.large
         )
+        if (categories.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (listOf<ModCategory?>(null) + categories).forEach { c ->
+                    val chosen = category?.id == c?.id
+                    Surface(
+                        onClick = { category = c },
+                        modifier = Modifier.height(34.dp),
+                        shape = RoundedCornerShape(17.dp),
+                        color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                            Text(c?.label ?: "全部类型", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
         searchError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         if (source == ModSource.CURSEFORGE) {
             Text("CurseForge 无法区分仅客户端模组，安装前请确认模组支持服务端。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -445,49 +472,177 @@ private fun ModDetailPage(
     }
 }
 
+private data class InstalledRow(val fileName: String, val record: InstalledModRecord?)
+
 @Composable
-private fun InstalledModsList(serverDir: File?, revision: Int, onChanged: () -> Unit, modifier: Modifier = Modifier) {
-    var rows by remember { mutableStateOf<List<Pair<String, String?>>>(emptyList()) }
-    var pendingDelete by remember { mutableStateOf<String?>(null) }
+private fun InstalledModsPanel(
+    repo: ModRepository,
+    serverDir: File?,
+    mcVersion: String,
+    loaders: List<String>,
+    revision: Int,
+    onChanged: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    var rows by remember { mutableStateOf<List<InstalledRow>>(emptyList()) }
+    val updates = remember { mutableStateMapOf<String, ModUpdate>() }
+    val selected = remember { mutableStateListOf<String>() }
+    var selectMode by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf(0f) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = selectMode) { selectMode = false; selected.clear() }
+
     LaunchedEffect(serverDir, revision) {
         val dir = serverDir ?: return@LaunchedEffect
         rows = withContext(Dispatchers.IO) {
             val records = readInstalledMods(dir).associateBy { it.fileName }
             File(dir, "mods").listFiles { f -> f.isFile && f.name.endsWith(".jar", ignoreCase = true) }
                 .orEmpty().sortedBy { it.name.lowercase() }
-                .map { it.name to records[it.name]?.title }
+                .map { InstalledRow(it.name, records[it.name]) }
+        }
+        selected.removeAll { name -> rows.none { it.fileName == name } }
+        updates.keys.toList().forEach { key -> if (rows.none { it.fileName == key }) updates.remove(key) }
+    }
+
+    suspend fun checkUpdates() {
+        checking = true
+        message = null
+        try {
+            val found = withContext(Dispatchers.IO) {
+                rows.mapNotNull { r -> r.record?.let { rec -> runCatching { repo.checkUpdate(rec, mcVersion, loaders) }.getOrNull() } }
+            }
+            updates.clear()
+            found.forEach { updates[it.record.fileName] = it }
+            message = if (found.isEmpty()) "所有可检查的模组都是最新的。" else "发现 ${found.size} 个可更新的模组。"
+        } finally {
+            checking = false
         }
     }
-    if (rows.isEmpty()) {
-        Text("mods 目录里还没有模组。", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
-        return
-    }
-    LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(rows, key = { it.first }) { (file, title) ->
-            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
-                Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(title ?: file, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                        Text(if (title != null) file else "手动添加", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    LaunchedEffect(rows.size, revision) { if (rows.any { it.record != null } && updates.isEmpty()) checkUpdates() }
+
+    fun runUpdates(targets: List<ModUpdate>) {
+        val dir = serverDir ?: return
+        if (targets.isEmpty() || busy) return
+        busy = true
+        message = null
+        scope.launch {
+            var done = 0
+            val failed = mutableListOf<String>()
+            try {
+                withContext(Dispatchers.IO) {
+                    targets.forEach { u ->
+                        try {
+                            repo.applyUpdate(u, dir, mcVersion, loaders) { text, p -> status = "更新 ${done + 1}/${targets.size}：$text"; progress = p }
+                            done++
+                        } catch (e: Exception) {
+                            failed.add("${u.record.title}：${e.message ?: "失败"}")
+                        }
                     }
-                    TextButton(onClick = { pendingDelete = file }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }
+            } finally {
+                busy = false
+                status = null
+                selectMode = false
+                selected.clear()
+                updates.clear()
+                message = "已更新 $done 个模组" + if (failed.isEmpty()) "。" else "，${failed.size} 个失败：\n" + failed.joinToString("\n")
+                onChanged()
+            }
+        }
+    }
+
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (selectMode) {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("已选 ${selected.size} 项", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = { if (selected.size == rows.size) selected.clear() else { selected.clear(); selected.addAll(rows.map { it.fileName }) } }, enabled = !busy) { Text("全选") }
+                    TextButton(onClick = { runUpdates(selected.mapNotNull { updates[it] }) }, enabled = !busy && selected.any { it in updates }) { Text("更新") }
+                    // Delete sits left of Cancel, same as the server list's delete mode.
+                    TextButton(onClick = { confirmDelete = true }, enabled = !busy && selected.isNotEmpty()) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { selectMode = false; selected.clear() }, enabled = !busy) { Text("取消") }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { scope.launch { checkUpdates() } }, enabled = !checking && !busy, modifier = Modifier.weight(1f)) {
+                    Text(if (checking) "检查中…" else "检查更新")
+                }
+                Button(onClick = { runUpdates(updates.values.toList()) }, enabled = updates.isNotEmpty() && !busy, modifier = Modifier.weight(1f)) {
+                    Text("更新全部（${updates.size}）")
+                }
+                OutlinedButton(onClick = { selectMode = true }, enabled = rows.isNotEmpty() && !busy) { Text("多选") }
+            }
+        }
+        if (busy) {
+            status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        }
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+        if (rows.isEmpty()) {
+            Text("mods 目录里还没有模组。", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(rows, key = { it.fileName }) { row ->
+                val isSelected = row.fileName in selected
+                val update = updates[row.fileName]
+                Surface(
+                    modifier = Modifier.fillMaxWidth().combinedClickable(
+                        onClick = {
+                            if (selectMode) { if (isSelected) selected.remove(row.fileName) else selected.add(row.fileName) }
+                        },
+                        onLongClick = {
+                            if (!busy) { selectMode = true; if (!isSelected) selected.add(row.fileName) }
+                        }
+                    ),
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (selectMode) Checkbox(checked = isSelected, onCheckedChange = { if (it) selected.add(row.fileName) else selected.remove(row.fileName) })
+                        else Spacer(Modifier.width(4.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(row.record?.title ?: row.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (row.record != null) row.fileName else "手动添加，无法检查更新",
+                                style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (update != null) Text("可更新 → ${update.latest.versionNumber}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (!selectMode) {
+                            if (update != null) TextButton(onClick = { runUpdates(listOf(update)) }, enabled = !busy) { Text("更新") }
+                            TextButton(onClick = { selected.clear(); selected.add(row.fileName); confirmDelete = true }, enabled = !busy) {
+                                Text("删除", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
                 }
             }
         }
     }
-    pendingDelete?.let { file ->
+    if (confirmDelete) {
         AlertDialog(
-            onDismissRequest = { pendingDelete = null },
+            onDismissRequest = { confirmDelete = false; if (!selectMode) selected.clear() },
             title = { Text("删除模组") },
-            text = { Text("确定删除 $file 吗？被它依赖的其他模组可能无法启动。") },
+            text = { Text("确定删除选中的 ${selected.size} 个模组吗？被它们依赖的其他模组可能无法启动。") },
             confirmButton = {
                 TextButton(onClick = {
-                    serverDir?.let { removeInstalledMod(it, file) }
-                    pendingDelete = null
+                    serverDir?.let { dir -> selected.toList().forEach { removeInstalledMod(dir, it) } }
+                    selected.clear()
+                    selectMode = false
+                    confirmDelete = false
                     onChanged()
-                }) { Text("删除") }
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { confirmDelete = false; if (!selectMode) selected.clear() }) { Text("取消") } }
         )
     }
 }

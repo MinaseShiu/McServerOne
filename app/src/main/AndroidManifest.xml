@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application
         android:allowBackup="false"
         android:allowNativeHeapPointerTagging="false"
@@ -21,6 +22,10 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <service
             android:name=".ServerRuntimeService"
+            android:enabled="true"
+            android:exported="false" />
+        <service
+            android:name=".InstallKeepAliveService"
             android:enabled="true"
             android:exported="false" />
         <activity

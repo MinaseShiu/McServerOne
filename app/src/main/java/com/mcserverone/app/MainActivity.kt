@@ -268,6 +268,36 @@ private fun MCServerOneHome(
     var preloadRevision by remember { mutableStateOf(0) }
     // One entry per instance with a core install running; several can run in parallel.
     val downloads = remember { androidx.compose.runtime.mutableStateMapOf<String, InstallProgress>() }
+    // Keep the process alive while cores download, and ask once per launch for unrestricted background use.
+    LaunchedEffect(downloads.size) {
+        if (downloads.isNotEmpty()) InstallKeepAliveService.start(context, downloads.size) else InstallKeepAliveService.stop(context)
+    }
+    var showBackgroundDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(2500)
+        if (!BackgroundAccess.isUnrestricted(context) && !preferences.getBoolean("background_prompt_never", false)) showBackgroundDialog = true
+    }
+    if (showBackgroundDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackgroundDialog = false },
+            title = { Text("允许后台无限制运行") },
+            text = {
+                Text(
+                    "服务器运行和核心下载需要在后台持续工作。系统默认会在后台冻结或结束应用，导致服务器被杀或下载中断。\n\n" +
+                        "请点击“去设置”并选择“允许”；国产 ROM 还请在“应用详情”里打开自启动、关联启动，并把电池策略设为“无限制”。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showBackgroundDialog = false; BackgroundAccess.requestUnrestricted(context) }) { Text("去设置") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { showBackgroundDialog = false; BackgroundAccess.openAppDetails(context) }) { Text("应用详情") }
+                    TextButton(onClick = { showBackgroundDialog = false; preferences.edit().putBoolean("background_prompt_never", true).apply() }) { Text("不再提醒") }
+                }
+            }
+        )
+    }
     fun versionFor(id: String): String? {
         preloadRevision
         downloads[id]?.version?.let { return it } // the version being installed decides Java while downloading
@@ -1274,6 +1304,25 @@ private fun MCServerOneHome(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+            if (ServerRuntimeState.activeInstanceId == selectedInstanceId && ServerRuntimeState.running && ServerRuntimeState.startedAtMs > 0L) {
+                var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(ServerRuntimeState.startedAtMs) {
+                    while (true) { nowMs = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) }
+                }
+                val uptime = ((nowMs - ServerRuntimeState.startedAtMs) / 1000).coerceAtLeast(0)
+                val uptimeText = "%02d:%02d:%02d".format(uptime / 3600, (uptime % 3600) / 60, uptime % 60)
+                val ramText = ServerRuntimeState.rssMb.let { if (it >= 1024) "%.2f GB".format(it / 1024.0) else "$it MB" }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("CPU" to "%.0f%%".format(ServerRuntimeState.cpuPercent), "内存" to ramText, "运行时间" to uptimeText).forEach { (label, value) ->
+                        Surface(Modifier.weight(1f), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
             if (isDownloading) {
                 // Fixed height, one line per text and no installer log lines: nothing here changes size.
                 val names = downloads.keys.sorted().joinToString("、") { preferences.getString("instance_name_$it", it) ?: it }

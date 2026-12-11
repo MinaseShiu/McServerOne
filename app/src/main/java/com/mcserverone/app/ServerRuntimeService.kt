@@ -35,6 +35,10 @@ internal object ServerRuntimeState {
     /** Instance that owns the currently displayed console buffer. */
     var logsInstanceId by mutableStateOf<String?>(null)
     var logs by mutableStateOf<List<String>>(emptyList())
+    /** Live figures of the Java process, sampled every 2 s while it runs. */
+    var startedAtMs by mutableStateOf(0L)
+    var cpuPercent by mutableStateOf(0f)
+    var rssMb by mutableStateOf(0)
     @Volatile var process: Process? = null
     @Volatile var input: BufferedWriter? = null
 
@@ -91,6 +95,56 @@ class ServerRuntimeService : Service() {
     private fun isServerReadyLine(line: String): Boolean = line.contains("For help, type \"help\"")
 
     private fun memoryToMb(value: String): Int? = parseMemoryMb(value)
+
+    private fun pidOf(child: Process): Int? = try {
+        (Process::class.java.getMethod("pid").invoke(child) as Long).toInt()
+    } catch (_: Exception) {
+        try {
+            child.javaClass.getDeclaredField("pid").let { it.isAccessible = true; it.getInt(child) }
+        } catch (_: Exception) { null }
+    }
+
+    /** Reads CPU time and resident memory of the server process from /proc; this app owns the process, so it is readable. */
+    private fun startStatsSampler(child: Process) {
+        val pid = pidOf(child) ?: return
+        worker.execute {
+            val ticksPerSecond = try { android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK).toDouble() } catch (_: Exception) { 100.0 }
+            val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+            var lastTicks = -1L
+            var lastAt = 0L
+            while (child.isAlive) {
+                try {
+                    val stat = File("/proc/$pid/stat").readText()
+                    val fields = stat.substring(stat.lastIndexOf(')') + 2).split(' ')
+                    val ticks = fields[11].toLong() + fields[12].toLong()
+                    val now = System.nanoTime()
+                    var cpu = ServerRuntimeState.cpuPercent
+                    if (lastTicks >= 0 && now > lastAt) {
+                        val cpuSeconds = (ticks - lastTicks) / ticksPerSecond
+                        val wallSeconds = (now - lastAt) / 1_000_000_000.0
+                        cpu = ((cpuSeconds / wallSeconds) * 100.0 / cores).toFloat().coerceIn(0f, 100f)
+                    }
+                    lastTicks = ticks
+                    lastAt = now
+                    val rssKb = File("/proc/$pid/status").useLines { lines ->
+                        lines.firstOrNull { it.startsWith("VmRSS:") }?.filter { it.isDigit() }?.toLongOrNull() ?: 0L
+                    }
+                    main.post {
+                        ServerRuntimeState.cpuPercent = cpu
+                        ServerRuntimeState.rssMb = (rssKb / 1024).toInt()
+                    }
+                } catch (_: Exception) {
+                    // The process may be gone or /proc may be restricted; keep the last values.
+                }
+                try { Thread.sleep(2000) } catch (_: InterruptedException) { break }
+            }
+            main.post {
+                ServerRuntimeState.cpuPercent = 0f
+                ServerRuntimeState.rssMb = 0
+                ServerRuntimeState.startedAtMs = 0L
+            }
+        }
+    }
     // The server process blocks its worker for as long as it runs, so console input and stop commands
     // use their own single thread. That also keeps commands in the order they were sent.
     private val worker = Executors.newCachedThreadPool()
@@ -239,6 +293,8 @@ class ServerRuntimeService : Service() {
             val child = builder.start()
             ServerRuntimeState.process = child
             ServerRuntimeState.input = BufferedWriter(OutputStreamWriter(child.outputStream, Charsets.UTF_8))
+            main.post { ServerRuntimeState.startedAtMs = System.currentTimeMillis() }
+            startStatsSampler(child)
             main.post {
                 ServerRuntimeState.ready = false
                 ServerRuntimeState.running = true

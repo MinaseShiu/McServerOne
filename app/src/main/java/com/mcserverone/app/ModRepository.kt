@@ -39,6 +39,17 @@ internal data class ModFileVersion(
     val published: String
 )
 
+internal data class ModCategory(val id: String, val label: String)
+
+internal data class ModUpdate(val record: InstalledModRecord, val latest: ModFileVersion)
+
+private val MODRINTH_CATEGORY_LABELS = mapOf(
+    "adventure" to "冒险", "cursed" to "诅咒", "decoration" to "装饰", "economy" to "经济", "equipment" to "装备",
+    "food" to "食物", "game-mechanics" to "游戏机制", "library" to "前置库", "magic" to "魔法", "management" to "管理",
+    "minigame" to "小游戏", "mobs" to "生物", "optimization" to "优化", "social" to "社交", "storage" to "存储",
+    "technology" to "科技", "transportation" to "交通", "utility" to "实用", "worldgen" to "世界生成"
+)
+
 internal data class ModPlanEntry(val project: ModProject?, val version: ModFileVersion)
 
 internal data class ModPlan(
@@ -114,19 +125,41 @@ internal class ModRepository(private val curseForgeKey: String) {
 
     // ---------- search ----------
 
-    fun search(source: ModSource, query: String, mcVersion: String, loaders: List<String>, offset: Int, limit: Int = 20): List<ModProject> =
+    /** Mod types the user can filter by (Modrinth categories / CurseForge sub-categories of "Mods"). */
+    fun categories(source: ModSource): List<ModCategory> = try {
         when (source) {
-            ModSource.MODRINTH -> searchModrinth(query, mcVersion, loaders, offset, limit)
-            ModSource.CURSEFORGE -> searchCurseForge(query, mcVersion, loaders, offset, limit)
+            ModSource.MODRINTH -> {
+                val array = JSONArray(get("https://api.modrinth.com/v2/tag/category"))
+                (0 until array.length()).map { array.getJSONObject(it) }
+                    .filter { it.optString("project_type") == "mod" }
+                    .map { ModCategory(it.getString("name"), MODRINTH_CATEGORY_LABELS[it.getString("name")] ?: it.getString("name")) }
+            }
+            ModSource.CURSEFORGE -> {
+                val data = cfGet("/categories?gameId=432&classId=6").optJSONArray("data")
+                (0 until (data?.length() ?: 0)).map { data!!.getJSONObject(it) }
+                    .filter { !it.optBoolean("isClass") }
+                    .map { ModCategory(it.get("id").toString(), it.optString("name")) }
+                    .sortedBy { it.label }
+            }
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    fun search(source: ModSource, query: String, mcVersion: String, loaders: List<String>, offset: Int, category: String? = null, limit: Int = 20): List<ModProject> =
+        when (source) {
+            ModSource.MODRINTH -> searchModrinth(query, mcVersion, loaders, offset, limit, category)
+            ModSource.CURSEFORGE -> searchCurseForge(query, mcVersion, loaders, offset, limit, category)
         }
 
-    private fun searchModrinth(query: String, mcVersion: String, loaders: List<String>, offset: Int, limit: Int): List<ModProject> {
+    private fun searchModrinth(query: String, mcVersion: String, loaders: List<String>, offset: Int, limit: Int, category: String?): List<ModProject> {
         val facets = JSONArray()
             .put(JSONArray().put("project_type:mod"))
             .put(JSONArray().put("versions:$mcVersion"))
             .put(JSONArray(loaders.map { "categories:$it" }))
             // Server-side support must not be "unsupported", so client-only mods are hidden.
             .put(JSONArray().put("server_side:required").put("server_side:optional"))
+        if (category != null) facets.put(JSONArray().put("categories:$category"))
         val index = if (query.isBlank()) "downloads" else "relevance"
         val url = "https://api.modrinth.com/v2/search?query=${enc(query)}&limit=$limit&offset=$offset&index=$index&facets=${enc(facets.toString())}"
         val hits = JSONObject(get(url)).optJSONArray("hits") ?: return emptyList()
@@ -136,12 +169,12 @@ internal class ModRepository(private val curseForgeKey: String) {
         }
     }
 
-    private fun searchCurseForge(query: String, mcVersion: String, loaders: List<String>, offset: Int, limit: Int): List<ModProject> {
+    private fun searchCurseForge(query: String, mcVersion: String, loaders: List<String>, offset: Int, limit: Int, category: String?): List<ModProject> {
         val result = LinkedHashMap<String, ModProject>()
         for (loader in loaders) {
             val type = cfLoaderType(loader) ?: continue
             val path = "/mods/search?gameId=432&classId=6&gameVersion=${enc(mcVersion)}&modLoaderType=$type" +
-                "&searchFilter=${enc(query)}&sortField=2&sortOrder=desc&index=$offset&pageSize=$limit"
+                "&searchFilter=${enc(query)}&sortField=2&sortOrder=desc&index=$offset&pageSize=$limit" + (category?.let { "&categoryId=$it" } ?: "")
             val data = cfGet(path).optJSONArray("data") ?: continue
             for (i in 0 until data.length()) {
                 val m = data.getJSONObject(i)
@@ -313,6 +346,34 @@ internal class ModRepository(private val curseForgeKey: String) {
             optional.add(ModPlanEntry(projectInfo(source, depId), rec))
         }
         return ModPlan(main, required, optional, warnings)
+    }
+
+    // ---------- updates ----------
+
+    /** Newer recommended file for an installed mod, or null when it is current or cannot be checked. */
+    fun checkUpdate(record: InstalledModRecord, mcVersion: String, loaders: List<String>): ModUpdate? {
+        val source = ModSource.values().firstOrNull { it.name == record.source } ?: return null
+        if (source == ModSource.CURSEFORGE && !curseForgeAvailable) return null
+        val list = versionsFor(source, record.projectId, mcVersion, loaders)
+        val latest = recommended(list) ?: return null
+        if (latest.versionId == record.versionId) return null
+        val installedIndex = list.indexOfFirst { it.versionId == record.versionId }
+        val latestIndex = list.indexOf(latest)
+        return if (installedIndex < 0 || latestIndex < installedIndex) ModUpdate(record, latest) else null
+    }
+
+    /** Installs the new file (plus any new required dependencies), then removes the old file. */
+    fun applyUpdate(update: ModUpdate, serverDir: File, mcVersion: String, loaders: List<String>, onProgress: (String, Float) -> Unit) {
+        val plan = buildPlan(update.latest, mcVersion, loaders, installedModKeys(serverDir))
+        val queue = listOf(ModPlanEntry(null, update.latest)) + plan.required
+        val modsDir = File(serverDir, "mods")
+        queue.forEachIndexed { index, entry ->
+            onProgress("正在下载 ${index + 1}/${queue.size}：${entry.version.fileName}", 0f)
+            download(entry.version, modsDir) { onProgress("正在下载 ${index + 1}/${queue.size}：${entry.version.fileName}", it) }
+            val title = if (index == 0) update.record.title else (entry.project?.title ?: entry.version.fileName)
+            recordInstalledMod(serverDir, InstalledModRecord(entry.version.source.name, entry.version.projectId, entry.version.versionId, title, entry.version.fileName))
+        }
+        if (update.record.fileName != update.latest.fileName) File(modsDir, File(update.record.fileName).name).delete()
     }
 
     // ---------- download ----------
