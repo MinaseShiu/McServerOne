@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit
 internal object ServerRuntimeState {
     var running by mutableStateOf(false)
     var starting by mutableStateOf(false)
+    var stopping by mutableStateOf(false)
     /** True once the server printed its "Done ... For help, type "help"" line, i.e. it accepts players. */
     var ready by mutableStateOf(false)
     val isStarting: Boolean get() = starting || (running && !ready)
@@ -69,6 +70,7 @@ internal object ServerRuntimeState {
         logs = emptyList()
         logsInstanceId = instanceId
         statusInstanceId = instanceId
+        stopping = false
         status = "正在准备启动服务器…"
     }
 
@@ -167,6 +169,7 @@ class ServerRuntimeService : Service() {
                 val jar = intent.getStringExtra(EXTRA_JAR)
                 val instanceId = intent.getStringExtra(EXTRA_INSTANCE_ID)
                 ServerRuntimeState.beginSession(instanceId)
+                stopping = false
                 val xms = intent.getStringExtra(EXTRA_XMS) ?: "1024M"
                 val xmx = intent.getStringExtra(EXTRA_XMX) ?: "2048M"
                 val jvmArgs = intent.getStringExtra(EXTRA_JVM_ARGS).orEmpty()
@@ -192,6 +195,7 @@ class ServerRuntimeService : Service() {
                 val child = ServerRuntimeState.process
                 if (child != null && child.isAlive) {
                     stopping = true
+                    main.post { ServerRuntimeState.stopping = true }
                     ServerRuntimeState.append("[MC Server One] 已强制结束服务器进程")
                     child.destroyForcibly()
                 }
@@ -334,6 +338,7 @@ class ServerRuntimeService : Service() {
                 ServerRuntimeState.running = false
                 ServerRuntimeState.ready = false
                 ServerRuntimeState.starting = false
+                ServerRuntimeState.stopping = false
                 ServerRuntimeState.status = if (stopping) "服务器已停止" else "服务器进程已退出（代码 $exitCode）"
                 ServerRuntimeState.append("[MC Server One] 进程退出，代码：$exitCode")
             }
@@ -341,6 +346,7 @@ class ServerRuntimeService : Service() {
             updateStatus("启动失败：${error.message ?: error.javaClass.simpleName}")
             main.post { ServerRuntimeState.append("[启动错误] ${error.stackTraceToString()}") }
         } finally {
+            stopping = false
             releaseLocks()
             ServerRuntimeState.process = null
             ServerRuntimeState.input = null
@@ -348,6 +354,7 @@ class ServerRuntimeService : Service() {
                 ServerRuntimeState.running = false
                 ServerRuntimeState.ready = false
                 ServerRuntimeState.starting = false
+                ServerRuntimeState.stopping = false
                 ServerRuntimeState.activeInstanceId = null
             }
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -377,11 +384,18 @@ class ServerRuntimeService : Service() {
             return
         }
         stopping = true
-        updateStatus("正在发送 stop 指令…")
+        main.post {
+            ServerRuntimeState.stopping = true
+            ServerRuntimeState.status = "正在发送 stop 指令…"
+            ServerRuntimeState.append("[MC Server One] 正在发送 stop 指令…")
+        }
         writeCommand("stop")
         try {
             if (!child.waitFor(20, TimeUnit.SECONDS)) {
-                updateStatus("服务器未及时响应，正在结束进程…")
+                main.post {
+                    ServerRuntimeState.status = "服务器未及时响应，正在结束进程…"
+                    ServerRuntimeState.append("[MC Server One] 服务器未及时响应，正在结束进程…")
+                }
                 child.destroy()
                 if (!child.waitFor(5, TimeUnit.SECONDS)) child.destroyForcibly()
             }
