@@ -633,8 +633,13 @@ private fun MCServerOneHome(
                                     .remove("instance_folder_$id").apply()
                             }
                             sync.instances.filter { it.id in sync.addedIds }.forEach { item ->
+                                val recoveredName = withContext(Dispatchers.IO) {
+                                    val root = DocumentFile.fromTreeUri(context, tree)
+                                    val folder = root?.findFile("MC Server One")?.findFile("servers")?.findFile(item.folderName)
+                                    folder?.let { readInstanceDisplayName(context, it) }
+                                } ?: item.folderName
                                 preferences.edit().putString("instance_folder_${item.id}", item.folderName)
-                                    .putString("instance_name_${item.id}", item.folderName).apply()
+                                    .putString("instance_name_${item.id}", recoveredName).apply()
                             }
 
                             val updatedIds = sync.instances.map { it.id }
@@ -920,8 +925,13 @@ private fun MCServerOneHome(
                                 .remove("instance_folder_$id").apply()
                         }
                         sync.instances.filter { it.id in sync.addedIds }.forEach { item ->
+                            val recoveredName = withContext(Dispatchers.IO) {
+                                val root = DocumentFile.fromTreeUri(context, uri)
+                                val folder = root?.findFile("MC Server One")?.findFile("servers")?.findFile(item.folderName)
+                                folder?.let { readInstanceDisplayName(context, it) }
+                            } ?: item.folderName
                             preferences.edit().putString("instance_folder_${item.id}", item.folderName)
-                                .putString("instance_name_${item.id}", item.folderName).apply()
+                                .putString("instance_name_${item.id}", recoveredName).apply()
                         }
                         val finalIds = sync.instances.map { it.id }
                         val activeId = previousSelected?.takeIf { it in finalIds } ?: sync.selectedId.orEmpty()
@@ -2626,13 +2636,31 @@ private fun MCServerOneHome(
                             instanceIds.any { it != targetId && (preferences.getString("instance_name_$it", it) ?: it).equals(cleanName, true) } ->
                                 Toast.makeText(context, "实例名称不能与其他实例重复", Toast.LENGTH_SHORT).show()
                             else -> {
-                                preferences.edit().putString("instance_name_$targetId", cleanName).apply()
-                                if (selectedInstanceId == targetId) instanceName = cleanName
-                                if (configInstanceId == targetId) renameInstanceDraft = cleanName
-                                status = "实例已重命名为：$cleanName"
-                                Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
-                                showRenameInstanceDialog = false
-                                renameTargetInstanceId = null
+                                scope.launch {
+                                    isCheckingDirectory = true
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            val root = selectedTreeUri?.let { DocumentFile.fromTreeUri(context, it) }
+                                                ?: throw IOException("无法访问服务器存储位置")
+                                            val folderName = preferences.getString("instance_folder_$targetId", targetId) ?: targetId
+                                            val serverFolder = root.findFile("MC Server One")?.findFile("servers")?.findFile(folderName)
+                                                ?: throw IOException("找不到实例文件夹：$folderName")
+                                            writeInstanceDisplayName(context, serverFolder, targetId, cleanName)
+                                        }
+                                        preferences.edit().putString("instance_name_$targetId", cleanName).apply()
+                                        if (selectedInstanceId == targetId) instanceName = cleanName
+                                        if (configInstanceId == targetId) renameInstanceDraft = cleanName
+                                        status = "实例已重命名为：$cleanName"
+                                        Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                                        showRenameInstanceDialog = false
+                                        renameTargetInstanceId = null
+                                    } catch (error: Exception) {
+                                        status = "重命名失败：" + (error.message ?: "无法写入实例信息")
+                                        Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        isCheckingDirectory = false
+                                    }
+                                }
                             }
                         }
                     }) { Text("保存") }
@@ -3276,6 +3304,8 @@ private suspend fun downloadSelectedServer(
         )
         val metadata = JSONObject().apply {
             put("schemaVersion", 1)
+            put("instanceId", instanceId)
+            put("displayName", preferences.getString("instance_name_$instanceId", instanceId) ?: instanceId)
             put("core", selectedCore)
             put("minecraftVersion", version)
             if (selectedCore == "Paper") put("build", buildId)
@@ -3735,6 +3765,31 @@ private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: Str
         "# 请阅读 Minecraft EULA：https://aka.ms/MinecraftEULA\neula=false\n")
     writeTextFile(context, serverFolder, "server.properties",
         "motd=MC Server One\nserver-port=25565\nmax-players=20\nonline-mode=true\n")
+    writeInstanceDisplayName(context, serverFolder, instanceId, displayName)
+}
+
+private fun readInstanceDisplayName(context: Context, serverFolder: DocumentFile): String? {
+    val file = serverFolder.findFile("server-info.json") ?: return null
+    return runCatching {
+        context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use {
+            JSONObject(it.readText()).optString("displayName").trim().takeIf(String::isNotEmpty)
+        }
+    }.getOrNull()
+}
+
+@Throws(IOException::class)
+private fun writeInstanceDisplayName(context: Context, serverFolder: DocumentFile, instanceId: String, displayName: String) {
+    val metadata = serverFolder.findFile("server-info.json")?.let { file ->
+        runCatching {
+            context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                JSONObject(it.readText())
+            }
+        }.getOrNull()
+    } ?: JSONObject()
+    metadata.put("schemaVersion", maxOf(1, metadata.optInt("schemaVersion", 1)))
+    metadata.put("instanceId", instanceId)
+    metadata.put("displayName", displayName)
+    writeServerInfo(context, serverFolder, metadata.toString(2))
 }
 
 private fun renameServerInstance(context: Context, treeUri: Uri, instanceId: String, oldFolderName: String, newFolderName: String) {
