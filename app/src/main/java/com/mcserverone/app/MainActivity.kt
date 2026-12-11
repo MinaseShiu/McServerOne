@@ -1395,7 +1395,13 @@ private fun MCServerOneHome(
                                 Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
                                 val serverOnline = ServerRuntimeState.isOnline
                                 // Escape hatch while the server is still starting (Stop is greyed out) or a restart hangs.
-                                if ((serverBusy && !serverOnline) || (restartPending && ServerRuntimeState.running)) {
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = (serverBusy && !serverOnline) || (restartPending && ServerRuntimeState.running),
+                                    enter = androidx.compose.animation.fadeIn(tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                        androidx.compose.animation.expandHorizontally(tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
+                                    exit = androidx.compose.animation.fadeOut(tween(160)) +
+                                        androidx.compose.animation.shrinkHorizontally(tween(160))
+                                ) {
                                     OutlinedButton(
                                         onClick = { context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_KILL)) },
                                         modifier = Modifier.height(34.dp),
@@ -1424,8 +1430,10 @@ private fun MCServerOneHome(
                                     androidx.compose.animation.AnimatedContent(
                                         targetState = serverBusy,
                                         transitionSpec = {
-                                            (androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.scaleIn(initialScale = 0.7f, animationSpec = tween(180))) togetherWith
-                                                (androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(targetScale = 0.7f, animationSpec = tween(120)))
+                                            (androidx.compose.animation.fadeIn(tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                                androidx.compose.animation.slideInVertically(tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 3 }) togetherWith
+                                                (androidx.compose.animation.fadeOut(tween(150)) +
+                                                    androidx.compose.animation.slideOutVertically(tween(150)) { -it / 4 })
                                         },
                                         label = "start-stop-content"
                                     ) { busy ->
@@ -1579,7 +1587,13 @@ private fun MCServerOneHome(
                                     }
                                 }
                             }
-                            OutlinedButton(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    configInstanceId = selectedInstanceId
+                                    selectedTab = "detail"
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Text("管理当前实例")
                             }
                         }
