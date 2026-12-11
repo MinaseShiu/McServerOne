@@ -1460,17 +1460,18 @@ private fun MCServerOneHome(
                                     startCurrentServer()
                                     while (startPending && !ServerRuntimeState.isOnline) kotlinx.coroutines.delay(150)
                                     while (ServerRuntimeState.running && !ServerRuntimeState.isOnline) kotlinx.coroutines.delay(150)
-                                    if (ServerRuntimeState.isOnline) restartPending = false
+                                    restartPending = false
                                 }
                             }
                             val startStopLabel = when {
                                 stopPending -> "停止中"
+                                restartPending && !serverOnline -> "启动中"
                                 serverOnline -> "停止"
                                 startPending || serverStarting || (serverBusy && !serverOnline) -> "启动中"
                                 else -> "启动"
                             }
-                            val showForceClose = (serverStarting || (restartPending && serverBusy)) && !stopPending
-                            val showRestart = serverOnline || (restartPending && serverBusy)
+                            val showForceClose = (startPending || serverStarting || restartPending) && !stopPending
+                            val showRestart = serverOnline || restartPending
                             Row(
                                 modifier = Modifier.fillMaxWidth().animateContentSize(
                                     tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
