@@ -981,9 +981,12 @@ private fun MCServerOneHome(
         }
     }
     var startPending by remember { mutableStateOf(false) }
+    var startRequestSent by remember { mutableStateOf(false) }
+    var startStatusBeforeDispatch by remember { mutableStateOf("") }
     var stopPending by remember { mutableStateOf(false) }
     val startCurrentServer = {
         startPending = true
+        startRequestSent = false
         val tree = selectedTreeUri
         val jarName = detectedJarName
         if (tree == null || jarName.isNullOrBlank()) {
@@ -1040,7 +1043,9 @@ private fun MCServerOneHome(
                             putExtra(ServerRuntimeService.EXTRA_JVM_ARGS, preferences.getString("jvm_args_$selectedInstanceId", "") ?: "")
                             putExtra(ServerRuntimeService.EXTRA_SERVER_ARGS, preferences.getString("server_args_$selectedInstanceId", "nogui") ?: "nogui")
                         }
+                        startStatusBeforeDispatch = ServerRuntimeState.status
                         ContextCompat.startForegroundService(context, intent)
+                        startRequestSent = true
                     } else {
                         pendingServerDirectory = directory
                         pendingServerJar = jarName
@@ -1057,15 +1062,18 @@ private fun MCServerOneHome(
         }
     }
 
-    LaunchedEffect(startPending, ServerRuntimeState.activeInstanceId, ServerRuntimeState.running, ServerRuntimeState.starting, ServerRuntimeState.ready, ServerRuntimeState.process) {
-        if (startPending) {
+    LaunchedEffect(startPending, startRequestSent, ServerRuntimeState.activeInstanceId, ServerRuntimeState.running, ServerRuntimeState.starting, ServerRuntimeState.ready, ServerRuntimeState.process, ServerRuntimeState.status) {
+        if (startPending && startRequestSent) {
             if (ServerRuntimeState.isOnline && ServerRuntimeState.activeInstanceId == selectedInstanceId) {
                 startPending = false
+                startRequestSent = false
             } else if (!ServerRuntimeState.running && !ServerRuntimeState.starting &&
                 ServerRuntimeState.process?.isAlive != true &&
                 ServerRuntimeState.statusInstanceId == selectedInstanceId &&
+                ServerRuntimeState.status != startStatusBeforeDispatch &&
                 !ServerRuntimeState.status.contains("正在准备")) {
                 startPending = false
+                startRequestSent = false
             }
         }
     }
