@@ -70,11 +70,11 @@ import java.net.URLEncoder
 import java.util.UUID
 import java.io.IOException
 
-private fun isServerInstanceLocked(instanceId: String): Boolean =
+internal fun isServerInstanceLocked(instanceId: String): Boolean =
     ServerRuntimeState.activeInstanceId == instanceId &&
         (ServerRuntimeState.running || ServerRuntimeState.starting || ServerRuntimeState.process?.isAlive == true)
 
-private fun locateInstanceFolder(context: Context, treeUri: Uri, folderName: String): DocumentFile {
+internal fun locateInstanceFolder(context: Context, treeUri: Uri, folderName: String): DocumentFile {
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问服务器存储位置")
     val app = root.findFile("MC Server One") ?: throw IOException("找不到 MC Server One 目录")
     val servers = app.findFile("servers") ?: throw IOException("找不到 servers 目录")
@@ -91,13 +91,13 @@ private fun resolveChildDirectory(root: DocumentFile, segments: List<String>): D
     return current
 }
 
-private fun readDocumentText(context: Context, file: DocumentFile): String {
+internal fun readDocumentText(context: Context, file: DocumentFile): String {
     if (file.length() > 1024L * 1024L) throw IOException("文件超过 1 MB，暂不支持在应用内编辑")
     return context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
         ?: throw IOException("无法读取文件")
 }
 
-private fun resolveMinecraftPlayerUuid(context: Context, root: DocumentFile, playerName: String): String {
+internal fun resolveMinecraftPlayerUuid(context: Context, root: DocumentFile, playerName: String): String {
     val onlineMode = root.findFile("server.properties")?.let { file ->
         runCatching {
             readDocumentText(context, file).lineSequence()
@@ -125,7 +125,7 @@ private fun resolveMinecraftPlayerUuid(context: Context, root: DocumentFile, pla
     }
 }
 
-private fun writeDocumentText(context: Context, file: DocumentFile, text: String) {
+internal fun writeDocumentText(context: Context, file: DocumentFile, text: String) {
     context.contentResolver.openOutputStream(file.uri, "wt")?.use {
         it.write(text.toByteArray(Charsets.UTF_8))
         it.flush()
@@ -409,7 +409,7 @@ private fun translatedConfigKey(key: String): String {
 }
 
 @Composable
-internal fun ServerSettingsScreen(
+internal fun AdvancedServerSettingsScreen(
     treeUri: Uri?,
     folderName: String,
     instanceId: String,
@@ -833,10 +833,10 @@ internal fun ServerSettingsScreen(
 
 private data class WatchdogInfo(val props: DocumentFile, val spigot: DocumentFile?, val off: Boolean)
 
-private fun readProperty(text: String, key: String): String? =
+internal fun readProperty(text: String, key: String): String? =
     Regex("(?m)^\\s*" + Regex.escape(key) + "\\s*=\\s*(.*?)\\s*$").find(text)?.groupValues?.get(1)
 
-private fun setProperty(text: String, key: String, value: String): String {
+internal fun setProperty(text: String, key: String, value: String): String {
     val pattern = Regex("(?m)^\\s*" + Regex.escape(key) + "\\s*=.*$")
     return if (pattern.containsMatchIn(text)) pattern.replace(text) { "$key=$value" }
     else text.trimEnd('\n') + "\n$key=$value\n"
