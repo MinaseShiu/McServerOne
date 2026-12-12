@@ -115,6 +115,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.PlayArrow
@@ -2149,9 +2150,14 @@ private fun MCServerOneHome(
             }
             if (isDeleteSelectionMode) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("已选择 ${selectedDeleteIds.size} 项", fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        TextButton(
+                        androidx.compose.material3.IconButton(onClick = { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() }) {
+                            androidx.compose.material3.Icon(Icons.Filled.Close, contentDescription = "退出选择")
+                        }
+                        Text("已选择 ${selectedDeleteIds.size} 项", fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.IconButton(
                             onClick = {
                                 val targetId = selectedDeleteIds.singleOrNull()
                                 if (targetId != null) {
@@ -2161,13 +2167,15 @@ private fun MCServerOneHome(
                                 }
                             },
                             enabled = selectedDeleteIds.size == 1 && !isCheckingDirectory
-                        ) { Text("重命名") }
-                        TextButton(
+                        ) { androidx.compose.material3.Icon(Icons.Filled.Edit, contentDescription = "重命名") }
+                        androidx.compose.material3.IconButton(
                             onClick = { showBatchDeleteDialog = true },
                             enabled = selectedDeleteIds.isNotEmpty(),
-                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                        ) { Text("删除") }
-                        TextButton(onClick = { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() }) { Text("取消") }
+                            colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error,
+                                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            )
+                        ) { androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = "删除") }
                     }
                 }
             }
@@ -2246,7 +2254,7 @@ private fun MCServerOneHome(
                                 }
                             }
                         ),
-                        colors = CardDefaults.cardColors(containerColor = if (id in selectedDeleteIds && isDeleteSelectionMode) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant)
+                        colors = CardDefaults.cardColors(containerColor = if (id in selectedDeleteIds && isDeleteSelectionMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             CoreIcon(instanceCore, size = 36)
@@ -2814,6 +2822,9 @@ private fun MCServerOneHome(
                                         Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
                                         showRenameInstanceDialog = false
                                         renameTargetInstanceId = null
+                                        // Renaming ends the selection mode.
+                                        isDeleteSelectionMode = false
+                                        selectedDeleteIds = emptySet()
                                     } catch (error: Exception) {
                                         status = "重命名失败：" + (error.message ?: "无法写入实例信息")
                                         Toast.makeText(context, status, Toast.LENGTH_LONG).show()
