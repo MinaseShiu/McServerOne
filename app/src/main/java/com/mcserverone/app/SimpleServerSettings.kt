@@ -231,14 +231,19 @@ private fun CommonSettingsPage(
                                 Text("手机性能有限，建议不要设置太高", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             MiniStepButton("−", !locked && max > 1) { set("max-players", (max - 1).toString()) }
-                            OutlinedTextField(
+                            androidx.compose.foundation.text.BasicTextField(
                                 value = cur("max-players"),
                                 onValueChange = { set("max-players", it.filter { c -> c.isDigit() }.take(5)) },
                                 enabled = !locked, singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.width(72.dp)
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.width(56.dp).height(32.dp)
+                                    .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), RoundedCornerShape(10.dp)),
+                                decorationBox = { inner -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { inner() } }
                             )
                             MiniStepButton("+", !locked) { set("max-players", (max + 1).toString()) }
                         }
@@ -315,7 +320,7 @@ private fun CommonSettingsPage(
                     }
                 }
                 Card(
-                    Modifier.fillMaxWidth().clickable { onOpen("advanced") },
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onOpen("advanced") },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -409,11 +414,30 @@ private fun EntryRow(title: String, trailing: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MiniStepButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun MiniStepButton(label: String, enabled: Boolean, onStep: () -> Unit) {
+    val latest by androidx.compose.runtime.rememberUpdatedState(onStep)
+    val scope = rememberCoroutineScope()
     Box(
         Modifier.size(32.dp).clip(RoundedCornerShape(10.dp))
             .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, onClick = onClick),
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures(onPress = {
+                    latest()
+                    // Hold: after a short delay repeat, speeding up the longer it is held.
+                    val job = scope.launch {
+                        delay(400)
+                        var interval = 120L
+                        while (true) {
+                            latest()
+                            delay(interval)
+                            if (interval > 35L) interval -= 8L
+                        }
+                    }
+                    tryAwaitRelease()
+                    job.cancel()
+                })
+            },
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f), fontWeight = FontWeight.Bold)
@@ -434,7 +458,7 @@ private fun Segmented(options: List<Pair<String, String>>, selected: String, ena
                 val on = key == selected
                 val textColor by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, tween(220), label = "seg-text")
                 Box(
-                    Modifier.weight(1f).height(40.dp).clickable(enabled = enabled) { onSelect(key) },
+                    Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled) { onSelect(key) },
                     contentAlignment = Alignment.Center
                 ) { Text(label, color = textColor, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
             }

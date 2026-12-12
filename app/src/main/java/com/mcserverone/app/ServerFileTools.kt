@@ -1,5 +1,6 @@
 package com.mcserverone.app
 
+import androidx.compose.ui.draw.clip
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.tween
@@ -559,7 +560,7 @@ internal fun AdvancedServerSettingsScreen(
             LazyColumn(state = settingsListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(files, key = { it.uri.toString() }) { file ->
                     val fileName = remember(file.uri) { file.name.orEmpty() }
-                    Card(Modifier.fillMaxWidth().clickable {
+                    Card(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable {
                         try {
                             draft = readDocumentText(context, file)
                             selected = file
@@ -801,7 +802,7 @@ internal fun AdvancedServerSettingsScreen(
         ) {
             items(choices, key = { it.first }) { (value, label) ->
                 androidx.compose.material3.Surface(
-                    modifier = Modifier.fillMaxWidth().clickable {
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
                         val updated = draft.split("\n").toMutableList()
                         val targetIndex = difficultyTargetIndex
                         val targetLine = updated.getOrNull(targetIndex)

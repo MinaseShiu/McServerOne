@@ -371,6 +371,8 @@ private fun MCServerOneHome(
     var configInstanceId by remember { mutableStateOf(selectedInstanceId) }
     var configuredJavaMajor by remember(configInstanceId, versionFor(configInstanceId)) { mutableStateOf(effectiveJavaMajor(preferences, configInstanceId, versionFor(configInstanceId))) }
     var javaPromptRecommended by remember { mutableStateOf<Int?>(null) }
+    /** Java versions the pending core install needs but that are not downloaded yet. */
+    var javaMissingPrompt by remember { mutableStateOf<List<Int>?>(null) }
     var configuredXms by remember(configInstanceId) { mutableStateOf(memoryMbDigits(preferences.getString("jvm_xms_$configInstanceId", null), DEFAULT_XMS_MB)) }
     var configuredXmx by remember(configInstanceId) { mutableStateOf(memoryMbDigits(preferences.getString("jvm_xmx_$configInstanceId", null), DEFAULT_XMX_MB)) }
     var configuredJvmArgs by remember(configInstanceId) { mutableStateOf(preferences.getString("jvm_args_$configInstanceId", "") ?: "") }
@@ -1381,7 +1383,7 @@ private fun MCServerOneHome(
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
                 Card(
-                    modifier = Modifier.weight(2.5f).clickable(enabled = isReady && instanceIds.isNotEmpty()) { showInstanceSheet = true },
+                    modifier = Modifier.weight(2.5f).clip(MaterialTheme.shapes.large).clickable(enabled = isReady && instanceIds.isNotEmpty()) { showInstanceSheet = true },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     shape = MaterialTheme.shapes.large
                 ) {
@@ -1918,7 +1920,7 @@ private fun MCServerOneHome(
                         }
                     }
                     Surface(
-                        modifier = Modifier.fillMaxWidth().clickable(enabled = detailHasJar) { selectionSheet = "java" },
+                        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(enabled = detailHasJar) { selectionSheet = "java" },
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
@@ -2228,7 +2230,7 @@ private fun MCServerOneHome(
             }
         }
 
-        fun beginCoreDownload() {
+        fun beginCoreDownload(javaToInstall: List<Int> = emptyList()) {
             val uri = selectedTreeUri
             if (uri == null) {
                 status = "请先选择保存位置。"
@@ -2246,6 +2248,14 @@ private fun MCServerOneHome(
             scope.launch {
                 var lastUpdate = 0L
                 try {
+                    for (major in javaToInstall) {
+                        withContext(Dispatchers.IO) {
+                            installJavaRuntime(context, major) { value, text ->
+                                downloads[target] = InstallProgress(value, "正在下载 Java $major：$text", versionName)
+                            }
+                        }
+                    }
+                    if (javaToInstall.isNotEmpty()) downloads[target] = InstallProgress(0f, "Java 已就绪，正在下载 $coreName……", versionName)
                     val result = downloadSelectedServer(
                         context, uri, target, coreName, versionName, buildId,
                         loaderName, source, template
@@ -2272,6 +2282,38 @@ private fun MCServerOneHome(
                     downloads.remove(target)
                 }
             }
+        }
+
+        fun requestCoreDownload() {
+            if (downloadInstanceId in downloads) return
+            val coreName = core
+            val versionName = selectedVersion
+            scope.launch {
+                val needed = buildList {
+                    add(recommendedJavaMajor(versionName))
+                    if (coreName == "Quilt") add(17)
+                }.distinct()
+                val missing = withContext(Dispatchers.IO) { needed.filter { runCatching { verifyInstalledJava(context, it) }.getOrNull() == null } }
+                if (missing.isEmpty()) beginCoreDownload() else javaMissingPrompt = missing
+            }
+        }
+
+        javaMissingPrompt?.let { missing ->
+            val names = missing.joinToString("、") { "Java $it" }
+            AlertDialog(
+                onDismissRequest = { javaMissingPrompt = null },
+                title = { Text("还未下载 Java") },
+                text = { Text("该核心运行${if (core == "Forge" || core == "NeoForge" || core == "Quilt") "和安装" else ""}需要 $names，当前尚未下载。是否一并下载 $names 并继续安装核心？") },
+                confirmButton = { TextButton(onClick = { javaMissingPrompt = null; beginCoreDownload(missing) }) { Text("一并下载") } },
+                dismissButton = {
+                    Row {
+                        if (core != "Forge" && core != "NeoForge" && core != "Quilt") {
+                            TextButton(onClick = { javaMissingPrompt = null; beginCoreDownload() }) { Text("仅下载核心") }
+                        }
+                        TextButton(onClick = { javaMissingPrompt = null }) { Text("取消") }
+                    }
+                }
+            )
         }
 
         installFailureMessage?.let { failure ->
@@ -2460,7 +2502,7 @@ private fun MCServerOneHome(
                     )
                 }
                 Button(
-                    onClick = { if (!hasServerJar) beginCoreDownload() },
+                    onClick = { if (!hasServerJar) requestCoreDownload() },
                     enabled = !hasServerJar && isReady && instanceIds.isNotEmpty() && !targetDownloading && selectedVersion.isNotBlank() &&
                         !isLoadingVersions &&
                         (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
@@ -2934,7 +2976,7 @@ private fun MCServerOneHome(
                 items(downloads.keys.sorted(), key = { it }) { dlId ->
                     val dl = downloads[dlId]
                     Surface(
-                        Modifier.fillMaxWidth().clickable { downloadTargetId = dlId; selectedTab = "downloads"; selectionSheet = "" },
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { downloadTargetId = dlId; selectedTab = "downloads"; selectionSheet = "" },
                         color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium
                     ) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2956,7 +2998,7 @@ private fun MCServerOneHome(
                     } else {
                         items(matches, key = { it }) { version ->
                             Surface(
-                                Modifier.fillMaxWidth().clickable {
+                                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable {
                                     selectedVersion = version
                                     versionSearch = ""
                                     selectionSheet = ""
@@ -2994,7 +3036,7 @@ private fun MCServerOneHome(
                                 (choice.startsWith("自定义") && core in listOf("Quilt", "CatServer"))
                             )
                         Surface(
-                            Modifier.fillMaxWidth().clickable(enabled = !disabled) {
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(enabled = !disabled) {
                                 when (selectionSheet) {
                                     "core" -> core = choice
                                     "javaSource" -> {
@@ -3159,7 +3201,7 @@ private fun MCServerOneHome(
                     }.joinToString(" · ").ifBlank { "尚未安装服务端核心" }
                     val isSelected = id == (ServerRuntimeState.activeInstanceId ?: selectedInstanceId)
                     Surface(
-                        modifier = Modifier.fillMaxWidth().clickable {
+                        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable {
                             if (id != (ServerRuntimeState.activeInstanceId ?: selectedInstanceId) && (ServerRuntimeState.running || ServerRuntimeState.starting)) {
                                 pendingInstanceId = id
                                 showRunningSwitchDialog = true

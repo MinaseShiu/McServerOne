@@ -298,7 +298,7 @@ internal fun ModManagerScreen(
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(results, key = { it.source.name + it.id }) { project ->
                         Surface(
-                            modifier = Modifier.fillMaxWidth().clickable { opened = project },
+                            modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { opened = project },
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surfaceVariant
                         ) {
@@ -448,7 +448,7 @@ private fun ModDetailPage(
                 if (showAll) {
                     list.forEach { v ->
                         Surface(
-                            Modifier.fillMaxWidth().clickable(enabled = !installing) { chosen = v; showAll = false },
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(enabled = !installing) { chosen = v; showAll = false },
                             shape = MaterialTheme.shapes.small,
                             color = if (v == chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
                         ) {
