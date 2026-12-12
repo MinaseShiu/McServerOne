@@ -1655,7 +1655,11 @@ private fun MCServerOneHome(
                                         androidx.compose.animation.shrinkHorizontally(tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = androidx.compose.ui.Alignment.End)
                                 ) {
                                     val buttonColor by androidx.compose.animation.animateColorAsState(
-                                        if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.error else Color(0xFF2E9E5B),
+                                        when {
+                                            startStopLabel == "启动中" || startStopLabel == "停止中" || startStopLabel == "关闭中" -> MaterialTheme.colorScheme.outlineVariant
+                                            serverOnline || effectiveStopPending -> MaterialTheme.colorScheme.error
+                                            else -> Color(0xFF2E9E5B)
+                                        },
                                         animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                                         label = "start-stop-color"
                                     )
@@ -1681,8 +1685,9 @@ private fun MCServerOneHome(
                                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                                             containerColor = buttonColor,
                                             contentColor = if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.onError else Color.White,
-                                            disabledContainerColor = buttonColor.copy(alpha = 0.55f),
-                                            disabledContentColor = if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.onError.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.8f)
+                                            disabledContainerColor = if (startStopLabel == "启动中" || startStopLabel == "停止中" || startStopLabel == "关闭中") buttonColor else buttonColor.copy(alpha = 0.55f),
+                                            disabledContentColor = if (startStopLabel == "启动中" || startStopLabel == "停止中" || startStopLabel == "关闭中") MaterialTheme.colorScheme.onSurfaceVariant
+                                                else if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.onError.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.8f)
                                         )
                                     ) {
                                         androidx.compose.animation.AnimatedContent(
@@ -2148,7 +2153,11 @@ private fun MCServerOneHome(
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("选择服务器存储位置") }
             }
-            if (isDeleteSelectionMode) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isDeleteSelectionMode,
+                enter = androidx.compose.animation.expandVertically(tween(240)) + androidx.compose.animation.fadeIn(tween(240)),
+                exit = androidx.compose.animation.shrinkVertically(tween(200)) + androidx.compose.animation.fadeOut(tween(160))
+            ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         androidx.compose.material3.IconButton(onClick = { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() }) {
