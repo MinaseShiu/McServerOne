@@ -460,6 +460,50 @@ internal fun ServerSettingsScreen(
                     }
                 }
             }
+            val propsFile = files.firstOrNull { it.name.equals("server.properties", true) }
+            val spigotFile = files.firstOrNull { it.name.equals("spigot.yml", true) }
+            var watchdogOff by remember(files) { mutableStateOf<Boolean?>(null) }
+            LaunchedEffect(files) {
+                watchdogOff = if (propsFile == null) null else withContext(Dispatchers.IO) {
+                    runCatching { readDocumentText(context, propsFile) }.getOrNull()
+                        ?.let { readProperty(it, "max-tick-time") == "-1" }
+                }
+            }
+            if (propsFile != null && watchdogOff != null) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("禁用服务器看门狗", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "手机偶尔卡顿或读写变慢时，看门狗会判定服务器卡死并自动关闭。开启后写入 max-tick-time=-1" +
+                                    (if (spigotFile != null) "，并把 spigot.yml 的 timeout-time 调到 86400 秒。" else "。") +
+                                    (if (locked) "（服务器运行中，停止后才能修改）" else ""),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = watchdogOff == true,
+                            enabled = !locked,
+                            onCheckedChange = { enable ->
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            writeDocumentText(context, propsFile, setProperty(readDocumentText(context, propsFile), "max-tick-time", if (enable) "-1" else "60000"))
+                                            if (spigotFile != null) {
+                                                val yml = readDocumentText(context, spigotFile)
+                                                val updated = Regex("(?m)^(\\s*)timeout-time:\\s*\\S+").replace(yml) { "${it.groupValues[1]}timeout-time: ${if (enable) 86400 else 60}" }
+                                                if (updated != yml) writeDocumentText(context, spigotFile, updated)
+                                            }
+                                        }
+                                        watchdogOff = enable
+                                        message = if (enable) "已禁用看门狗，下次启动生效" else "已恢复默认看门狗，下次启动生效"
+                                    } catch (e: Exception) { message = e.message ?: "修改失败" }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
             LazyColumn(state = settingsListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(files, key = { it.uri.toString() }) { file ->
                     Card(Modifier.fillMaxWidth().clickable {
@@ -731,4 +775,14 @@ internal fun ServerSettingsScreen(
         }
     }
 
+}
+
+
+private fun readProperty(text: String, key: String): String? =
+    Regex("(?m)^\\s*" + Regex.escape(key) + "\\s*=\\s*(.*?)\\s*$").find(text)?.groupValues?.get(1)
+
+private fun setProperty(text: String, key: String, value: String): String {
+    val pattern = Regex("(?m)^\\s*" + Regex.escape(key) + "\\s*=.*$")
+    return if (pattern.containsMatchIn(text)) pattern.replace(text) { "$key=$value" }
+    else text.trimEnd('\n') + "\n$key=$value\n"
 }
