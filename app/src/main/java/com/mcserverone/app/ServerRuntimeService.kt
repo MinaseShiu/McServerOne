@@ -44,6 +44,8 @@ internal object ServerRuntimeState {
     var players by mutableStateOf<List<String>>(emptyList())
     /** Max players from the last `list` reply, or -1 while unknown. */
     var maxPlayers by mutableStateOf(-1)
+    /** True from the moment Force Close is accepted until the Java process is confirmed gone. */
+    var killing by mutableStateOf(false)
     @Volatile var process: Process? = null
     @Volatile var input: BufferedWriter? = null
 
@@ -72,6 +74,7 @@ internal object ServerRuntimeState {
     @Synchronized fun beginSession(instanceId: String?) {
         players = emptyList()
         maxPlayers = -1
+        killing = false
         buffer.clear()
         logs = emptyList()
         logsInstanceId = instanceId
@@ -99,6 +102,7 @@ internal object ServerRuntimeState {
         starting = false
         ready = false
         stopping = false
+        killing = false
         activeInstanceId = null
         status = statusText
     }
@@ -193,7 +197,12 @@ class ServerRuntimeService : Service() {
 
     private val listReply = Regex("""There are (\d+)(?: of a max of |/)(\d+) players online:?\s*(.*)$""")
 
-    private fun logBody(line: String): String = line.substringAfter("]: ", line).trim()
+    // CraftBukkit-based cores (CatServer) colour console lines with ANSI escapes and legacy section-sign codes.
+    private val ansiCodes = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]|\u00A7.""")
+    private val loggedIn = Regex("""^(\S+?)\[/[^\]]*\] logged in with entity id""")
+    private val lostConnection = Regex("""^(\S+) lost connection:""")
+
+    private fun logBody(line: String): String = ansiCodes.replace(line, "").substringAfter("]: ", ansiCodes.replace(line, "")).trim()
 
     /** Updates the player state from one console line. Returns true when the line is our own `list` reply and must be hidden. */
     private fun handlePlayerLine(line: String): Boolean {
@@ -219,6 +228,16 @@ class ServerRuntimeService : Service() {
                 else if (names.isNotEmpty()) ServerRuntimeState.players = names.sorted()
             }
             return hide
+        }
+        loggedIn.find(body)?.let { match ->
+            val name = match.groupValues[1]
+            main.post { if (name !in ServerRuntimeState.players) ServerRuntimeState.players = (ServerRuntimeState.players + name).sorted() }
+            return false
+        }
+        lostConnection.find(body)?.let { match ->
+            val name = match.groupValues[1]
+            main.post { ServerRuntimeState.players = ServerRuntimeState.players - name }
+            return false
         }
         when {
             body.endsWith(" joined the game") -> {
@@ -298,8 +317,11 @@ class ServerRuntimeService : Service() {
                 if (launchTaskActive || child?.isAlive == true) {
                     stopping = true
                     ServerRuntimeState.stopping = true
-                    ServerRuntimeState.status = "正在强制关闭服务器…"
-                    ServerRuntimeState.append("[MC Server One] 正在取消启动流程并强制关闭服务器…")
+                    if (!ServerRuntimeState.killing) {
+                        ServerRuntimeState.killing = true
+                        ServerRuntimeState.status = "正在强制关闭服务器…"
+                        ServerRuntimeState.append("[MC Server One] 正在取消启动流程并强制关闭服务器…")
+                    }
                     if (child?.isAlive == true) {
                         worker.execute { try { child.destroyForcibly() } catch (_: Exception) { } }
                     }
@@ -470,7 +492,15 @@ class ServerRuntimeService : Service() {
             if (child != null && child.isAlive) {
                 try {
                     child.destroyForcibly()
-                    child.waitFor(10, TimeUnit.SECONDS)
+                    // A process stuck in disk I/O on shared storage only dies once that I/O returns, which can take a while.
+                    var waited = 0
+                    while (child.isAlive && waited < 20) {
+                        child.waitFor(1, TimeUnit.SECONDS)
+                        waited++
+                        if (child.isAlive && waited % 4 == 0) {
+                            ServerRuntimeState.append("[MC Server One] Java 进程仍在等待系统回收（已 ${waited}s，可能正在读写存储）…")
+                        }
+                    }
                 } catch (error: Exception) {
                     ServerRuntimeState.append("[MC Server One] 等待 Java 进程退出失败：${error.message}")
                 }
@@ -490,6 +520,7 @@ class ServerRuntimeService : Service() {
                 ServerRuntimeState.stopping = false
                 ServerRuntimeState.players = emptyList()
                 ServerRuntimeState.maxPlayers = -1
+                ServerRuntimeState.killing = false
                 if (wasForced) {
                     ServerRuntimeState.status = "服务器已强制关闭"
                     ServerRuntimeState.append("[MC Server One] 服务器已确认退出，启动状态已复位")

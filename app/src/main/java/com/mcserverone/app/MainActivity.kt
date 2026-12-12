@@ -729,6 +729,8 @@ private fun MCServerOneHome(
             "downloads" -> downloadInstanceId
             else -> selectedInstanceId
         }
+        // Never keep the previous instance's jar name while this instance is still being scanned.
+        if (installedVersionOwner != dataInstanceId) detectedJarName = preferences.getString("instance_jar_name_$dataInstanceId", null)
         // Immediately switch the displayed metadata to this instance's cache; never show the
         // previous instance's version while the SAF directory scan is still running.
         installedVersionOwner = dataInstanceId
@@ -1023,8 +1025,8 @@ private fun MCServerOneHome(
         startPending = true
         val startEpochAtClick = startEpoch[0]
         val tree = selectedTreeUri
-        val jarName = detectedJarName
-        if (tree == null || jarName.isNullOrBlank()) {
+        val cachedJarName = detectedJarName
+        if (tree == null || cachedJarName.isNullOrBlank()) {
             startPending = false
             status = "请先选择存储位置并安装服务端 JAR。"
             Toast.makeText(context, status, Toast.LENGTH_LONG).show()
@@ -1056,6 +1058,9 @@ private fun MCServerOneHome(
                     val directory = withContext(Dispatchers.IO) {
                         resolveServerDirectory(context, tree, folderName)
                     }
+                    // Ground truth is the folder being started, not the cached UI state, which can still belong to the
+                    // previously selected instance for a moment after a switch.
+                    val jarName = withContext(Dispatchers.IO) { resolveLaunchTarget(directory) } ?: cachedJarName
                     val eulaFile = File(directory, "eula.txt")
                     val accepted = eulaFile.isFile && eulaFile.readLines().any {
                         it.trim().equals("eula=true", ignoreCase = true)
@@ -1532,6 +1537,7 @@ private fun MCServerOneHome(
                             val stoppingForSelectedInstance = runtimeBelongsToSelectedInstance && ServerRuntimeState.stopping
                             val effectiveStopPending = stopPending || stoppingForSelectedInstance
                             val startStopLabel = when {
+                                ServerRuntimeState.killing && runtimeBelongsToSelectedInstance -> "关闭中"
                                 effectiveStopPending -> "停止中"
                                 restartPending -> ""
                                 serverOnline -> "停止"
@@ -1565,12 +1571,12 @@ private fun MCServerOneHome(
                                             restartPending = false
                                             context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_KILL))
                                         },
-                                        enabled = showForceClose,
+                                        enabled = showForceClose && !(ServerRuntimeState.killing && runtimeBelongsToSelectedInstance),
                                         modifier = Modifier.height(34.dp),
                                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error)
-                                    ) { Text("强制关闭", style = MaterialTheme.typography.labelLarge) }
+                                    ) { Text(if (ServerRuntimeState.killing && runtimeBelongsToSelectedInstance) "关闭中…" else "强制关闭", style = MaterialTheme.typography.labelLarge) }
                                 }
                                 // Main start/stop control remains the rightmost control except during restart.
                                 androidx.compose.animation.AnimatedVisibility(
@@ -1812,12 +1818,30 @@ private fun MCServerOneHome(
                                         )
                                     }
                                 }
+                                var managedPlayer by remember { mutableStateOf<String?>(null) }
                                 if (playersExpanded && playerNames.isNotEmpty()) {
-                                    Text(
-                                        playerNames.joinToString("  ·  "),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.fillMaxWidth().padding(start = 35.dp, end = 12.dp, bottom = 10.dp)
+                                    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, bottom = 6.dp)) {
+                                        playerNames.forEach { name ->
+                                            Row(
+                                                Modifier.fillMaxWidth().clickable { managedPlayer = name }.padding(start = 23.dp, top = 2.dp, bottom = 2.dp),
+                                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                            ) {
+                                                Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1)
+                                                TextButton(onClick = { managedPlayer = name }) { Text("管理") }
+                                            }
+                                        }
+                                    }
+                                }
+                                managedPlayer?.let { target ->
+                                    PlayerManageDialog(
+                                        name = target,
+                                        canSend = ServerRuntimeState.isOnline && PLAYER_NAME_PATTERN.matches(target),
+                                        onSend = { command ->
+                                            context.startService(Intent(context, ServerRuntimeService::class.java)
+                                                .setAction(ServerRuntimeService.ACTION_INPUT)
+                                                .putExtra(ServerRuntimeService.EXTRA_COMMAND, command))
+                                        },
+                                        onDismiss = { managedPlayer = null }
                                     )
                                 }
                                 }
@@ -4010,3 +4034,77 @@ private fun ServerNavGlyph(selected: Boolean, animationTrigger: Int) {
         }
     }
     }
+
+
+/** Reads what to launch straight from an instance folder: server-info.json first, then the jar files present. */
+private fun resolveLaunchTarget(directory: File): String? {
+    val info = File(directory, "server-info.json")
+    if (info.isFile) {
+        runCatching { JSONObject(info.readText()) }.getOrNull()?.let { metadata ->
+            metadata.optString("launchTarget").takeIf { it.isNotBlank() }?.let { return it }
+            metadata.optString("jarFile").takeIf { it.isNotBlank() && File(directory, it).isFile }?.let { return it }
+        }
+    }
+    val jars = directory.listFiles()?.filter {
+        it.isFile && it.name.endsWith(".jar", ignoreCase = true) &&
+            !it.name.contains("installer", ignoreCase = true) &&
+            !it.name.contains(".backup-", ignoreCase = true) &&
+            !it.name.contains(".replace-temp-", ignoreCase = true)
+    }?.map { it.name }.orEmpty()
+    return jars.firstOrNull { parseServerJarName(it) != null } ?: jars.firstOrNull()
+}
+
+private val PLAYER_NAME_PATTERN = Regex("[A-Za-z0-9_.]{1,32}")
+
+@Composable
+private fun PlayerManageDialog(name: String, canSend: Boolean, onSend: (String) -> Unit, onDismiss: () -> Unit) {
+    var reason by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf<String?>(null) }
+    val cleanReason = reason.replace(Regex("[\\r\\n]+"), " ").trim().take(100)
+    fun run(command: String) { onSend(command); onDismiss() }
+    if (confirm != null) {
+        val (title, message, command) = when (confirm) {
+            "ban" -> Triple("封禁 $name？", "封禁后该玩家无法再进入服务器，可在服务器设置的封禁名单中解除。", "ban $name" + if (cleanReason.isNotEmpty()) " $cleanReason" else "")
+            else -> Triple("取消 $name 的 OP？", "该玩家将失去管理员权限。", "deop $name")
+        }
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(title) },
+            text = { Text(message) },
+            confirmButton = { Button(onClick = { run(command) }) { Text("确定") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("返回") } }
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("管理玩家：$name") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!canSend) Text("服务器未在线，或玩家名包含不支持的字符，操作不可用。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = reason, onValueChange = { reason = it },
+                    label = { Text("原因（可选，用于踢出/封禁）") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(enabled = canSend, modifier = Modifier.weight(1f), onClick = { run("kick $name" + if (cleanReason.isNotEmpty()) " $cleanReason" else "") }) { Text("踢出") }
+                    OutlinedButton(
+                        enabled = canSend, modifier = Modifier.weight(1f),
+                        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        onClick = { confirm = "ban" }
+                    ) { Text("封禁") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(enabled = canSend, modifier = Modifier.weight(1f), onClick = { run("op $name") }) { Text("设为 OP") }
+                    OutlinedButton(enabled = canSend, modifier = Modifier.weight(1f), onClick = { confirm = "deop" }) { Text("取消 OP") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(enabled = canSend, modifier = Modifier.weight(1f), onClick = { run("whitelist add $name") }) { Text("加白名单") }
+                    OutlinedButton(enabled = canSend, modifier = Modifier.weight(1f), onClick = { run("whitelist remove $name") }) { Text("移出白名单") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+    )
+}
