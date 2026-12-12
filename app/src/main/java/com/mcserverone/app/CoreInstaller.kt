@@ -92,7 +92,7 @@ internal fun runLoaderInstaller(
         }
         val exit = process.waitFor()
         log.appendInstallerLine("退出码：$exit")
-        if (exit != 0) throw IOException("安装器退出码 $exit。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + installerOwnLogTail(directory, installerName) + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
+        if (exit != 0) throw IOException(installerNetworkHint(tail.toString() + installerOwnLogTail(directory, installerName)) + "安装器退出码 $exit。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + installerOwnLogTail(directory, installerName) + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
     } finally {
         watchdog.interrupt()
         process.destroy()
@@ -158,7 +158,7 @@ internal fun runQuiltInstaller(
         }
         val exit = process.waitFor()
         log.appendInstallerLine("退出码：$exit")
-        if (exit != 0) throw IOException("Quilt 安装器退出码 $exit。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
+        if (exit != 0) throw IOException(installerNetworkHint(tail.toString()) + "Quilt 安装器退出码 $exit。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
     } finally {
         wakeLock?.release()
         watchdog.interrupt()
@@ -187,4 +187,21 @@ internal fun findLaunchTarget(directory: File): String? {
     return directory.listFiles { f ->
         f.isFile && f.name.startsWith("forge-") && f.name.endsWith(".jar") && !f.name.contains("installer")
     }?.maxByOrNull { it.lastModified() }?.name
+}
+
+
+/**
+ * Forge/Quilt installers download from Mojang and Forge hosts on their own, outside this app's download-source setting.
+ * When their log shows a refused or failed connection, say so up front instead of leaving it buried in a stack trace.
+ */
+internal fun installerNetworkHint(log: String): String {
+    val networkFailure = listOf("Connection refused", "UnknownHostException", "Failed to establish connection", "Connection timed out", "SSLHandshakeException")
+        .any { log.contains(it, ignoreCase = true) }
+    if (!networkFailure) return ""
+    val fakeIp = Regex("""\b198\.1[89]\.\d+\.\d+\b""").containsMatchIn(log)
+    return buildString {
+        append("【网络问题，不是核心文件损坏】安装器无法连接 Mojang / Forge 服务器。\n")
+        if (fakeIp) append("日志里的 198.18.x.x 是 VPN/代理（如 Clash 的 Fake-IP 模式）分配的虚拟地址，说明流量被代理接管但连接被拒绝。\n")
+        append("请尝试：关闭 VPN/代理后重试；或在代理软件里给本应用设为直连/全局，并放行 launchermeta.mojang.com、files.minecraftforge.net、maven.minecraftforge.net；切换网络（Wi-Fi/移动数据）后重试。\n\n")
+    }
 }
