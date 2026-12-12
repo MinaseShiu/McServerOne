@@ -159,7 +159,29 @@ private fun scanServerSettingsFiles(base: DocumentFile): List<DocumentFile> {
         }
     }
     walk(base, 0)
-    return result.sortedBy { it.name?.lowercase().orEmpty() }
+    // server.properties is the file people open most: keep it first, the rest alphabetical.
+    return result.sortedWith(compareBy({ if (it.name.equals("server.properties", true)) 0 else 1 }, { it.name?.lowercase().orEmpty() }))
+}
+
+private val importantServerProperties = listOf(
+    "motd", "max-players", "difficulty", "gamemode", "hardcore", "white-list", "enforce-whitelist", "online-mode",
+    "pvp", "server-port", "view-distance", "simulation-distance", "level-name", "level-seed", "allow-flight",
+    "spawn-protection", "enable-command-block", "allow-nether", "force-gamemode"
+)
+
+/** Display order of the lines of a server.properties file: the important options first, everything else as in the file. */
+private fun serverPropertiesDisplayOrder(lines: List<String>): List<Int> {
+    val rank = HashMap<Int, Int>()
+    lines.forEachIndexed { index, line ->
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("#")) return@forEachIndexed
+        val key = trimmed.substringBefore('=').trim().lowercase()
+        val position = importantServerProperties.indexOf(key)
+        if (position >= 0) rank[index] = position
+    }
+    val first = rank.entries.sortedBy { it.value }.map { it.key }
+    val firstSet = first.toSet()
+    return first + lines.indices.filter { it !in firstSet }
 }
 
 internal suspend fun preloadServerSettingsFiles(context: Context, treeUri: Uri, folderName: String) {
@@ -648,7 +670,8 @@ internal fun ServerSettingsScreen(
             } else if (sel?.name?.substringAfterLast('.', "")?.lowercase()?.let { it in setOf("properties", "yml", "yaml", "conf", "cfg", "txt") } == true) {
                 val lines = draft.split("\n")
                 LazyColumn(state = settingsEditorListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(lines.indices.toList(), key = { it }) { index ->
+                    val displayOrder = if (selectedName == "server.properties") serverPropertiesDisplayOrder(lines) else lines.indices.toList()
+                    items(displayOrder, key = { it }) { index ->
                         val line = lines[index]
                         val trimmed = line.trim()
                         val separator = listOf(line.indexOf('='), line.indexOf(':')).filter { it >= 0 }.minOrNull() ?: -1

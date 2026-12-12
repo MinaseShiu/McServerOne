@@ -729,8 +729,16 @@ private fun MCServerOneHome(
             "downloads" -> downloadInstanceId
             else -> selectedInstanceId
         }
-        // Never keep the previous instance's jar name while this instance is still being scanned.
-        if (installedVersionOwner != dataInstanceId) detectedJarName = preferences.getString("instance_jar_name_$dataInstanceId", null)
+        // Never keep the previous instance's state while this instance is still being scanned: show the cached
+        // answer at once so switching between an empty instance and one with a core does not wait for the SAF scan.
+        if (installedVersionOwner != dataInstanceId) {
+            detectedJarName = preferences.getString("instance_jar_name_$dataInstanceId", null)
+            hasServerFolder = preferences.getBoolean("instance_has_folder_$dataInstanceId", dataInstanceId in instanceIds)
+            hasServerJar = preferences.getBoolean(
+                "instance_has_jar_$dataInstanceId",
+                !preferences.getString("mc_core_$dataInstanceId", null).isNullOrBlank() || !preferences.getString("mc_version_$dataInstanceId", null).isNullOrBlank()
+            )
+        }
         // Immediately switch the displayed metadata to this instance's cache; never show the
         // previous instance's version while the SAF directory scan is still running.
         installedVersionOwner = dataInstanceId
@@ -1921,16 +1929,20 @@ private fun MCServerOneHome(
                         }
                     }
                     Surface(
-                        modifier = Modifier.fillMaxWidth().clickable { selectionSheet = "java" },
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = detailHasJar) { selectionSheet = "java" },
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text("Java 运行环境", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("Java $configuredJavaMajor" + if (detailRecommendedJava != null && configuredJavaMajor == detailRecommendedJava) " · 推荐" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                if (detailHasJar) {
+                                    Text("Java $configuredJavaMajor" + if (detailRecommendedJava != null && configuredJavaMajor == detailRecommendedJava) " · 推荐" else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                } else {
+                                    Text("未下载核心", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
-                            androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Java 版本")
+                            if (detailHasJar) androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Java 版本")
                         }
                     }
                     Text(if (detailRecommendedJava == null) "尚未安装核心，安装后会按 Minecraft 版本给出推荐 Java；启动时若不兼容会提示切换。" else "Minecraft $javaBasisVersion 推荐 Java $detailRecommendedJava（默认自动跟随）；启动时若不兼容会提示切换。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
