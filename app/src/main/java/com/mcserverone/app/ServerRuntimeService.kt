@@ -40,6 +40,10 @@ internal object ServerRuntimeState {
     var startedAtMs by mutableStateOf(0L)
     var cpuPercent by mutableStateOf(0f)
     var rssMb by mutableStateOf(0)
+    /** Online players as tracked from join/leave log lines and calibrated by periodic `list` replies. */
+    var players by mutableStateOf<List<String>>(emptyList())
+    /** Max players from the last `list` reply, or -1 while unknown. */
+    var maxPlayers by mutableStateOf(-1)
     @Volatile var process: Process? = null
     @Volatile var input: BufferedWriter? = null
 
@@ -66,6 +70,8 @@ internal object ServerRuntimeState {
     }
 
     @Synchronized fun beginSession(instanceId: String?) {
+        players = emptyList()
+        maxPlayers = -1
         buffer.clear()
         logs = emptyList()
         logsInstanceId = instanceId
@@ -181,6 +187,70 @@ class ServerRuntimeService : Service() {
     @Volatile private var launched = false
     @Volatile private var forceStopRequested = false
     @Volatile private var launchTaskActive = false
+    /** Replies to our own periodic `list` are hidden from the console until this time (uptime millis). */
+    @Volatile private var hideListReplyUntil = 0L
+    private var expectLegacyNames = false
+
+    private val listReply = Regex("""There are (\d+)(?: of a max of |/)(\d+) players online:?\s*(.*)$""")
+
+    private fun logBody(line: String): String = line.substringAfter("]: ", line).trim()
+
+    /** Updates the player state from one console line. Returns true when the line is our own `list` reply and must be hidden. */
+    private fun handlePlayerLine(line: String): Boolean {
+        val body = logBody(line)
+        if (expectLegacyNames) {
+            expectLegacyNames = false
+            val hide = android.os.SystemClock.uptimeMillis() < hideListReplyUntil
+            val names = body.split(',').map { it.trim() }.filter { it.isNotEmpty() && !it.contains(' ') }
+            if (names.isNotEmpty()) main.post { ServerRuntimeState.players = names.sorted() }
+            return hide
+        }
+        if (body.startsWith("<")) return false // chat message, not a server event
+        val reply = listReply.find(body)
+        if (reply != null) {
+            val count = reply.groupValues[1].toInt()
+            val max = reply.groupValues[2].toInt()
+            val names = reply.groupValues[3].split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val hide = android.os.SystemClock.uptimeMillis() < hideListReplyUntil
+            if (count > 0 && names.isEmpty()) expectLegacyNames = true // 1.12 and older print names on the next line
+            main.post {
+                ServerRuntimeState.maxPlayers = max
+                if (count == 0) ServerRuntimeState.players = emptyList()
+                else if (names.isNotEmpty()) ServerRuntimeState.players = names.sorted()
+            }
+            return hide
+        }
+        when {
+            body.endsWith(" joined the game") -> {
+                val name = body.removeSuffix(" joined the game").substringAfterLast(' ')
+                if (name.isNotEmpty()) main.post {
+                    if (name !in ServerRuntimeState.players) ServerRuntimeState.players = (ServerRuntimeState.players + name).sorted()
+                }
+            }
+            body.endsWith(" left the game") -> {
+                val name = body.removeSuffix(" left the game").substringAfterLast(' ')
+                if (name.isNotEmpty()) main.post { ServerRuntimeState.players = ServerRuntimeState.players - name }
+            }
+        }
+        return false
+    }
+
+    /** Asks for `list` once the server is ready and then every minute, to correct drift in the join/leave tracking. */
+    private fun startPlayerPoll(child: Process) {
+        worker.execute {
+            try {
+                Thread.sleep(2500)
+                while (child.isAlive && ServerRuntimeState.process === child) {
+                    if (ServerRuntimeState.ready && !stopping && !forceStopRequested) {
+                        hideListReplyUntil = android.os.SystemClock.uptimeMillis() + 3000
+                        writeCommand("list")
+                    }
+                    var waited = 0
+                    while (waited < 60 && child.isAlive) { Thread.sleep(1000); waited++ }
+                }
+            } catch (_: InterruptedException) { }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -363,7 +433,7 @@ class ServerRuntimeService : Service() {
             updateNotification("Minecraft 服务器正在运行")
             child.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                 lines.forEach { line ->
-                    ServerRuntimeState.append(line)
+                    if (!handlePlayerLine(line)) ServerRuntimeState.append(line)
                     if (!ServerRuntimeState.ready && isServerReadyLine(line)) {
                         main.post {
                             if (ServerRuntimeState.running && !ServerRuntimeState.ready) {
@@ -372,6 +442,7 @@ class ServerRuntimeService : Service() {
                             }
                         }
                         updateNotification("Minecraft 服务器已在线")
+                        startPlayerPoll(child)
                     }
                 }
             }
@@ -417,6 +488,8 @@ class ServerRuntimeService : Service() {
                 ServerRuntimeState.ready = false
                 ServerRuntimeState.starting = false
                 ServerRuntimeState.stopping = false
+                ServerRuntimeState.players = emptyList()
+                ServerRuntimeState.maxPlayers = -1
                 if (wasForced) {
                     ServerRuntimeState.status = "服务器已强制关闭"
                     ServerRuntimeState.append("[MC Server One] 服务器已确认退出，启动状态已复位")

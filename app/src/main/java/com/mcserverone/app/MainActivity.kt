@@ -120,6 +120,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Checkbox
@@ -1776,6 +1777,7 @@ private fun MCServerOneHome(
                             val cpuText = if (activeHere) "%.0f%%".format(ServerRuntimeState.cpuPercent) else "--"
                             val uptimeText = if (uptimeSeconds >= 0) "%02d:%02d:%02d".format(uptimeSeconds / 3600, (uptimeSeconds % 3600) / 60, uptimeSeconds % 60) else "--:--:--"
                             Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)) {
+                                Column(Modifier.fillMaxWidth().animateContentSize()) {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     listOf(
                                         Triple(Icons.Outlined.Memory, cpuText, 0.8f),
@@ -1787,6 +1789,37 @@ private fun MCServerOneHome(
                                             Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
+                                }
+                                var playersExpanded by remember { mutableStateOf(false) }
+                                val playersHere = activeHere && ServerRuntimeState.isOnline
+                                val playerNames = if (playersHere) ServerRuntimeState.players else emptyList()
+                                val playerCountText = if (!playersHere) "-/-" else
+                                    "${playerNames.size}/" + (ServerRuntimeState.maxPlayers.takeIf { it > 0 }?.toString() ?: "?")
+                                androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                Row(
+                                    Modifier.fillMaxWidth().clickable(enabled = playerNames.isNotEmpty()) { playersExpanded = !playersExpanded }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    androidx.compose.material3.Icon(Icons.Outlined.Group, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text("在线玩家 $playerCountText", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    if (playerNames.isNotEmpty()) {
+                                        androidx.compose.material3.Icon(
+                                            Icons.Filled.KeyboardArrowDown, contentDescription = if (playersExpanded) "收起玩家名单" else "展开玩家名单",
+                                            modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = if (playersExpanded) 180f else 0f },
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (playersExpanded && playerNames.isNotEmpty()) {
+                                    Text(
+                                        playerNames.joinToString("  ·  "),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.fillMaxWidth().padding(start = 35.dp, end = 12.dp, bottom = 10.dp)
+                                    )
+                                }
                                 }
                             }
                             OutlinedButton(
