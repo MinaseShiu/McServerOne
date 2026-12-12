@@ -1,5 +1,6 @@
 package com.mcserverone.app
 
+import kotlin.math.roundToInt
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -1178,6 +1179,12 @@ private fun MCServerOneHome(
         }
     }
 
+    // Registered after the tab handler, so it wins: first leave delete-selection mode, stay on the server page.
+    BackHandler(enabled = isDeleteSelectionMode && selectedTab == "instances" && selectionSheet.isEmpty()) {
+        isDeleteSelectionMode = false
+        selectedDeleteIds = emptySet()
+    }
+
     javaPromptRecommended?.let { recommended ->
         val current = effectiveJavaMajor(preferences, selectedInstanceId, versionFor(selectedInstanceId))
         AlertDialog(
@@ -1856,7 +1863,8 @@ private fun MCServerOneHome(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     androidx.compose.material3.Icon(Icons.Outlined.Group, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Text("在线玩家 $playerCountText", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text("在线玩家", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text(playerCountText, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                                     if (playerNames.isNotEmpty()) {
                                         androidx.compose.material3.Icon(
                                             Icons.Filled.KeyboardArrowDown, contentDescription = if (playersExpanded) "收起玩家名单" else "展开玩家名单",
@@ -1984,10 +1992,47 @@ private fun MCServerOneHome(
                             if (detailHasJar) androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Java 版本")
                         }
                     }
-                    Text(if (detailRecommendedJava == null) "尚未安装核心，安装后会按 Minecraft 版本给出推荐 Java；启动时若不兼容会提示切换。" else "Minecraft $javaBasisVersion 推荐 Java $detailRecommendedJava（默认自动跟随）；启动时若不兼容会提示切换。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("内存（单位：M）", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (detailRecommendedJava == null) "安装核心后会按 Minecraft 版本推荐 Java。" else "Minecraft $javaBasisVersion 推荐 Java $detailRecommendedJava，默认自动跟随。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val totalMemMb = remember {
+                        val mi = android.app.ActivityManager.MemoryInfo()
+                        (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mi)
+                        (mi.totalMem / 1048576L).toInt()
+                    }
+                    val maxSliderMb = ((totalMemMb * 3 / 4) / 256 * 256).coerceAtLeast(1024)
+                    val xmxNow = configuredXmx.toIntOrNull() ?: DEFAULT_XMX_MB
+                    fun persistMemory() {
+                        val xmx = configuredXmx.toIntOrNull() ?: return
+                        var xms = configuredXms.toIntOrNull() ?: DEFAULT_XMS_MB
+                        if (xms > xmx) { xms = xmx; configuredXms = xms.toString() }
+                        preferences.edit().putString("jvm_xmx_$configInstanceId", "${xmx}M").putString("jvm_xms_$configInstanceId", "${xms}M").apply()
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("最大内存", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Text("%d MB（%.1f GB）".format(xmxNow, xmxNow / 1024f), fontWeight = FontWeight.SemiBold)
+                        }
+                        androidx.compose.material3.Slider(
+                            value = xmxNow.coerceIn(512, maxSliderMb).toFloat(),
+                            onValueChange = { configuredXmx = ((it / 256f).roundToInt() * 256).toString() },
+                            onValueChangeFinished = { persistMemory() },
+                            valueRange = 512f..maxSliderMb.toFloat(),
+                            steps = (maxSliderMb - 512) / 256 - 1
+                        )
+                        Text("设备内存约 %.1f GB，建议最大不超过 %.1f GB，过大可能被系统强制结束。".format(totalMemMb / 1024f, maxSliderMb / 1024f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    var launchAdvanced by remember(configInstanceId) { mutableStateOf(false) }
+                    Row(
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { launchAdvanced = !launchAdvanced }.padding(vertical = 6.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Text("高级启动参数", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        androidx.compose.material3.Icon(
+                            Icons.Filled.KeyboardArrowDown, contentDescription = null,
+                            modifier = Modifier.graphicsLayer { rotationZ = if (launchAdvanced) 180f else 0f }
+                        )
+                    }
+                    androidx.compose.animation.AnimatedVisibility(visible = launchAdvanced) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = configuredXms,
                                 onValueChange = { raw ->
@@ -1995,63 +2040,28 @@ private fun MCServerOneHome(
                                     configuredXms = digits
                                     if (digits.isNotEmpty()) preferences.edit().putString("jvm_xms_$configInstanceId", digits + "M").apply()
                                 },
-                                label = { Text("最小内存 Xms") }, suffix = { Text("M") }, singleLine = true,
+                                label = { Text("最小内存 Xms（M）") }, singleLine = true,
                                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                                modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large
+                                modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large
                             )
-                            OutlinedTextField(
-                                value = configuredXmx,
-                                onValueChange = { raw ->
-                                    val digits = raw.filter { it.isDigit() }.take(6)
-                                    configuredXmx = digits
-                                    if (digits.isNotEmpty()) preferences.edit().putString("jvm_xmx_$configInstanceId", digits + "M").apply()
-                                },
-                                label = { Text("最大内存 Xmx") }, suffix = { Text("M") }, singleLine = true,
-                                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-                                modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large
-                            )
-                        }
-                        Text("快捷设置最大内存", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(1024, 2048, 3072, 4096).forEach { mb ->
-                                val chosen = configuredXmx == mb.toString()
-                                androidx.compose.material3.Surface(
-                                    onClick = {
-                                        configuredXmx = mb.toString()
-                                        val xms = minOf(configuredXms.toIntOrNull() ?: DEFAULT_XMS_MB, mb)
-                                        configuredXms = xms.toString()
-                                        preferences.edit().putString("jvm_xmx_$configInstanceId", "${mb}M").putString("jvm_xms_$configInstanceId", "${xms}M").apply()
-                                    },
-                                    modifier = Modifier.weight(1f).height(40.dp),
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
-                                ) {
-                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                                        Text("${mb}M", maxLines = 1, style = MaterialTheme.typography.labelLarge,
-                                            color = if (chosen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
-                                    }
-                                }
+                            val xmsValue = configuredXms.toIntOrNull()
+                            if (xmsValue == null) {
+                                Text("请填写数字，单位固定为 M。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            } else if (xmsValue > xmxNow) {
+                                Text("最小内存不能大于最大内存，启动时会被拒绝。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
-                        }
-                        val xmsValue = configuredXms.toIntOrNull()
-                        val xmxValue = configuredXmx.toIntOrNull()
-                        if (xmsValue == null || xmxValue == null) {
-                            Text("请填写数字，单位固定为 M。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        } else if (xmsValue > xmxValue) {
-                            Text("最小内存不能大于最大内存，启动时会被拒绝。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            OutlinedTextField(value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text("自定义 JVM 参数") }, placeholder = { Text("每行填写一项，可留空") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                            OutlinedTextField(value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text("服务端参数") }, placeholder = { Text("例如 nogui") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                            Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+                                Text("java -Xms${configuredXms}M -Xmx${configuredXmx}M [JVM 参数] -jar [服务端 JAR] [服务端参数]", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            OutlinedButton(onClick = {
+                                configuredJavaMajor = recommendedJavaMajor(versionFor(configInstanceId))
+                                configuredXms = DEFAULT_XMS_MB.toString(); configuredXmx = DEFAULT_XMX_MB.toString(); configuredJvmArgs = ""; configuredServerArgs = "nogui"
+                                preferences.edit().remove("java_user_set_$configInstanceId").putInt("java_major_$configInstanceId", configuredJavaMajor).putString("jvm_xms_$configInstanceId", configuredXms).putString("jvm_xmx_$configInstanceId", configuredXmx).putString("jvm_args_$configInstanceId", "").putString("server_args_$configInstanceId", "nogui").apply()
+                            }, modifier = Modifier.fillMaxWidth()) { Text("恢复默认启动参数") }
                         }
                     }
-                    OutlinedTextField(value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text("自定义 JVM 参数") }, placeholder = { Text("每行填写一项，可留空") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
-                    OutlinedTextField(value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text("服务端参数") }, placeholder = { Text("例如 nogui") }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
-                    Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
-                        Text("java -Xms${configuredXms}M -Xmx${configuredXmx}M [JVM 参数] -jar [服务端 JAR] [服务端参数]", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    OutlinedButton(onClick = {
-                        configuredJavaMajor = recommendedJavaMajor(versionFor(configInstanceId))
-                        configuredXms = DEFAULT_XMS_MB.toString(); configuredXmx = DEFAULT_XMX_MB.toString(); configuredJvmArgs = ""; configuredServerArgs = "nogui"
-                        preferences.edit().remove("java_user_set_$configInstanceId").putInt("java_major_$configInstanceId", configuredJavaMajor).putString("jvm_xms_$configInstanceId", configuredXms).putString("jvm_xmx_$configInstanceId", configuredXmx).putString("jvm_args_$configInstanceId", "").putString("server_args_$configInstanceId", "nogui").apply()
-                    }, modifier = Modifier.fillMaxWidth()) { Text("恢复默认启动参数") }
                 }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
