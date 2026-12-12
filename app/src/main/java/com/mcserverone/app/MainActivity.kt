@@ -1015,12 +1015,12 @@ private fun MCServerOneHome(
         }
     }
     var startPending by remember { mutableStateOf(false) }
-    var startRequestSent by remember { mutableStateOf(false) }
-    var startStatusBeforeDispatch by remember { mutableStateOf("") }
+    // Bumped by Force Close; a start that is still preparing (Java check, directory lookup) notices and aborts.
+    val startEpoch = remember { intArrayOf(0) }
     var stopPending by remember { mutableStateOf(false) }
     val startCurrentServer = {
         startPending = true
-        startRequestSent = false
+        val startEpochAtClick = startEpoch[0]
         val tree = selectedTreeUri
         val jarName = detectedJarName
         if (tree == null || jarName.isNullOrBlank()) {
@@ -1071,15 +1071,21 @@ private fun MCServerOneHome(
                             putExtra(ServerRuntimeService.EXTRA_XMS, memoryArgMb(preferences.getString("jvm_xms_$selectedInstanceId", null), DEFAULT_XMS_MB))
                             putExtra(ServerRuntimeService.EXTRA_XMX, memoryArgMb(preferences.getString("jvm_xmx_$selectedInstanceId", null), DEFAULT_XMX_MB))
                             putExtra(ServerRuntimeService.EXTRA_JVM_ARGS, preferences.getString("jvm_args_$selectedInstanceId", "") ?: "")
-                            putExtra(ServerRuntimeService.EXTRA_SERVER_ARGS, preferences.getString("server_args_$selectedInstanceId", "nogui") ?: "")
-                            putExtra(ServerRuntimeService.EXTRA_XMS, memoryArgMb(preferences.getString("jvm_xms_$selectedInstanceId", null), DEFAULT_XMS_MB))
-                            putExtra(ServerRuntimeService.EXTRA_XMX, memoryArgMb(preferences.getString("jvm_xmx_$selectedInstanceId", null), DEFAULT_XMX_MB))
-                            putExtra(ServerRuntimeService.EXTRA_JVM_ARGS, preferences.getString("jvm_args_$selectedInstanceId", "") ?: "")
                             putExtra(ServerRuntimeService.EXTRA_SERVER_ARGS, preferences.getString("server_args_$selectedInstanceId", "nogui") ?: "nogui")
                         }
-                        startStatusBeforeDispatch = ServerRuntimeState.status
-                        ContextCompat.startForegroundService(context, intent)
-                        startRequestSent = true
+                        if (startEpochAtClick != startEpoch[0]) {
+                            // Force Close was pressed while preparing: do not start anything.
+                            startPending = false
+                            return@launch
+                        }
+                        ServerRuntimeState.markStartRequested(selectedInstanceId)
+                        startPending = false
+                        try {
+                            ContextCompat.startForegroundService(context, intent)
+                        } catch (error: Exception) {
+                            ServerRuntimeState.resetToIdle("服务器尚未启动")
+                            throw error
+                        }
                     } else {
                         pendingServerDirectory = directory
                         pendingServerJar = jarName
@@ -1096,21 +1102,6 @@ private fun MCServerOneHome(
         }
     }
 
-    LaunchedEffect(startPending, startRequestSent, ServerRuntimeState.activeInstanceId, ServerRuntimeState.running, ServerRuntimeState.starting, ServerRuntimeState.ready, ServerRuntimeState.process, ServerRuntimeState.status) {
-        if (startPending && startRequestSent) {
-            if (ServerRuntimeState.isOnline && ServerRuntimeState.activeInstanceId == selectedInstanceId) {
-                startPending = false
-                startRequestSent = false
-            } else if (!ServerRuntimeState.running && !ServerRuntimeState.starting &&
-                ServerRuntimeState.process?.isAlive != true &&
-                ServerRuntimeState.statusInstanceId == selectedInstanceId &&
-                ServerRuntimeState.status != startStatusBeforeDispatch &&
-                !ServerRuntimeState.status.contains("正在准备")) {
-                startPending = false
-                startRequestSent = false
-            }
-        }
-    }
     LaunchedEffect(stopPending, ServerRuntimeState.process, ServerRuntimeState.running, ServerRuntimeState.starting, ServerRuntimeState.stopping) {
         if (stopPending) {
             while (ServerRuntimeState.process?.isAlive == true ||
@@ -1532,8 +1523,8 @@ private fun MCServerOneHome(
                                         kotlinx.coroutines.delay(120)
                                     }
                                     startCurrentServer()
-                                    while (startPending && !ServerRuntimeState.isOnline) kotlinx.coroutines.delay(150)
-                                    while (ServerRuntimeState.running && !ServerRuntimeState.isOnline) kotlinx.coroutines.delay(150)
+                                    kotlinx.coroutines.delay(150)
+                                    while ((startPending || ServerRuntimeState.isStarting) && !ServerRuntimeState.isOnline) kotlinx.coroutines.delay(150)
                                     restartPending = false
                                 }
                             }
@@ -1567,8 +1558,8 @@ private fun MCServerOneHome(
                                     OutlinedButton(
                                         onClick = {
                                             // Cancel any UI-side pending/restart flow as soon as force-close is requested.
+                                            startEpoch[0]++
                                             startPending = false
-                                            startRequestSent = false
                                             stopPending = false
                                             restartPending = false
                                             context.startService(Intent(context, ServerRuntimeService::class.java).setAction(ServerRuntimeService.ACTION_KILL))

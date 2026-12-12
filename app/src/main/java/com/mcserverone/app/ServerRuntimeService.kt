@@ -74,6 +74,29 @@ internal object ServerRuntimeState {
         status = "正在准备启动服务器…"
     }
 
+    /** Marks a start as requested the moment the user taps Start, so the UI never shows a gap before the service reacts. */
+    fun markStartRequested(instanceId: String?) {
+        activeInstanceId = instanceId
+        statusInstanceId = instanceId
+        ready = false
+        stopping = false
+        starting = true
+    }
+
+    /** Drops every transient flag. Used when nothing is running but the UI could still be showing a stale state. */
+    fun resetToIdle(statusText: String) {
+        if (process?.isAlive != true) {
+            process = null
+            input = null
+        }
+        running = false
+        starting = false
+        ready = false
+        stopping = false
+        activeInstanceId = null
+        status = statusText
+    }
+
     @Synchronized fun clearLogs() {
         buffer.clear()
         logs = emptyList()
@@ -196,28 +219,26 @@ class ServerRuntimeService : Service() {
                 if (!command.isNullOrBlank()) commandWorker.execute { writeCommand(command) }
             }
             ACTION_STOP -> commandWorker.execute { stopServer() }
-            // Runs on its own thread: the command worker may be blocked waiting for a graceful stop.
+            // Always honoured, even when the service believes it is idle, so a stale "starting" state can be cleared.
             ACTION_KILL -> {
+                // Order matters: raise the flag first, then look for the process. launch() publishes the process
+                // first and then looks at the flag, so at least one side always sees the other.
+                forceStopRequested = true
                 val child = ServerRuntimeState.process
                 if (launchTaskActive || child?.isAlive == true) {
-                    if (!forceStopRequested) {
-                        forceStopRequested = true
-                        stopping = true
-                        main.post {
-                            ServerRuntimeState.stopping = true
-                            ServerRuntimeState.status = "正在强制关闭服务器…"
-                            ServerRuntimeState.append("[MC Server One] 正在取消启动流程并强制关闭服务器…")
-                        }
-                    }
+                    stopping = true
+                    ServerRuntimeState.stopping = true
+                    ServerRuntimeState.status = "正在强制关闭服务器…"
+                    ServerRuntimeState.append("[MC Server One] 正在取消启动流程并强制关闭服务器…")
                     if (child?.isAlive == true) {
-                        worker.execute {
-                            try {
-                                child.destroyForcibly()
-                                // destroyForcibly() is asynchronous; wait for actual process death.
-                                child.waitFor()
-                            } catch (_: Exception) { }
-                        }
+                        worker.execute { try { child.destroyForcibly() } catch (_: Exception) { } }
                     }
+                    // launch() finishes the shutdown: it waits for the real exit and then resets all state.
+                } else {
+                    forceStopRequested = false
+                    ServerRuntimeState.resetToIdle("服务器已强制关闭")
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
                 }
             }
         }
@@ -296,7 +317,6 @@ class ServerRuntimeService : Service() {
             return
         }
         updateStatus("正在启动 Java 运行环境…", starting = true)
-        try {
             acquireLocks()
             // The aarch64 OpenJDK 8 interpreter crashes on Android ("Field too big for insn") when the
             // Parallel/Serial collector is used. G1 avoids that code path, so use it unless the user chose a GC.
@@ -374,46 +394,38 @@ class ServerRuntimeService : Service() {
                 main.post { ServerRuntimeState.append("[启动错误] ${error.stackTraceToString()}") }
             }
         } finally {
+            // launch() owns the Java process: whatever ended this method, do not leave it running behind the UI.
             val child = ServerRuntimeState.process
-            // Do not release the session or clear the process reference until the OS confirms
-            // that the Java child has actually exited. destroyForcibly() alone is asynchronous.
-            if (forceStopRequested && child != null && child.isAlive) {
+            if (child != null && child.isAlive) {
                 try {
                     child.destroyForcibly()
-                    child.waitFor()
+                    child.waitFor(10, TimeUnit.SECONDS)
                 } catch (error: Exception) {
                     ServerRuntimeState.append("[MC Server One] 等待 Java 进程退出失败：${error.message}")
                 }
             }
-            val childStillAlive = child?.isAlive == true
+            val wasForced = forceStopRequested
             stopping = false
             releaseLocks()
-            if (!childStillAlive) {
-                ServerRuntimeState.process = null
-                ServerRuntimeState.input = null
-                launched = false
-                main.post {
-                    ServerRuntimeState.running = false
-                    ServerRuntimeState.ready = false
-                    ServerRuntimeState.starting = false
-                    ServerRuntimeState.stopping = false
-                    if (forceStopRequested) {
-                        ServerRuntimeState.status = "服务器已强制关闭"
-                        ServerRuntimeState.append("[MC Server One] 服务器已确认退出，启动状态已复位")
-                    }
-                    ServerRuntimeState.activeInstanceId = null
-                    launchTaskActive = false
-                    forceStopRequested = false
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf(startId)
+            ServerRuntimeState.process = null
+            ServerRuntimeState.input = null
+            launched = false
+            // The task flags are cleared on the main thread together with the UI state, so a new Start can only be
+            // accepted after this session's reset has been published (otherwise the reset would wipe the new session).
+            main.post {
+                ServerRuntimeState.running = false
+                ServerRuntimeState.ready = false
+                ServerRuntimeState.starting = false
+                ServerRuntimeState.stopping = false
+                if (wasForced) {
+                    ServerRuntimeState.status = "服务器已强制关闭"
+                    ServerRuntimeState.append("[MC Server One] 服务器已确认退出，启动状态已复位")
                 }
-            } else {
-                // Keep the task busy and the process reference intact; never permit an overlapping launch.
-                main.post {
-                    ServerRuntimeState.status = "服务器进程仍在退出，暂时不能重新启动"
-                    ServerRuntimeState.starting = false
-                    ServerRuntimeState.stopping = true
-                }
+                ServerRuntimeState.activeInstanceId = null
+                launchTaskActive = false
+                forceStopRequested = false
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
             }
         }
     }
