@@ -1625,8 +1625,7 @@ private fun MCServerOneHome(
                                 modifier = Modifier.fillMaxWidth().animateContentSize(
                                     tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
                                 ),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                             ) {
                                 Text("控制台", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
                                 // Startup/shutdown escape hatch stays immediately to the left of the main control.
@@ -1637,6 +1636,7 @@ private fun MCServerOneHome(
                                     exit = androidx.compose.animation.fadeOut(tween(160)) +
                                         androidx.compose.animation.shrinkHorizontally(tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = androidx.compose.ui.Alignment.End)
                                 ) {
+                                    Box(Modifier.padding(start = 6.dp)) {
                                     OutlinedButton(
                                         onClick = {
                                             // Cancel any UI-side pending/restart flow as soon as force-close is requested.
@@ -1652,6 +1652,7 @@ private fun MCServerOneHome(
                                         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error)
                                     ) { Text(if (ServerRuntimeState.killing && runtimeBelongsToSelectedInstance) "关闭中…" else "强制关闭", style = MaterialTheme.typography.labelLarge) }
+                                    }
                                 }
                                 // Main start/stop control remains the rightmost control except during restart.
                                 androidx.compose.animation.AnimatedVisibility(
@@ -1661,6 +1662,7 @@ private fun MCServerOneHome(
                                     exit = androidx.compose.animation.fadeOut(tween(140)) +
                                         androidx.compose.animation.shrinkHorizontally(tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = androidx.compose.ui.Alignment.End)
                                 ) {
+                                    Box(Modifier.padding(start = 6.dp)) {
                                     val buttonColor by androidx.compose.animation.animateColorAsState(
                                         when {
                                             startStopLabel == "启动中" || startStopLabel == "停止中" || startStopLabel == "关闭中" -> MaterialTheme.colorScheme.outlineVariant
@@ -1717,6 +1719,7 @@ private fun MCServerOneHome(
                                             }
                                         }
                                     }
+                                    }
                                 }
                                 // Restart slides in from the right only after startup has completed.
                                 androidx.compose.animation.AnimatedVisibility(
@@ -1728,6 +1731,7 @@ private fun MCServerOneHome(
                                         androidx.compose.animation.slideOutHorizontally(tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 3 } +
                                         androidx.compose.animation.shrinkHorizontally(tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = androidx.compose.ui.Alignment.End)
                                 ) {
+                                    Box(Modifier.padding(start = 6.dp)) {
                                     val restartSpin = remember { androidx.compose.animation.core.Animatable(0f) }
                                     LaunchedEffect(restartPending) {
                                         if (restartPending) {
@@ -1753,6 +1757,7 @@ private fun MCServerOneHome(
                                             androidx.compose.material3.Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = restartSpin.value })
                                             Text(if (restartPending) "重启中" else "重启", style = MaterialTheme.typography.labelLarge)
                                         }
+                                    }
                                     }
                                 }
                             }
@@ -2021,6 +2026,7 @@ private fun MCServerOneHome(
                         Text("设备内存约 %.1f GB，建议最大不超过 %.1f GB，过大可能被系统强制结束。".format(totalMemMb / 1024f, maxSliderMb / 1024f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     var launchAdvanced by remember(configInstanceId) { mutableStateOf(false) }
+                    Column {
                     Row(
                         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { launchAdvanced = !launchAdvanced }.padding(vertical = 6.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
@@ -2032,7 +2038,7 @@ private fun MCServerOneHome(
                         )
                     }
                     androidx.compose.animation.AnimatedVisibility(visible = launchAdvanced) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = configuredXms,
                                 onValueChange = { raw ->
@@ -2061,6 +2067,7 @@ private fun MCServerOneHome(
                                 preferences.edit().remove("java_user_set_$configInstanceId").putInt("java_major_$configInstanceId", configuredJavaMajor).putString("jvm_xms_$configInstanceId", configuredXms).putString("jvm_xmx_$configInstanceId", configuredXmx).putString("jvm_args_$configInstanceId", "").putString("server_args_$configInstanceId", "nogui").apply()
                             }, modifier = Modifier.fillMaxWidth()) { Text("恢复默认启动参数") }
                         }
+                    }
                     }
                 }
             }
@@ -2120,6 +2127,7 @@ private fun MCServerOneHome(
             )
         }
         if (tab == "instances") {
+          Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2160,7 +2168,7 @@ private fun MCServerOneHome(
                 OutlinedButton(
                     onClick = { openStoragePicker() },
                     enabled = !isCheckingDirectory && !homeDownloadBusy,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
                 ) { Text("选择服务器存储位置") }
             }
             androidx.compose.animation.AnimatedVisibility(
@@ -2168,6 +2176,7 @@ private fun MCServerOneHome(
                 enter = androidx.compose.animation.expandVertically(tween(240)) + androidx.compose.animation.fadeIn(tween(240)),
                 exit = androidx.compose.animation.shrinkVertically(tween(200)) + androidx.compose.animation.fadeOut(tween(160))
             ) {
+                Box(Modifier.padding(top = 16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         androidx.compose.material3.IconButton(onClick = { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() }) {
@@ -2197,7 +2206,9 @@ private fun MCServerOneHome(
                         ) { androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = "删除") }
                     }
                 }
+                }
             }
+          }
             // Running downloads: one selector-style card; the sheet lists the instances, tapping one opens its page.
             if (downloads.isNotEmpty()) {
                 val dlValues = downloads.values.map { it.progress }
