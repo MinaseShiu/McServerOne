@@ -1750,38 +1750,12 @@ private fun MCServerOneHome(
                                     }
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                OutlinedTextField(
-                                    value = consoleCommand,
-                                    onValueChange = { consoleCommand = it },
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                    keyboardActions = KeyboardActions(onSend = { sendConsoleCommand() }),
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    label = { Text(if (ServerRuntimeState.running) "输入命令" else "服务器未运行") },
-                                    placeholder = { Text("例如：list、say Hello") },
-                                    enabled = ServerRuntimeState.running,
-                                    shape = MaterialTheme.shapes.large,
-                                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                                    )
-                                )
-                                Button(
-                                    onClick = {
-                                        val command = consoleCommand.trim()
-                                        if (command.isNotEmpty()) {
-                                            context.startService(Intent(context, ServerRuntimeService::class.java)
-                                                .setAction(ServerRuntimeService.ACTION_INPUT)
-                                                .putExtra(ServerRuntimeService.EXTRA_COMMAND, command))
-                                            consoleCommand = ""
-                                        }
-                                    },
-                                    enabled = ServerRuntimeState.running && consoleCommand.isNotBlank(),
-                                    shape = MaterialTheme.shapes.large,
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 16.dp)
-                                ) { Text("发送  ➤", fontWeight = FontWeight.SemiBold) }
-                            }
+                            ConsoleCommandInputBar(
+                                value = consoleCommand,
+                                onValueChange = { consoleCommand = it },
+                                enabled = ServerRuntimeState.running,
+                                onSend = { sendConsoleCommand() }
+                            )
                             // Always-visible live figures: process CPU, phone RAM in use / total, server uptime.
                             var sysMemText by remember { mutableStateOf("--") }
                             LaunchedEffect(Unit) {
@@ -3152,41 +3126,13 @@ private fun MCServerOneHome(
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = consoleCommand,
-                            onValueChange = { consoleCommand = it },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { sendConsoleCommand() }),
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            label = { Text(if (ServerRuntimeState.running) "输入命令" else "服务器未运行") },
-                            placeholder = { Text("例如：list、say Hello") },
-                            enabled = ServerRuntimeState.running,
-                            shape = MaterialTheme.shapes.large,
-                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFF65C987),
-                                unfocusedBorderColor = Color(0xFF526477),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
-                            )
-                        )
-                        Button(
-                            onClick = {
-                                val command = consoleCommand.trim()
-                                if (command.isNotEmpty()) {
-                                    context.startService(Intent(context, ServerRuntimeService::class.java)
-                                        .setAction(ServerRuntimeService.ACTION_INPUT)
-                                        .putExtra(ServerRuntimeService.EXTRA_COMMAND, command))
-                                    consoleCommand = ""
-                                }
-                            },
-                            enabled = ServerRuntimeState.running && consoleCommand.isNotBlank(),
-                            shape = MaterialTheme.shapes.large,
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF248A52)),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 16.dp)
-                        ) { Text("发送  ➤", fontWeight = FontWeight.SemiBold) }
-                    }
+                    ConsoleCommandInputBar(
+                        value = consoleCommand,
+                        onValueChange = { consoleCommand = it },
+                        enabled = ServerRuntimeState.running,
+                        onSend = { sendConsoleCommand() },
+                        fullscreen = true
+                    )
                 }
             }
         }
@@ -4061,6 +4007,84 @@ private fun ServerNavGlyph(selected: Boolean, animationTrigger: Int) {
     }
     }
 
+
+
+@Composable
+private fun ConsoleCommandInputBar(
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    onSend: () -> Unit,
+    fullscreen: Boolean = false
+) {
+    var quickMenuExpanded by remember { mutableStateOf(false) }
+    val quickCommands = listOf(
+        "list" to "查看在线玩家",
+        "help" to "查看服务器帮助",
+        "save-all" to "保存世界数据",
+        "time query daytime" to "查询当前游戏时间",
+        "weather query" to "查询当前天气"
+    )
+    val borderColor = if (fullscreen) Color(0xFF526477) else MaterialTheme.colorScheme.outlineVariant
+    val focusedBorderColor = if (fullscreen) Color(0xFF65C987) else MaterialTheme.colorScheme.primary
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { onSend() }),
+            modifier = Modifier.weight(1f).height(56.dp),
+            singleLine = true,
+            label = { Text(if (enabled) "输入命令" else "服务器未运行") },
+            placeholder = { Text("输入服务器命令") },
+            enabled = enabled,
+            shape = MaterialTheme.shapes.large,
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = focusedBorderColor,
+                unfocusedBorderColor = borderColor,
+                focusedTextColor = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface,
+                unfocusedTextColor = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface
+            )
+        )
+        Box {
+            OutlinedButton(
+                onClick = { quickMenuExpanded = true },
+                enabled = enabled,
+                modifier = Modifier.height(56.dp),
+                shape = MaterialTheme.shapes.large,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 0.dp)
+            ) { Text("快捷", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+            androidx.compose.material3.DropdownMenu(
+                expanded = quickMenuExpanded,
+                onDismissRequest = { quickMenuExpanded = false }
+            ) {
+                quickCommands.forEach { (command, description) ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(command, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                                Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        },
+                        onClick = { onValueChange(command); quickMenuExpanded = false }
+                    )
+                }
+            }
+        }
+        Button(
+            onClick = onSend,
+            enabled = enabled && value.isNotBlank(),
+            modifier = Modifier.height(56.dp),
+            shape = MaterialTheme.shapes.large,
+            colors = if (fullscreen) androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF248A52)) else androidx.compose.material3.ButtonDefaults.buttonColors(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 11.dp, vertical = 0.dp)
+        ) { Text("发送", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    }
+}
 
 /** Reads what to launch straight from an instance folder: server-info.json first, then the jar files present. */
 private fun resolveLaunchTarget(directory: File): String? {
