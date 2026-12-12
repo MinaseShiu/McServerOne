@@ -217,10 +217,41 @@ class MainActivity : ComponentActivity() {
                 "teal" -> Color(0xFF168477)
                 else -> Color(0xFF2196F3)
             }
+            // Neutral grey surfaces: the accent only marks actions and selected states, it never tints backgrounds.
             val scheme = if (useDarkTheme) {
-                darkColorScheme(primary = accent, secondary = accent, tertiary = accent)
+                val base = Color(0xFF121214)
+                darkColorScheme(
+                    primary = accent, secondary = accent, tertiary = accent,
+                    background = base, surface = base,
+                    surfaceContainerLowest = Color(0xFF0E0E10), surfaceContainerLow = Color(0xFF1A1A1C),
+                    surfaceContainer = Color(0xFF1E1E21), surfaceContainerHigh = Color(0xFF28282B),
+                    surfaceContainerHighest = Color(0xFF333336), surfaceVariant = Color(0xFF2C2C30),
+                    surfaceBright = Color(0xFF38383B), surfaceDim = base,
+                    onBackground = Color(0xFFE4E4E6), onSurface = Color(0xFFE4E4E6), onSurfaceVariant = Color(0xFFA8A9AD),
+                    outline = Color(0xFF78797D), outlineVariant = Color(0xFF3F4044),
+                    primaryContainer = androidx.compose.ui.graphics.lerp(Color(0xFF28282B), accent, 0.22f),
+                    onPrimaryContainer = Color(0xFFF1F1F3),
+                    secondaryContainer = androidx.compose.ui.graphics.lerp(Color(0xFF28282B), accent, 0.22f),
+                    onSecondaryContainer = Color(0xFFF1F1F3),
+                    tertiaryContainer = Color(0xFF333336), onTertiaryContainer = Color(0xFFE4E4E6)
+                )
             } else {
-                lightColorScheme(primary = accent, secondary = accent, tertiary = accent)
+                val base = Color(0xFFF4F4F5)
+                lightColorScheme(
+                    primary = accent, secondary = accent, tertiary = accent,
+                    background = base, surface = base,
+                    surfaceContainerLowest = base, surfaceContainerLow = Color(0xFFEDEDEF),
+                    surfaceContainer = Color(0xFFE8E8EA), surfaceContainerHigh = Color(0xFFE2E2E4),
+                    surfaceContainerHighest = Color(0xFFDCDCDF), surfaceVariant = Color(0xFFE3E3E6),
+                    surfaceBright = base, surfaceDim = Color(0xFFD9D9DC),
+                    onBackground = Color(0xFF1C1C1E), onSurface = Color(0xFF1C1C1E), onSurfaceVariant = Color(0xFF5F6063),
+                    outline = Color(0xFF8A8B8F), outlineVariant = Color(0xFFCFD0D3),
+                    primaryContainer = androidx.compose.ui.graphics.lerp(Color(0xFFE8E8EA), accent, 0.20f),
+                    onPrimaryContainer = Color(0xFF1C1C1E),
+                    secondaryContainer = androidx.compose.ui.graphics.lerp(Color(0xFFE8E8EA), accent, 0.20f),
+                    onSecondaryContainer = Color(0xFF1C1C1E),
+                    tertiaryContainer = Color(0xFFDCDCDF), onTertiaryContainer = Color(0xFF1C1C1E)
+                )
             }
             androidx.compose.runtime.SideEffect {
                 androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -1218,7 +1249,15 @@ private fun MCServerOneHome(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         bottomBar = {
             // The hidden terminal page covers the bar by sliding it out of the window.
+            val navItemColors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                selectedIconColor = MaterialTheme.colorScheme.primary,
+                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                unselectedTextColor = MaterialTheme.colorScheme.onSurface,
+                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            )
             NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.graphicsLayer {
                     translationY = if (selectedTab == "terminal") size.height else 0f
                 }
@@ -1226,6 +1265,7 @@ private fun MCServerOneHome(
                     NavigationBarItem(
                         selected = selectedTab == "home",
                         onClick = { resetHiddenTerminalSequence(); selectedTab = "home"; homeTapTrigger++ },
+                        colors = navItemColors,
                         icon = { HomeNavGlyph(animationTrigger = homeTapTrigger) },
                         label = { Text("主页") }
                     )
@@ -1238,6 +1278,7 @@ private fun MCServerOneHome(
                                 lastServerTab == "downloads" && downloadInstanceId in downloads) "downloads" else "instances"
                             serverTapTrigger++
                         },
+                        colors = navItemColors,
                         icon = {
                             ServerNavGlyph(
                                 selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods",
@@ -1253,6 +1294,7 @@ private fun MCServerOneHome(
                             settingsTapTrigger++
                             selectedTab = "settings"
                         },
+                        colors = navItemColors,
                         icon = {
                             androidx.compose.material3.Icon(
                                 Icons.Filled.Settings,
@@ -1501,7 +1543,7 @@ private fun MCServerOneHome(
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Chosen during composition, so a switch shows the new instance's cached state in the same frame
@@ -1612,7 +1654,7 @@ private fun MCServerOneHome(
                                         androidx.compose.animation.shrinkHorizontally(tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = androidx.compose.ui.Alignment.End)
                                 ) {
                                     val buttonColor by androidx.compose.animation.animateColorAsState(
-                                        if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                        if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.error else Color(0xFF2E9E5B),
                                         animationSpec = tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                                         label = "start-stop-color"
                                     )
@@ -1637,9 +1679,9 @@ private fun MCServerOneHome(
                                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                                             containerColor = buttonColor,
-                                            contentColor = if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                                            contentColor = if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.onError else Color.White,
                                             disabledContainerColor = buttonColor.copy(alpha = 0.55f),
-                                            disabledContentColor = if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.onError.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                                            disabledContentColor = if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.onError.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.8f)
                                         )
                                     ) {
                                         androidx.compose.animation.AnimatedContent(
@@ -1720,9 +1762,9 @@ private fun MCServerOneHome(
                             Surface(
                                 modifier = Modifier.fillMaxWidth().height(220.dp)
                                     .nestedScroll(consoleNestedScrollGuard),
-                                color = Color(0xFF101722),
+                                color = Color(0xFF121314),
                                 shape = MaterialTheme.shapes.large,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2E3033))
                             ) {
                                 Box(Modifier.fillMaxSize()) {
                                     // Same structure as the fullscreen log (which selects correctly):
@@ -3134,7 +3176,7 @@ private fun MCServerOneHome(
         Dialog(onDismissRequest = { showConsoleFullscreen = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
-                color = Color(0xFF10141C),
+                color = Color(0xFF121314),
                 shape = MaterialTheme.shapes.large
             ) {
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -3155,9 +3197,9 @@ private fun MCServerOneHome(
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth().weight(1f),
-                        color = Color(0xFF101722),
+                        color = Color(0xFF121314),
                         shape = MaterialTheme.shapes.large,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF263445))
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2E3033))
                     ) {
                         SelectionContainer {
                             Text(
