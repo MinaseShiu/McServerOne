@@ -1,5 +1,6 @@
 package com.mcserverone.app
 
+import androidx.compose.runtime.SideEffect
 import kotlin.math.roundToInt
 import android.Manifest
 import android.content.ClipData
@@ -3005,9 +3006,13 @@ private fun MCServerOneHome(
     }
     }
     }
-    if (selectionSheet.isNotEmpty()) {
+    var lastSheetKey by remember { mutableStateOf("") }
+    val sheetKey = if (selectionSheet.isNotEmpty()) selectionSheet else lastSheetKey
+    SideEffect { if (selectionSheet.isNotEmpty()) lastSheetKey = selectionSheet }
+    run {
         BottomSelectionSheet(
-            title = when (selectionSheet) {
+            visible = selectionSheet.isNotEmpty(),
+            title = when (sheetKey) {
                 "core" -> "选择服务端核心"
                 "version" -> "选择 Minecraft 版本"
                 "loader" -> if (core == "Forge" || core == "NeoForge") "选择 $core 版本" else "选择加载器版本"
@@ -3019,7 +3024,7 @@ private fun MCServerOneHome(
             },
             onDismiss = { selectionSheet = "" },
             pinnedContent = {
-                when (selectionSheet) {
+                when (sheetKey) {
                     "version" -> OutlinedTextField(
                         value = versionSearch,
                         onValueChange = { versionSearch = it },
@@ -3055,7 +3060,7 @@ private fun MCServerOneHome(
                 }
             }
         ) {
-            if (selectionSheet == "downloads") {
+            if (sheetKey == "downloads") {
                 items(downloads.keys.sorted(), key = { it }) { dlId ->
                     val dl = downloads[dlId]
                     Surface(
@@ -3072,7 +3077,7 @@ private fun MCServerOneHome(
                         }
                     }
                 }
-            } else if (selectionSheet == "version") {
+            } else if (sheetKey == "version") {
                     val matches = availableVersions.filter {
                         versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
                     }.take(160)
@@ -3097,7 +3102,7 @@ private fun MCServerOneHome(
                         }
                     }
             } else {
-                    val choices = when (selectionSheet) {
+                    val choices = when (sheetKey) {
                         "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt", "CatServer")
                         "javaSource" -> listOf("自动选择（推荐）", "官方 GitHub", "GH-Proxy 镜像", "GH-Proxy.com 镜像", "ghproxy.net 镜像")
                         "loader" -> loaderVersions.filter { loaderSearch.isBlank() || it.contains(loaderSearch.trim(), ignoreCase = true) }
@@ -3110,17 +3115,17 @@ private fun MCServerOneHome(
                         }
                         else -> listOf("官方源（推荐）", "BMCLAPI 镜像（Vanilla / Forge / NeoForge）", "自定义下载地址模板")
                     }
-                    if ((selectionSheet == "loader" || selectionSheet == "build") && choices.isEmpty()) {
+                    if ((sheetKey == "loader" || sheetKey == "build") && choices.isEmpty()) {
                         item { Text("没有找到匹配项，请更换搜索内容。", color = MaterialTheme.colorScheme.error) }
                     }
                     items(choices) { choice ->
-                        val disabled = selectionSheet == "source" && (
+                        val disabled = sheetKey == "source" && (
                             (choice.startsWith("BMCLAPI") && core !in listOf("Vanilla", "Forge", "NeoForge")) ||
                                 (choice.startsWith("自定义") && core in listOf("Quilt", "CatServer"))
                             )
                         Surface(
                             Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(enabled = !disabled) {
-                                when (selectionSheet) {
+                                when (sheetKey) {
                                     "core" -> core = choice
                                     "javaSource" -> {
                                         selectedJavaSource = when {
@@ -3150,7 +3155,7 @@ private fun MCServerOneHome(
                                 selectionSheet = ""
                             },
                             color = if (
-                                selectionSheet == "javaSource" && (
+                                sheetKey == "javaSource" && (
                                     (choice.startsWith("官方") && selectedJavaSource == "official") ||
                                     (choice.startsWith("GH-Proxy.com") && selectedJavaSource == "ghproxy-com") ||
                                     (choice.startsWith("ghproxy.net") && selectedJavaSource == "ghproxy-net") ||
@@ -3165,10 +3170,10 @@ private fun MCServerOneHome(
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                if (selectionSheet == "core") {
+                                if (sheetKey == "core") {
                                     CoreIcon(choice, size = 36)
                                 }
-                                if (selectionSheet == "javaSource" && (
+                                if (sheetKey == "javaSource" && (
                                     (choice.startsWith("官方") && selectedJavaSource == "official") ||
                                     (choice.startsWith("GH-Proxy.com") && selectedJavaSource == "ghproxy-com") ||
                                     (choice.startsWith("ghproxy.net") && selectedJavaSource == "ghproxy-net") ||
@@ -3177,7 +3182,7 @@ private fun MCServerOneHome(
                                 )) {
                                     androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前下载源", tint = MaterialTheme.colorScheme.primary)
                                 }
-                                if (selectionSheet == "core") {
+                                if (sheetKey == "core") {
                                     val coreDescription = when (choice) {
                                         "Vanilla" -> "Minecraft 官方原版服务端，不含额外插件或模组加载器。"
                                         "Paper" -> "基于 Spigot 的高性能服务端，适合插件服并提供更多优化配置。"
@@ -3263,8 +3268,9 @@ private fun MCServerOneHome(
             }
         }
     }
-    if (showInstanceSheet) {
+    run {
         BottomSelectionSheet(
+            visible = showInstanceSheet,
             title = "选择实例",
             subtitle = "选择要管理的 Minecraft 服务器",
             onDismiss = { showInstanceSheet = false }

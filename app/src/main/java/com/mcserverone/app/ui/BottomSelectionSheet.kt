@@ -1,5 +1,13 @@
 package com.mcserverone.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -22,13 +30,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 
 /**
  * Bottom-anchored selection panel used instead of ModalBottomSheet.
@@ -43,21 +56,50 @@ internal fun BottomSelectionSheet(
     title: String,
     onDismiss: () -> Unit,
     subtitle: String? = null,
+    visible: Boolean = true,
     pinnedContent: @Composable () -> Unit = {},
     listContent: LazyListScope.() -> Unit
 ) {
+    // The sheet owns its lifetime: it slides up on show and slides down on hide, and only leaves the
+    // composition once the exit animation has finished (callers keep calling it with visible = false).
+    val state = remember { MutableTransitionState(false) }
+    state.targetState = visible
+    if (!state.currentState && !state.targetState) return
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        // Drop the platform dialog animation so only our own slide/scrim animation is seen.
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setWindowAnimations(0) }
+        val scrim by animateFloatAsState(if (state.targetState) 0.32f else 0f, tween(260, easing = FastOutSlowInEasing), label = "sheet-scrim")
         Box(
-            modifier = Modifier.fillMaxSize().clickable(
+            modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim)).clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onDismiss
             ),
             contentAlignment = Alignment.BottomCenter
         ) {
+            AnimatedVisibility(
+                visibleState = state,
+                enter = slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it },
+                exit = slideOutVertically(tween(240, easing = FastOutSlowInEasing)) { it }
+            ) {
+                SheetSurface(title, subtitle, onDismiss, pinnedContent, listContent)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetSurface(
+    title: String,
+    subtitle: String?,
+    onDismiss: () -> Unit,
+    pinnedContent: @Composable () -> Unit,
+    listContent: LazyListScope.() -> Unit
+) {
             Surface(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -97,6 +139,4 @@ internal fun BottomSelectionSheet(
                     )
                 }
             }
-        }
-    }
 }
