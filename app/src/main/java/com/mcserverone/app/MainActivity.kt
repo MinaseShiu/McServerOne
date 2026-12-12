@@ -116,6 +116,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Refresh
@@ -4090,7 +4091,7 @@ private fun ConsoleCommandInputBar(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
         ) {
             androidx.compose.material3.Icon(
-                imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.Send,
+                imageVector = Icons.Filled.Send,
                 contentDescription = "发送命令",
                 modifier = Modifier.size(20.dp)
             )
