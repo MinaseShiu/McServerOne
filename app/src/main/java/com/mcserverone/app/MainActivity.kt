@@ -4030,41 +4030,40 @@ private fun ConsoleCommandInputBar(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
     ) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { onSend() }),
-            modifier = Modifier.weight(1f).height(56.dp),
-            singleLine = true,
-            textStyle = LocalTextStyle.current.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Start),
-            placeholder = { Text(if (enabled) "输入命令" else "服务器未运行") },
-            enabled = enabled,
-            shape = MaterialTheme.shapes.large,
-            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = focusedBorderColor,
-                unfocusedBorderColor = borderColor,
-                focusedTextColor = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface,
-                unfocusedTextColor = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface
-            )
-        )
-        Box(modifier = Modifier.weight(0.22f)) {
-            OutlinedButton(
-                onClick = { quickMenuExpanded = true },
+        Box(modifier = Modifier.weight(1f).height(56.dp)) {
+            OutlinedTextField(
+                value = value,
+                onValueChange = onValueChange,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { onSend() }),
+                modifier = Modifier.fillMaxSize(),
+                singleLine = true,
+                textStyle = LocalTextStyle.current.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Start),
+                placeholder = { Text(if (enabled) "输入命令" else "服务器未运行") },
                 enabled = enabled,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = MaterialTheme.shapes.large,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
-            ) {
-                androidx.compose.material3.Icon(
-                    imageVector = Icons.Filled.Menu,
-                    contentDescription = "快捷命令",
-                    modifier = Modifier.size(22.dp)
+                trailingIcon = {
+                    androidx.compose.material3.IconButton(
+                        onClick = { quickMenuExpanded = true },
+                        enabled = enabled
+                    ) {
+                        androidx.compose.material3.Icon(
+                            imageVector = Icons.Filled.Menu,
+                            contentDescription = "快捷命令",
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                },
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = focusedBorderColor,
+                    unfocusedBorderColor = borderColor,
+                    focusedTextColor = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface,
+                    unfocusedTextColor = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface
                 )
-            }
+            )
             androidx.compose.material3.DropdownMenu(
                 expanded = quickMenuExpanded,
                 onDismissRequest = { quickMenuExpanded = false }
@@ -4077,7 +4076,8 @@ private fun ConsoleCommandInputBar(
                                 Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         },
-                        onClick = { onValueChange(command); quickMenuExpanded = false }
+                        onClick = { onValueChange(command); quickMenuExpanded = false },
+                        enabled = enabled
                     )
                 }
             }
@@ -4085,15 +4085,15 @@ private fun ConsoleCommandInputBar(
         Button(
             onClick = onSend,
             enabled = enabled && value.isNotBlank(),
-            modifier = Modifier.weight(0.22f).height(56.dp),
+            modifier = Modifier.weight(0.34f).height(56.dp),
             shape = MaterialTheme.shapes.large,
             colors = if (fullscreen) androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF248A52)) else androidx.compose.material3.ButtonDefaults.buttonColors(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)
         ) {
             androidx.compose.material3.Icon(
                 imageVector = Icons.Filled.Send,
                 contentDescription = "发送命令",
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
     }
