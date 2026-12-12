@@ -186,6 +186,7 @@ private fun serverPropertiesDisplayOrder(lines: List<String>): List<Int> {
 
 internal suspend fun preloadServerSettingsFiles(context: Context, treeUri: Uri, folderName: String) {
     val key = serverSettingsCacheKey(treeUri, folderName)
+    runCatching { preloadCommonSettings(context, treeUri, folderName) }
     if (serverSettingsPreloadCache.containsKey(key)) return
     val cached = withContext(Dispatchers.IO) {
         val root = locateInstanceFolder(context, treeUri, folderName)

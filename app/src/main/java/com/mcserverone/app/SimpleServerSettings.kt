@@ -3,7 +3,20 @@ package com.mcserverone.app
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,8 +105,37 @@ private data class CommonData(
     val props: DocumentFile?,
     val spigot: DocumentFile?,
     val values: Map<String, String>,
-    val counts: Map<String, Int>
+    val counts: Map<String, Int>,
+    val hasWorld: Boolean
 )
+
+private val commonCache = java.util.concurrent.ConcurrentHashMap<String, CommonData>()
+
+private fun loadCommonData(context: android.content.Context, treeUri: Uri, folderName: String): CommonData {
+    val root = locateInstanceFolder(context, treeUri, folderName)
+    val props = root.findFile("server.properties")
+    val text = props?.let { readDocumentText(context, it) }
+    val values = text?.let { parseValues(it) } ?: emptyMap()
+    val levelName = (text?.let { readProperty(it, "level-name") } ?: "world").ifBlank { "world" }
+    val data = CommonData(
+        props = props,
+        spigot = root.findFile("spigot.yml"),
+        values = values,
+        counts = mapOf(
+            "whitelist" to countEntries(context, root, "whitelist"),
+            "ops" to countEntries(context, root, "ops"),
+            "bans" to countEntries(context, root, "bans")
+        ),
+        hasWorld = root.findFile(levelName)?.let { it.isDirectory && it.findFile("level.dat") != null } == true
+    )
+    commonCache["$treeUri|$folderName"] = data
+    return data
+}
+
+/** Warm the cache so the settings page opens fully populated. */
+internal suspend fun preloadCommonSettings(context: android.content.Context, treeUri: Uri, folderName: String) {
+    withContext(Dispatchers.IO) { loadCommonData(context, treeUri, folderName) }
+}
 
 private fun listFileName(kind: String) = when (kind) {
     "whitelist" -> "whitelist.json"
@@ -120,8 +162,8 @@ private fun CommonSettingsPage(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var data by remember { mutableStateOf<CommonData?>(null) }
-    var loading by remember { mutableStateOf(true) }
+    var data by remember(treeUri, folderName) { mutableStateOf(treeUri?.let { commonCache["$it|$folderName"] }) }
+    var loading by remember { mutableStateOf(data == null) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
@@ -131,21 +173,7 @@ private fun CommonSettingsPage(
     LaunchedEffect(treeUri, folderName, reload) {
         if (treeUri == null) { error = "请先选择服务器存储位置"; loading = false; return@LaunchedEffect }
         try {
-            data = withContext(Dispatchers.IO) {
-                val root = locateInstanceFolder(context, treeUri, folderName)
-                val props = root.findFile("server.properties")
-                val text = props?.let { readDocumentText(context, it) }
-                CommonData(
-                    props = props,
-                    spigot = root.findFile("spigot.yml"),
-                    values = text?.let { parseValues(it) } ?: emptyMap(),
-                    counts = mapOf(
-                        "whitelist" to countEntries(context, root, "whitelist"),
-                        "ops" to countEntries(context, root, "ops"),
-                        "bans" to countEntries(context, root, "bans")
-                    )
-                )
-            }
+            data = withContext(Dispatchers.IO) { loadCommonData(context, treeUri, folderName) }
             error = null
         } catch (e: Exception) { error = e.message ?: "读取设置失败" }
         finally { loading = false }
@@ -171,7 +199,7 @@ private fun CommonSettingsPage(
         return null
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().clearFocusOnTap(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("服务器设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             TextButton(onClick = onBack) { Text("返回") }
@@ -197,14 +225,22 @@ private fun CommonSettingsPage(
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                         )
                         val max = cur("max-players").toIntOrNull() ?: 20
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Column(Modifier.weight(1f)) {
                                 Text("最多同时在线人数", fontWeight = FontWeight.SemiBold)
                                 Text("手机性能有限，建议不要设置太高", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            OutlinedButton(enabled = !locked && max > 1, onClick = { set("max-players", (max - 1).toString()) }) { Text("−") }
-                            Text("$max", Modifier.padding(horizontal = 10.dp), fontWeight = FontWeight.Bold)
-                            OutlinedButton(enabled = !locked, onClick = { set("max-players", (max + 1).toString()) }) { Text("+") }
+                            MiniStepButton("−", !locked && max > 1) { set("max-players", (max - 1).toString()) }
+                            OutlinedTextField(
+                                value = cur("max-players"),
+                                onValueChange = { set("max-players", it.filter { c -> c.isDigit() }.take(5)) },
+                                enabled = !locked, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.width(72.dp)
+                            )
+                            MiniStepButton("+", !locked) { set("max-players", (max + 1).toString()) }
                         }
                         OutlinedTextField(
                             value = cur("server-port"), onValueChange = { set("server-port", it.filter { c -> c.isDigit() }.take(5)) },
@@ -240,8 +276,8 @@ private fun CommonSettingsPage(
                     SectionCard("世界") {
                         OutlinedTextField(
                             value = cur("level-seed"), onValueChange = { set("level-seed", it.replace("\n", "")) },
-                            enabled = !locked, singleLine = true, label = { Text("世界种子（留空为随机）") },
-                            supportingText = { Text("只对新生成的世界有效，已有世界不会改变") },
+                            enabled = !locked && !d.hasWorld, singleLine = true, label = { Text("世界种子（留空为随机）") },
+                            supportingText = { Text(if (d.hasWorld) "已存在世界，种子无法修改（删除世界后才可重新设置）" else "只对新生成的世界有效") },
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                         )
                         val vd = (cur("view-distance").toIntOrNull() ?: 10).coerceIn(2, 32)
@@ -271,7 +307,7 @@ private fun CommonSettingsPage(
                                             if (updated != yml) writeDocumentText(context, sp, updated)
                                         }
                                     }
-                                    data = d.copy(values = d.values + ("max-tick-time" to if (enable) "-1" else "60000"))
+                                    data = d.copy(values = d.values + ("max-tick-time" to if (enable) "-1" else "60000")).also { if (treeUri != null) commonCache["$treeUri|$folderName"] = it }
                                     message = if (enable) "已禁用看门狗，下次启动生效" else "已恢复默认看门狗，下次启动生效"
                                 } catch (e: Exception) { message = e.message ?: "修改失败" }
                             }
@@ -311,7 +347,7 @@ private fun CommonSettingsPage(
                                                 snapshot.forEach { (k, v) -> text = setProperty(text, k, v) }
                                                 writeDocumentText(context, props, text)
                                             }
-                                            data = d.copy(values = d.values + snapshot)
+                                            data = d.copy(values = d.values + snapshot).also { if (treeUri != null) commonCache["$treeUri|$folderName"] = it }
                                             snapshot.forEach { (k, v) -> if (edits[k] == v) edits.remove(k) }
                                             message = "已保存，下次启动生效"
                                         } catch (e: Exception) { message = e.message ?: "保存失败" }
@@ -373,20 +409,45 @@ private fun EntryRow(title: String, trailing: String, onClick: () -> Unit) {
 }
 
 @Composable
+private fun MiniStepButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(32.dp).clip(RoundedCornerShape(10.dp))
+            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f), fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
 private fun Segmented(options: List<Pair<String, String>>, selected: String, enabled: Boolean, onSelect: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        options.forEach { (key, label) ->
-            val on = key == selected
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                    .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .clickable(enabled = enabled) { onSelect(key) }
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(label, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+    val index = options.indexOfFirst { it.first == selected }
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        val segment = maxWidth / options.size
+        val offsetX by animateDpAsState(segment * index.coerceAtLeast(0), tween(220), label = "seg-offset")
+        if (index >= 0) {
+            Box(Modifier.offset(x = offsetX).width(segment).height(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary))
+        }
+        Row(Modifier.fillMaxWidth()) {
+            options.forEach { (key, label) ->
+                val on = key == selected
+                val textColor by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, tween(220), label = "seg-text")
+                Box(
+                    Modifier.weight(1f).height(40.dp).clickable(enabled = enabled) { onSelect(key) },
+                    contentAlignment = Alignment.Center
+                ) { Text(label, color = textColor, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
             }
         }
+    }
+}
+
+@Composable
+private fun Modifier.clearFocusOnTap(): Modifier {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    return this.pointerInput(Unit) {
+        detectTapGestures { focusManager.clearFocus(force = true); keyboard?.hide() }
     }
 }
 
@@ -506,7 +567,7 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
         )
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().clearFocusOnTap(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             TextButton(onClick = onBack) { Text("返回") }
