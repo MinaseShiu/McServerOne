@@ -4009,7 +4009,6 @@ private fun ServerNavGlyph(selected: Boolean, animationTrigger: Int) {
     }
 
 
-
 @Composable
 private fun ConsoleCommandInputBar(
     value: String,
@@ -4028,6 +4027,7 @@ private fun ConsoleCommandInputBar(
     )
     val borderColor = if (fullscreen) Color(0xFF526477) else MaterialTheme.colorScheme.outlineVariant
     val focusedBorderColor = if (fullscreen) Color(0xFF65C987) else MaterialTheme.colorScheme.primary
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -4051,16 +4051,16 @@ private fun ConsoleCommandInputBar(
                 unfocusedTextColor = if (fullscreen) Color.White else MaterialTheme.colorScheme.onSurface
             )
         )
-        Box {
+        Box(modifier = Modifier.weight(0.22f)) {
             OutlinedButton(
                 onClick = { quickMenuExpanded = true },
                 enabled = enabled,
-                modifier = Modifier.weight(1f).height(56.dp),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = MaterialTheme.shapes.large,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
             ) {
                 androidx.compose.material3.Icon(
-                    imageVector = androidx.compose.material.icons.Icons.Outlined.Menu,
+                    imageVector = Icons.Filled.Menu,
                     contentDescription = "快捷命令",
                     modifier = Modifier.size(22.dp)
                 )
@@ -4085,7 +4085,7 @@ private fun ConsoleCommandInputBar(
         Button(
             onClick = onSend,
             enabled = enabled && value.isNotBlank(),
-            modifier = Modifier.weight(1f).height(56.dp),
+            modifier = Modifier.weight(0.22f).height(56.dp),
             shape = MaterialTheme.shapes.large,
             colors = if (fullscreen) androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF248A52)) else androidx.compose.material3.ButtonDefaults.buttonColors(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
