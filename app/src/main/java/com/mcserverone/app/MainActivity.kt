@@ -304,6 +304,8 @@ private fun MCServerOneHome(
     var detectedJarName by remember {
         mutableStateOf(preferences.getString("instance_jar_name_${preferences.getString("selected_instance", "")}", null))
     }
+    // Which instance hasServerFolder/hasServerJar currently describe (they are refreshed by an asynchronous scan).
+    var flagsOwner by remember { mutableStateOf<String?>(null) }
     var installedCore by remember { mutableStateOf<String?>(null) }
     var installedVersion by remember { mutableStateOf<String?>(null) }
     // Which instance installedVersion was loaded for; it lags behind quick instance switches.
@@ -723,6 +725,11 @@ private fun MCServerOneHome(
         if (selectedTab != "downloads" && downloadTargetId != null && downloadTargetId !in downloads) downloadTargetId = null
     }
 
+    fun cachedHasFolder(id: String) = preferences.getBoolean("instance_has_folder_$id", id in instanceIds)
+    fun cachedHasJar(id: String) = preferences.getBoolean(
+        "instance_has_jar_$id",
+        !preferences.getString("mc_core_$id", null).isNullOrBlank() || !preferences.getString("mc_version_$id", null).isNullOrBlank()
+    )
     LaunchedEffect(selectedTreeUri, selectedInstanceId, configInstanceId, downloadInstanceId, selectedTab, downloadKeys) {
         val dataInstanceId = when (selectedTab) {
             "detail" -> configInstanceId
@@ -733,11 +740,11 @@ private fun MCServerOneHome(
         // answer at once so switching between an empty instance and one with a core does not wait for the SAF scan.
         if (installedVersionOwner != dataInstanceId) {
             detectedJarName = preferences.getString("instance_jar_name_$dataInstanceId", null)
-            hasServerFolder = preferences.getBoolean("instance_has_folder_$dataInstanceId", dataInstanceId in instanceIds)
-            hasServerJar = preferences.getBoolean(
-                "instance_has_jar_$dataInstanceId",
-                !preferences.getString("mc_core_$dataInstanceId", null).isNullOrBlank() || !preferences.getString("mc_version_$dataInstanceId", null).isNullOrBlank()
-            )
+        }
+        if (flagsOwner != dataInstanceId) {
+            hasServerFolder = cachedHasFolder(dataInstanceId)
+            hasServerJar = cachedHasJar(dataInstanceId)
+            flagsOwner = dataInstanceId
         }
         // Immediately switch the displayed metadata to this instance's cache; never show the
         // previous instance's version while the SAF directory scan is still running.
@@ -752,6 +759,7 @@ private fun MCServerOneHome(
         if (tree == null) {
             hasServerFolder = false
             hasServerJar = false
+            flagsOwner = dataInstanceId
             detectedJarName = null
             installedCore = null
             installedVersion = null
@@ -793,6 +801,7 @@ private fun MCServerOneHome(
             val basicState = folderState.first
             hasServerFolder = basicState.first
             hasServerJar = basicState.second
+            flagsOwner = dataInstanceId
             detectedJarName = basicState.third
             preferences.edit()
                 .putBoolean("instance_has_folder_$dataInstanceId", basicState.first)
@@ -1492,6 +1501,11 @@ private fun MCServerOneHome(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Chosen during composition, so a switch shows the new instance's cached state in the same frame
+                    // instead of the previous instance's until the directory scan returns.
+                    val homeFlagsFresh = flagsOwner == selectedInstanceId
+                    val homeHasFolder = if (homeFlagsFresh) hasServerFolder else cachedHasFolder(selectedInstanceId)
+                    val homeHasJar = if (homeFlagsFresh) hasServerJar else cachedHasJar(selectedInstanceId)
                     when {
                         !isReady -> {
                             Text("首先连接服务器存储位置", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -1505,14 +1519,14 @@ private fun MCServerOneHome(
                             Text("实例文件夹可能已被移除。你可以创建一个新的服务器实例。", color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Button(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) { Text("创建服务器实例") }
                         }
-                        !hasServerFolder -> {
+                        !homeHasFolder -> {
                             Text("实例目录尚未创建", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text("先准备当前实例的文件夹和基础配置，再选择服务端版本。", color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Button(onClick = { selectedTab = "instances" }, modifier = Modifier.fillMaxWidth()) {
                                 Text("准备实例")
                             }
                         }
-                        !hasServerJar -> {
+                        !homeHasJar -> {
                             Text("等待安装服务端核心", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text("实例目录已就绪。选择 Minecraft 版本和核心类型后即可下载。", color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Button(onClick = { downloadTargetId = null; selectedTab = "downloads" }, modifier = Modifier.fillMaxWidth()) {

@@ -194,6 +194,29 @@ internal suspend fun preloadServerSettingsFiles(context: Context, treeUri: Uri, 
     serverSettingsPreloadCache[key] = cached
 }
 
+/** Plain-language title for a config file; unknown files keep their own name. */
+private fun configFileTitle(name: String): String = when (name.lowercase()) {
+    "server.properties" -> "服务器基础设置"
+    "ops.json" -> "管理员（OP）名单"
+    "whitelist.json" -> "白名单"
+    "banned-players.json" -> "封禁玩家名单"
+    "banned-ips.json" -> "封禁 IP 名单"
+    "usercache.json" -> "玩家缓存"
+    "eula.txt" -> "Minecraft 用户协议（EULA）"
+    "bukkit.yml" -> "Bukkit 设置"
+    "spigot.yml" -> "Spigot 设置"
+    "paper-global.yml" -> "Paper 全局设置"
+    "paper-world-defaults.yml" -> "Paper 世界默认设置"
+    "purpur.yml" -> "Purpur 设置"
+    "pufferfish.yml" -> "Pufferfish 设置"
+    "commands.yml" -> "自定义命令"
+    "permissions.yml" -> "权限组"
+    "help.yml" -> "帮助菜单"
+    "velocity.toml" -> "代理服务器设置"
+    "forge.cfg" -> "Forge 设置"
+    else -> name.ifEmpty { "未命名配置" }
+}
+
 private fun configFileDescription(name: String): String = when (name.lowercase()) {
     "server.properties" -> "服务器基础参数：人数、难度、白名单、端口等"
     "ops.json" -> "操作员（OP）名单：拥有管理服务器权限的玩家"
@@ -451,7 +474,7 @@ internal fun ServerSettingsScreen(
         }
     }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (selected == null) "服务器设置" else selected?.name ?: "配置编辑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(if (selected == null) "服务器设置" else selected?.name?.let { configFileTitle(it) } ?: "配置编辑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             TextButton(onClick = { if (selected != null) selected = null else onBack() }) { Text("返回") }
         }
         Text("仅显示可识别的服务端配置；server-info 等运行信息文件不会列出。普通配置修改后请手动保存，名单添加和移除会立即保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -543,9 +566,9 @@ internal fun ServerSettingsScreen(
                         } catch (e: Exception) { message = e.message ?: "读取失败" }
                     }) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                            Text(fileName.ifEmpty { "未命名配置" }, fontWeight = FontWeight.SemiBold)
+                            Text(configFileTitle(fileName), fontWeight = FontWeight.SemiBold)
                             Text(configFileDescription(fileName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(file.uri.path?.substringAfterLast("/") ?: "实例配置文件", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                            if (configFileTitle(fileName) != fileName) Text("文件：$fileName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                         }
                     }
                 }
