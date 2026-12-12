@@ -460,16 +460,22 @@ internal fun ServerSettingsScreen(
                     }
                 }
             }
-            val propsFile = files.firstOrNull { it.name.equals("server.properties", true) }
-            val spigotFile = files.firstOrNull { it.name.equals("spigot.yml", true) }
-            var watchdogOff by remember(files) { mutableStateOf<Boolean?>(null) }
+            // DocumentFile.name is a content-provider query. Resolve everything once, off the main thread,
+            // instead of on every recomposition.
+            var watchdog by remember { mutableStateOf<WatchdogInfo?>(null) }
             LaunchedEffect(files) {
-                watchdogOff = if (propsFile == null) null else withContext(Dispatchers.IO) {
-                    runCatching { readDocumentText(context, propsFile) }.getOrNull()
+                watchdog = withContext(Dispatchers.IO) {
+                    val props = files.firstOrNull { it.name.equals("server.properties", true) }
+                    val spigot = files.firstOrNull { it.name.equals("spigot.yml", true) }
+                    val off = props?.let { runCatching { readDocumentText(context, it) }.getOrNull() }
                         ?.let { readProperty(it, "max-tick-time") == "-1" }
+                    if (props != null && off != null) WatchdogInfo(props, spigot, off) else null
                 }
             }
-            if (propsFile != null && watchdogOff != null) {
+            val watchdogInfo = watchdog
+            if (watchdogInfo != null) {
+                val propsFile = watchdogInfo.props
+                val spigotFile = watchdogInfo.spigot
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -482,7 +488,7 @@ internal fun ServerSettingsScreen(
                             )
                         }
                         androidx.compose.material3.Switch(
-                            checked = watchdogOff == true,
+                            checked = watchdogInfo.off,
                             enabled = !locked,
                             onCheckedChange = { enable ->
                                 scope.launch {
@@ -495,7 +501,7 @@ internal fun ServerSettingsScreen(
                                                 if (updated != yml) writeDocumentText(context, spigotFile, updated)
                                             }
                                         }
-                                        watchdogOff = enable
+                                        watchdog = watchdogInfo.copy(off = enable)
                                         message = if (enable) "已禁用看门狗，下次启动生效" else "已恢复默认看门狗，下次启动生效"
                                     } catch (e: Exception) { message = e.message ?: "修改失败" }
                                 }
@@ -506,6 +512,7 @@ internal fun ServerSettingsScreen(
             }
             LazyColumn(state = settingsListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(files, key = { it.uri.toString() }) { file ->
+                    val fileName = remember(file.uri) { file.name.orEmpty() }
                     Card(Modifier.fillMaxWidth().clickable {
                         try {
                             draft = readDocumentText(context, file)
@@ -514,8 +521,8 @@ internal fun ServerSettingsScreen(
                         } catch (e: Exception) { message = e.message ?: "读取失败" }
                     }) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                            Text(file.name ?: "未命名配置", fontWeight = FontWeight.SemiBold)
-                            Text(configFileDescription(file.name.orEmpty()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(fileName.ifEmpty { "未命名配置" }, fontWeight = FontWeight.SemiBold)
+                            Text(configFileDescription(fileName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(file.uri.path?.substringAfterLast("/") ?: "实例配置文件", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                         }
                     }
@@ -777,6 +784,8 @@ internal fun ServerSettingsScreen(
 
 }
 
+
+private data class WatchdogInfo(val props: DocumentFile, val spigot: DocumentFile?, val off: Boolean)
 
 private fun readProperty(text: String, key: String): String? =
     Regex("(?m)^\\s*" + Regex.escape(key) + "\\s*=\\s*(.*?)\\s*$").find(text)?.groupValues?.get(1)
