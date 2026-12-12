@@ -4076,11 +4076,16 @@ private fun ServerNavGlyph(selected: Boolean, animationTrigger: Int) {
     val travel = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
     LaunchedEffect(animationTrigger) {
         if (animationTrigger > 0) {
-            topX.snapTo(-travel)
-            bottomX.snapTo(travel)
+            // Slide apart from the resting icon first, then come back together.
             kotlinx.coroutines.coroutineScope {
-                launch { topX.animateTo(0f, tween(820, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
-                launch { bottomX.animateTo(0f, tween(820, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+                launch {
+                    topX.animateTo(-travel, tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    topX.animateTo(0f, tween(640, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                }
+                launch {
+                    bottomX.animateTo(travel, tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    bottomX.animateTo(0f, tween(640, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                }
             }
         }
     }
@@ -4127,7 +4132,7 @@ private fun ConsoleCommandInputBar(
         "help" to "查看服务器帮助",
         "save-all" to "保存世界数据",
         "time query daytime" to "查询当前游戏时间",
-        "weather query" to "查询当前天气"
+        "weather clear" to "设为晴天"
     )
     val borderColor = if (fullscreen) Color(0xFF526477) else MaterialTheme.colorScheme.outlineVariant
     val focusedBorderColor = if (fullscreen) Color(0xFF65C987) else MaterialTheme.colorScheme.primary

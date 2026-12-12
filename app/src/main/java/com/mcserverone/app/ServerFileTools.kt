@@ -476,10 +476,10 @@ internal fun AdvancedServerSettingsScreen(
         }
     }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (selected == null) "服务器设置" else selected?.name?.let { configFileTitle(it) } ?: "配置编辑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(if (selected == null) "高级：全部配置文件" else selected?.name?.let { configFileTitle(it) } ?: "配置编辑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             TextButton(onClick = { if (selected != null) selected = null else onBack() }) { Text("返回") }
         }
-        Text("仅显示可识别的服务端配置；server-info 等运行信息文件不会列出。普通配置修改后请手动保存，名单添加和移除会立即保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("适合熟悉服务端的玩家。修改后需手动保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (locked) Text("当前服务器正在启动或在线，配置已锁定为只读。停止服务器后才能修改。", color = MaterialTheme.colorScheme.error)
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("已")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
         AnimatedContent(
@@ -504,56 +504,6 @@ internal fun AdvancedServerSettingsScreen(
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("还没有找到配置文件", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text("安装服务端核心后，server.properties、ops.json、whitelist.json 等文件会显示在这里。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-            // DocumentFile.name is a content-provider query. Resolve everything once, off the main thread,
-            // instead of on every recomposition.
-            var watchdog by remember { mutableStateOf<WatchdogInfo?>(null) }
-            LaunchedEffect(files) {
-                watchdog = withContext(Dispatchers.IO) {
-                    val props = files.firstOrNull { it.name.equals("server.properties", true) }
-                    val spigot = files.firstOrNull { it.name.equals("spigot.yml", true) }
-                    val off = props?.let { runCatching { readDocumentText(context, it) }.getOrNull() }
-                        ?.let { readProperty(it, "max-tick-time") == "-1" }
-                    if (props != null && off != null) WatchdogInfo(props, spigot, off) else null
-                }
-            }
-            val watchdogInfo = watchdog
-            if (watchdogInfo != null) {
-                val propsFile = watchdogInfo.props
-                val spigotFile = watchdogInfo.spigot
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("禁用服务器看门狗", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "手机偶尔卡顿或读写变慢时，看门狗会判定服务器卡死并自动关闭。开启后写入 max-tick-time=-1" +
-                                    (if (spigotFile != null) "，并把 spigot.yml 的 timeout-time 调到 86400 秒。" else "。") +
-                                    (if (locked) "（服务器运行中，停止后才能修改）" else ""),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        androidx.compose.material3.Switch(
-                            checked = watchdogInfo.off,
-                            enabled = !locked,
-                            onCheckedChange = { enable ->
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) {
-                                            writeDocumentText(context, propsFile, setProperty(readDocumentText(context, propsFile), "max-tick-time", if (enable) "-1" else "60000"))
-                                            if (spigotFile != null) {
-                                                val yml = readDocumentText(context, spigotFile)
-                                                val updated = Regex("(?m)^(\\s*)timeout-time:\\s*\\S+").replace(yml) { "${it.groupValues[1]}timeout-time: ${if (enable) 86400 else 60}" }
-                                                if (updated != yml) writeDocumentText(context, spigotFile, updated)
-                                            }
-                                        }
-                                        watchdog = watchdogInfo.copy(off = enable)
-                                        message = if (enable) "已禁用看门狗，下次启动生效" else "已恢复默认看门狗，下次启动生效"
-                                    } catch (e: Exception) { message = e.message ?: "修改失败" }
-                                }
-                            }
-                        )
                     }
                 }
             }
@@ -833,7 +783,6 @@ internal fun AdvancedServerSettingsScreen(
 }
 
 
-private data class WatchdogInfo(val props: DocumentFile, val spigot: DocumentFile?, val off: Boolean)
 
 internal fun readProperty(text: String, key: String): String? =
     Regex("(?m)^\\s*" + Regex.escape(key) + "\\s*=\\s*(.*?)\\s*$").find(text)?.groupValues?.get(1)
