@@ -4039,8 +4039,8 @@ private fun ConsoleCommandInputBar(
             keyboardActions = KeyboardActions(onSend = { onSend() }),
             modifier = Modifier.weight(1f).height(56.dp),
             singleLine = true,
-            label = { Text(if (enabled) "输入命令" else "服务器未运行") },
-            placeholder = { Text("输入服务器命令") },
+            textStyle = LocalTextStyle.current.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Start),
+            placeholder = { Text(if (enabled) "输入命令" else "服务器未运行") },
             enabled = enabled,
             shape = MaterialTheme.shapes.large,
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
@@ -4054,10 +4054,16 @@ private fun ConsoleCommandInputBar(
             OutlinedButton(
                 onClick = { quickMenuExpanded = true },
                 enabled = enabled,
-                modifier = Modifier.height(56.dp),
+                modifier = Modifier.weight(1f).height(56.dp),
                 shape = MaterialTheme.shapes.large,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 9.dp, vertical = 0.dp)
-            ) { Text("快捷", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+            ) {
+                androidx.compose.material3.Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Outlined.Menu,
+                    contentDescription = "快捷命令",
+                    modifier = Modifier.size(22.dp)
+                )
+            }
             androidx.compose.material3.DropdownMenu(
                 expanded = quickMenuExpanded,
                 onDismissRequest = { quickMenuExpanded = false }
@@ -4078,11 +4084,17 @@ private fun ConsoleCommandInputBar(
         Button(
             onClick = onSend,
             enabled = enabled && value.isNotBlank(),
-            modifier = Modifier.height(56.dp),
+            modifier = Modifier.weight(1f).height(56.dp),
             shape = MaterialTheme.shapes.large,
             colors = if (fullscreen) androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFF248A52)) else androidx.compose.material3.ButtonDefaults.buttonColors(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 11.dp, vertical = 0.dp)
-        ) { Text("发送", fontWeight = FontWeight.SemiBold, maxLines = 1) }
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+        ) {
+            androidx.compose.material3.Icon(
+                imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.Send,
+                contentDescription = "发送命令",
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 
