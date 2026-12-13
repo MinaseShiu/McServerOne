@@ -118,8 +118,11 @@ internal object TunnelState {
 
     fun append(line: String) {
         val clean = if (secret.isNotBlank()) line.replace(secret, "****") else line
-        val found = Regex("([A-Za-z0-9][A-Za-z0-9.-]*\\.[A-Za-z]{2,}:\\d{2,5})").find(clean)?.value
-            ?.takeIf { (clean.contains("成功") || clean.contains("success", true)) && !it.startsWith("127.") }
+        // SakuraFrp prints: "... connect to your tunnel with >> address << ", sometimes wrapped in ANSI colours.
+        val plain = clean.replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"), "")
+        val found = Regex("connect to your tunnel with\\s*>>\\s*(.+?)\\s*<<", RegexOption.IGNORE_CASE).find(plain)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: Regex("([A-Za-z0-9][A-Za-z0-9.-]*\\.[A-Za-z]{2,}:\\d{2,5})").find(plain)?.value
+                ?.takeIf { (plain.contains("成功") || plain.contains("success", true)) && !it.startsWith("127.") }
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             if (found != null && found !in addresses) addresses.add(found)
             log.add(clean)
