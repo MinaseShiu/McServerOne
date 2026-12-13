@@ -1,5 +1,6 @@
 package com.mcserverone.app
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.SideEffect
 import kotlin.math.roundToInt
 import android.Manifest
@@ -1358,6 +1359,20 @@ private fun MCServerOneHome(
                         terminalFocusManager.clearFocus(force = true)
                         terminalKeyboardController?.hide()
                     }
+                } else Modifier)
+                // Swipe left/right between the three top-level pages (home, server list, settings).
+                .then(if (tab == "home" || tab == "instances" || tab == "settings") Modifier.pointerInput(tab) {
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { total = 0f },
+                        onDragCancel = { total = 0f },
+                        onDragEnd = {
+                            val order = listOf("home", "instances", "settings")
+                            val index = order.indexOf(tab)
+                            if (total < -140f && index < order.lastIndex) selectedTab = order[index + 1]
+                            else if (total > 140f && index > 0) selectedTab = order[index - 1]
+                        }
+                    ) { _, amount -> total += amount }
                 } else Modifier)
                 // Pages whose own list scrolls end flush with the navigation bar (their scroller pads its own bottom);
                 // otherwise a 16dp strip of plain background shows above the bar.

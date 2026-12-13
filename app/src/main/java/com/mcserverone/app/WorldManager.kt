@@ -340,6 +340,7 @@ internal fun extractWorlds(
     fallbackBase: String,
     overwrite: Boolean,
     report: (Float, String) -> Unit,
+    targetBase: String? = null,
     cancelled: () -> Boolean
 ): List<String> {
     report(-1f, "正在分析压缩包…")
@@ -350,8 +351,8 @@ internal fun extractWorlds(
     val rules = ArrayList<Pair<String, String>>()
     val written = ArrayList<String>()
     val taken = HashSet<String>()
-    for (w in worlds) {
-        val base = sanitizeFolderName(w.base)
+    for ((index, w) in worlds.withIndex()) {
+        val base = if (index == 0 && targetBase != null) targetBase else sanitizeFolderName(w.base)
         val dest = if (overwrite) base else uniqueBase(root, base, taken)
         taken.add(dest); taken.add("${dest}_nether"); taken.add("${dest}_the_end")
         if (overwrite) {
@@ -448,3 +449,14 @@ internal fun formatBytes(bytes: Long): String = when {
 
 internal fun formatDateTime(millis: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(millis))
+
+/** Points the server at [name] (level-name in server.properties). Creates the file if it is missing. */
+internal fun setActiveWorld(context: Context, root: DocumentFile, name: String) {
+    val props = root.findFile("server.properties")
+    if (props == null) {
+        val created = root.createFile("application/octet-stream", "server.properties") ?: throw IOException("无法创建 server.properties")
+        writeDocumentText(context, created, "level-name=$name\n")
+    } else {
+        writeDocumentText(context, props, setProperty(readDocumentText(context, props), "level-name", name))
+    }
+}
