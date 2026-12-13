@@ -411,12 +411,13 @@ internal fun WorldDownloadScreen(
                         Text("在 CurseForge 网站打开")
                     }
                 }
+                val fileList = files
                 when {
                     filesError != null -> Text(filesError.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    files == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    files!!.isEmpty() -> Text("没有可下载的 zip 文件。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    fileList == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    fileList.isEmpty() -> Text("没有可下载的 zip 文件。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(files!!, key = { it.id }) { f ->
+                        items(fileList, key = { it.id }) { f ->
                             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(f.displayName, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
