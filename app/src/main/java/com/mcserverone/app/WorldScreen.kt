@@ -152,7 +152,7 @@ internal fun WorldManagerScreen(
                 if (live) sendServerCommand(appContext, "save-on")
             }
         }
-        if (!started) WorldTaskState.result = "已有任务正在进行"
+        if (!started) AppSnackbar.show("已有任务正在进行")
     }
 
     val exportWorldLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->

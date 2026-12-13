@@ -614,7 +614,7 @@ private fun InstalledModsPanel(
             }
             updates.clear()
             found.forEach { updates[it.record.fileName] = it }
-            message = if (found.isEmpty()) "所有可检查的模组都是最新的。" else "发现 ${found.size} 个可更新的模组。"
+            AppSnackbar.show(if (found.isEmpty()) "所有可检查的模组都是最新的" else "发现 ${found.size} 个可更新的模组")
         } finally {
             checking = false
         }
@@ -646,7 +646,7 @@ private fun InstalledModsPanel(
                 selectMode = false
                 selected.clear()
                 updates.clear()
-                message = "已更新 $done 个模组" + if (failed.isEmpty()) "。" else "，${failed.size} 个失败：\n" + failed.joinToString("\n")
+                if (failed.isEmpty()) AppSnackbar.show("已更新 $done 个模组") else message = "已更新 $done 个模组，${failed.size} 个失败：\n" + failed.joinToString("\n")
                 onChanged()
             }
         }

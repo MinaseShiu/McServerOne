@@ -184,8 +184,7 @@ private fun CommonSettingsPage(
         finally { loading = false }
     }
     LaunchedEffect(message) {
-        val m = message
-        if (m != null && m.startsWith("已")) { delay(1800); if (message == m) message = null }
+        message?.let { AppSnackbar.show(it); message = null }
     }
 
     val d = data
@@ -210,7 +209,6 @@ private fun CommonSettingsPage(
             TextButton(onClick = onBack) { Text("返回") }
         }
         if (locked) Text("服务器正在运行，设置已锁定。停止服务器后才能修改。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("已")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
 
         if (loading && d == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -525,8 +523,7 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
         finally { loading = false }
     }
     LaunchedEffect(message) {
-        val m = message
-        if (m != null && m.startsWith("已")) { delay(1800); if (message == m) message = null }
+        message?.let { AppSnackbar.show(it); message = null }
     }
 
     suspend fun writeList(list: List<JSONObject>) {
@@ -605,7 +602,6 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
             if (online) "服务器在线：操作会直接通过控制台命令生效。" else if (locked) "服务器正在启动，暂时无法修改。" else "服务器未运行：操作会直接写入名单文件，下次启动生效。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("已")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
         if (kind == "whitelist") {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(14.dp)) {

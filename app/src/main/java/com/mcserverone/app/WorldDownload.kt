@@ -229,7 +229,7 @@ internal fun launchImportTask(
 
 @Composable
 internal fun WorldTaskCard(instanceId: String) {
-    if (WorldTaskState.instanceId != instanceId || !(WorldTaskState.running || WorldTaskState.result != null)) return
+    if (WorldTaskState.instanceId != instanceId || !WorldTaskState.running) return
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (WorldTaskState.running) {
@@ -238,10 +238,6 @@ internal fun WorldTaskCard(instanceId: String) {
                 else LinearProgressIndicator(progress = { WorldTaskState.progress }, modifier = Modifier.fillMaxWidth())
                 Text(WorldTaskState.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 OutlinedButton(onClick = { WorldTaskState.cancelRequested = true }) { Text("取消") }
-            } else {
-                val failed = WorldTaskState.result?.startsWith("失败") == true
-                Text(WorldTaskState.result.orEmpty(), color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                TextButton(onClick = { WorldTaskState.result = null }) { Text("知道了") }
             }
         }
     }
@@ -325,7 +321,7 @@ internal fun WorldDownloadScreen(
             repo.download(project.id, file, tmp, { p -> report(p, "正在下载 ${file.fileName} ${(p * 100).toInt()}%") }) { WorldTaskState.cancelRequested }
             ImportSource({ tmp.inputStream() }, tmp.length(), project.name.ifBlank { file.fileName.removeSuffix(".zip") }) { tmp.delete() }
         }
-        if (!started) WorldTaskState.result = "已有任务正在进行"
+        if (!started) AppSnackbar.show("已有任务正在进行")
     }
 
     val chosen = chosenFile

@@ -1257,6 +1257,7 @@ private fun MCServerOneHome(
     // beyond that. The bar simply stays under the keyboard, so there is no gap and no hide/show logic.
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+        snackbarHost = { AppSnackbarHost() },
         bottomBar = {
             // The hidden terminal page covers the bar by sliding it out of the window.
             val navItemColors = androidx.compose.material3.NavigationBarItemDefaults.colors(
