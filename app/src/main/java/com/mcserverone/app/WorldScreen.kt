@@ -13,6 +13,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -453,6 +455,7 @@ private fun AutoBackupCard(instanceId: String) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
     var settings by remember { mutableStateOf(autoBackupSettings(prefs, instanceId)) }
+    var expanded by remember { mutableStateOf(false) }
     fun refresh() { settings = autoBackupSettings(prefs, instanceId) }
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -464,7 +467,19 @@ private fun AutoBackupCard(instanceId: String) {
                 androidx.compose.material3.Switch(checked = settings.enabled, onCheckedChange = { prefs.edit().putBoolean("world_auto_enabled_$instanceId", it).apply(); refresh() })
             }
             androidx.compose.animation.AnimatedVisibility(visible = settings.enabled) {
-                Column(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Column {
+                Row(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { expanded = !expanded }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("自动备份选项", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown, contentDescription = null,
+                        modifier = Modifier.graphicsLayer { rotationZ = if (expanded) 180f else 0f }
+                    )
+                }
+                androidx.compose.animation.AnimatedVisibility(visible = expanded) {
+                Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     AutoToggle("每次启动前备份", settings.onStart) { prefs.edit().putBoolean("world_auto_on_start_$instanceId", it).apply(); refresh() }
                     AutoToggle("关服后备份", settings.onStop) { prefs.edit().putBoolean("world_auto_on_stop_$instanceId", it).apply(); refresh() }
                     Text("运行中定时备份", fontWeight = FontWeight.SemiBold)
@@ -479,6 +494,8 @@ private fun AutoBackupCard(instanceId: String) {
                     Text("定时备份在服务器在线时进行，会先让服务器保存世界，期间可能短暂卡顿。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+                }
+              }
         }
     }
 }
