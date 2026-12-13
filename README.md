@@ -192,11 +192,16 @@ MSO 采用 2.x 作为持续扩展和完善服务器管理能力的版本系列�
 
 ## 构建与下载
 
+**普通用户请优先从 GitHub Releases 下载 APK。**
+
+- [前往 Releases 下载页面](https://github.com/MinaseShiu/McServerOne/releases)
+- 打开需要的版本，在 **Assets** 区域找到并下载 APK 安装文件。
+- 建议优先选择最新正式版本；预发布版本（Pre-release）可能包含尚未充分验证的功能。
+- 如果 Releases 页面暂时没有可用版本，说明项目尚未提供对应的正式下载包，请稍后查看更新。
+
+开发测试人员可前往 [GitHub Actions](https://github.com/MinaseShiu/McServerOne/actions) 查看自动构建记录。Actions Artifact 属于 CI 测试产物，不作为普通用户的首选下载方式。
+
 - GitHub 仓库：<https://github.com/MinaseShiu/McServerOne>
-- GitHub Actions：<https://github.com/MinaseShiu/McServerOne/actions>
-- 在 Actions 页面打开一条 **成功（Success）** 的构建记录，在 Artifacts 区域下载 `MC-Server-One-debug-APK`。
-- 构建处于排队或运行状态时尚无可下载 APK；失败的构建也不会提供可用的成功构建产物。
-- CI 构建产物用于测试。除非项目另行发布正式版本，请不要将普通 Actions Artifact 视为经过完整实机验证的稳定发行版。
 
 ## 反馈与问题报告
 
