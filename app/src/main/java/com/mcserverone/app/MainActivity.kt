@@ -752,7 +752,7 @@ private fun MCServerOneHome(
     // The "服务器" tab reopens the sub-page (detail/downloads/files/...) the user left, not always the list.
     var lastServerTab by remember { mutableStateOf("instances") }
     LaunchedEffect(selectedTab) {
-        if (selectedTab in setOf("instances", "detail", "downloads", "serverSettings", "mods")) lastServerTab = selectedTab
+        if (selectedTab in setOf("instances", "detail", "downloads", "serverSettings", "mods", "worlds")) lastServerTab = selectedTab
     }
     val homeDownloadBusy = selectedInstanceId in downloads
     val targetDownloading = downloadInstanceId in downloads
@@ -1174,7 +1174,7 @@ private fun MCServerOneHome(
     LaunchedEffect(downloadKeys) { if (downloads.isEmpty() && selectionSheet == "downloads") selectionSheet = "" }
     BackHandler(enabled = selectedTab != "home" && selectionSheet.isEmpty()) {
         selectedTab = when (selectedTab) {
-            "downloads", "serverSettings", "mods" -> "detail"
+            "downloads", "serverSettings", "mods", "worlds" -> "detail"
             "detail" -> "instances"
             else -> "home"
         }
@@ -1279,18 +1279,18 @@ private fun MCServerOneHome(
                         label = { Text("主页") }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods",
+                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods" || selectedTab == "worlds",
                         onClick = {
                             // Come back to the downloads page only while that instance is still installing.
                             resetHiddenTerminalSequence()
-                            selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "serverSettings", "mods") &&
+                            selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "serverSettings", "mods", "worlds") &&
                                 lastServerTab == "downloads" && downloadInstanceId in downloads) "downloads" else "instances"
                             serverTapTrigger++
                         },
                         colors = navItemColors,
                         icon = {
                             ServerNavGlyph(
-                                selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods",
+                                selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods" || selectedTab == "worlds",
                                 animationTrigger = serverTapTrigger
                             )
                         },
@@ -1352,7 +1352,7 @@ private fun MCServerOneHome(
                 )
             ).consumeWindowInsets(PaddingValues(bottom = contentPadding.calculateBottomPadding()))
                 .imePadding()
-                .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
+                .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "worlds" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
                 .then(if (tab == "home") Modifier.pointerInput(tab) {
                     detectTapGestures {
                         terminalFocusManager.clearFocus(force = true)
@@ -1961,6 +1961,11 @@ private fun MCServerOneHome(
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId)
                     DetailInfoRow("运行状态", runtimeStatusFor(configInstanceId))
                     OutlinedButton(onClick = { if (detailHasJar) { selectedTab = "serverSettings" } else { downloadTargetId = configInstanceId; selectedTab = "downloads" } }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && (detailHasJar || configInstanceId !in downloads)) { Text(if (detailHasJar) "打开服务器设置" else "前往下载服务器核心") }
+                    OutlinedButton(
+                        onClick = { selectedTab = "worlds" },
+                        enabled = isReady && hasServerFolder && configInstanceId !in downloads,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("世界与备份") }
                     if (detailHasJar && coreSupportsMods(preferences.getString("mc_core_$configInstanceId", null))) {
                         OutlinedButton(
                             onClick = { selectedTab = "mods" },
@@ -2116,6 +2121,14 @@ private fun MCServerOneHome(
                 core = preferences.getString("mc_core_$configInstanceId", null).orEmpty(),
                 mcVersion = preferences.getString("mc_version_$configInstanceId", null)?.takeIf { it.isNotBlank() },
                 serverRunning = ServerRuntimeState.running && ServerRuntimeState.activeInstanceId == configInstanceId,
+                onBack = { selectedTab = "detail" }
+            )
+        }
+        if (tab == "worlds") {
+            WorldManagerScreen(
+                treeUri = selectedTreeUri,
+                folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId,
+                instanceId = configInstanceId,
                 onBack = { selectedTab = "detail" }
             )
         }

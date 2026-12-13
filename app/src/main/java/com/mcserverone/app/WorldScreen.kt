@@ -1,0 +1,312 @@
+package com.mcserverone.app
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+private enum class WorldConfirm { DELETE_WORLD, RESTORE, DELETE_BACKUP }
+
+@Composable
+internal fun WorldManagerScreen(
+    treeUri: Uri?,
+    folderName: String,
+    instanceId: String,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val appContext = context.applicationContext
+    var tab by remember { mutableStateOf(0) }
+    var worlds by remember { mutableStateOf<List<WorldInfo>>(emptyList()) }
+    var backups by remember { mutableStateOf<List<BackupInfo>>(emptyList()) }
+    var sizes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var activeLevel by remember { mutableStateOf("world") }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<WorldConfirm?>(null) }
+    var targetWorld by remember { mutableStateOf<WorldInfo?>(null) }
+    var targetBackup by remember { mutableStateOf<BackupInfo?>(null) }
+    var pendingExportWorld by remember { mutableStateOf<WorldInfo?>(null) }
+    var pendingExportBackup by remember { mutableStateOf<BackupInfo?>(null) }
+
+    val locked = isServerInstanceLocked(instanceId)
+    val online = ServerRuntimeState.isOnline && ServerRuntimeState.activeInstanceId == instanceId
+    val busy = WorldTaskState.running
+    // Another instance may own the running task; this page only shows the card for its own.
+    val taskHere = WorldTaskState.instanceId == instanceId
+
+    fun rootOrThrow(): DocumentFile {
+        val uri = treeUri ?: throw IOException("请先选择服务器存储位置")
+        return locateInstanceFolder(appContext, uri, folderName)
+    }
+
+    LaunchedEffect(treeUri, folderName, WorldTaskState.doneCounter) {
+        if (treeUri == null) { error = "请先选择服务器存储位置"; loading = false; return@LaunchedEffect }
+        try {
+            val r = withContext(Dispatchers.IO) { locateInstanceFolder(appContext, treeUri, folderName) }
+            val ws = withContext(Dispatchers.IO) { listWorlds(appContext, r) }
+            worlds = ws
+            activeLevel = withContext(Dispatchers.IO) { readActiveLevelName(appContext, r) }
+            backups = withContext(Dispatchers.IO) { listBackups(r) }
+            error = null
+            loading = false
+            // Sizes are slow over SAF, so they fill in one world at a time.
+            for (w in ws) {
+                val size = withContext(Dispatchers.IO) { dirsSize(r, w.dirs) }
+                sizes = sizes + (w.folder to size)
+            }
+        } catch (e: Exception) {
+            error = e.message ?: "读取世界失败"
+            loading = false
+        }
+    }
+
+    fun backupWorld(w: WorldInfo) {
+        val started = runWorldTask("备份 ${w.folder}", instanceId) { report ->
+            val r = rootOrThrow()
+            val live = online && w.folder == activeLevel
+            if (live) {
+                report(-1f, "正在让服务器保存世界…")
+                sendServerCommand(appContext, "save-off")
+                sendServerCommand(appContext, "save-all flush")
+                delay(4000)
+            }
+            try {
+                val name = createBackup(appContext, r, w.folder, w.dirs, null, report) { WorldTaskState.cancelRequested }
+                "已备份：backups/$name"
+            } finally {
+                if (live) sendServerCommand(appContext, "save-on")
+            }
+        }
+        if (!started) WorldTaskState.result = "已有任务正在进行"
+    }
+
+    val exportWorldLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val w = pendingExportWorld
+        pendingExportWorld = null
+        if (uri != null && w != null) {
+            runWorldTask("导出 ${w.folder}", instanceId) { report ->
+                val r = rootOrThrow()
+                val out = appContext.contentResolver.openOutputStream(uri) ?: throw IOException("无法写入目标文件")
+                zipDirsTo(appContext, r, w.dirs, out, report) { WorldTaskState.cancelRequested }
+                "已导出 ${w.folder}.zip"
+            }
+        }
+    }
+    val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val b = pendingExportBackup
+        pendingExportBackup = null
+        if (uri != null && b != null) {
+            runWorldTask("导出 ${b.name}", instanceId) { report ->
+                val r = rootOrThrow()
+                val src = r.findFile("backups")?.findFile(b.name) ?: throw IOException("备份文件不存在")
+                report(-1f, "正在复制…")
+                appContext.contentResolver.openInputStream(src.uri)?.use { input ->
+                    appContext.contentResolver.openOutputStream(uri)?.use { output -> input.copyTo(output) }
+                        ?: throw IOException("无法写入目标文件")
+                } ?: throw IOException("无法读取备份文件")
+                "已导出 ${b.name}"
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val displayName = DocumentFile.fromSingleUri(appContext, uri)?.name ?: "imported-world"
+            runWorldTask("导入世界", instanceId) { report ->
+                val r = rootOrThrow()
+                val written = extractWorlds(appContext, r, uri, displayName.removeSuffix(".zip").removeSuffix(".ZIP"), false, report) { WorldTaskState.cancelRequested }
+                "已导入：" + written.joinToString("、")
+            }
+        }
+    }
+
+    // ---- confirmations
+    val cw = targetWorld
+    val cb = targetBackup
+    if (confirm == WorldConfirm.DELETE_WORLD && cw != null) {
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("删除世界") },
+            text = { Text("将永久删除世界“${cw.folder}”及其下界、末地文件夹，无法恢复。建议先备份。确定删除吗？") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    runWorldTask("删除 ${cw.folder}", instanceId) { _ ->
+                        deleteWorldDirs(rootOrThrow(), cw.dirs)
+                        "已删除 ${cw.folder}"
+                    }
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } }
+        )
+    }
+    if (confirm == WorldConfirm.RESTORE && cb != null) {
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("还原备份") },
+            text = { Text("将用“${cb.name}”覆盖同名世界。覆盖前会先把当前世界自动备份一份（带 prerestore 标记），确定继续吗？") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    runWorldTask("还原 ${cb.name}", instanceId) { report ->
+                        val r = rootOrThrow()
+                        val src = r.findFile("backups")?.findFile(cb.name) ?: throw IOException("备份文件不存在")
+                        val written = extractWorlds(appContext, r, src.uri, cb.worldName ?: "world", true, report) { WorldTaskState.cancelRequested }
+                        "已还原：" + written.joinToString("、")
+                    }
+                }) { Text("还原") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } }
+        )
+    }
+    if (confirm == WorldConfirm.DELETE_BACKUP && cb != null) {
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("删除备份") },
+            text = { Text("确定删除备份“${cb.name}”吗？") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    runWorldTask("删除备份", instanceId) { _ ->
+                        val f = rootOrThrow().findFile("backups")?.findFile(cb.name)
+                        if (f == null || !f.delete()) throw IOException("无法删除备份")
+                        "已删除 ${cb.name}"
+                    }
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } }
+        )
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("世界与备份", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onBack) { Text("返回") }
+        }
+
+        if (taskHere && (WorldTaskState.running || WorldTaskState.result != null)) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (WorldTaskState.running) {
+                        Text(WorldTaskState.title, fontWeight = FontWeight.SemiBold)
+                        if (WorldTaskState.progress < 0f) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else LinearProgressIndicator(progress = { WorldTaskState.progress }, modifier = Modifier.fillMaxWidth())
+                        Text(WorldTaskState.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        OutlinedButton(onClick = { WorldTaskState.cancelRequested = true }) { Text("取消") }
+                    } else {
+                        val failed = WorldTaskState.result?.startsWith("失败") == true
+                        Text(WorldTaskState.result.orEmpty(), color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        TextButton(onClick = { WorldTaskState.result = null }) { Text("知道了") }
+                    }
+                }
+            }
+        }
+        if (locked) Text("服务器正在运行：可以备份，但还原、导入和删除需要先停止服务器。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        TabRow(selectedTabIndex = tab) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("世界 ${worlds.size}") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("备份 ${backups.size}") })
+        }
+
+        if (loading) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else if (error != null) {
+            Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+        } else if (tab == 0) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+                        enabled = !busy && !locked, modifier = Modifier.fillMaxWidth()
+                    ) { Text("导入世界（zip 压缩包）") }
+                }
+                if (worlds.isEmpty()) item {
+                    Text("还没有世界。启动一次服务器会自动生成，或者导入一个存档。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(worlds, key = { it.folder }) { w ->
+                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(w.folder, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                if (w.folder == activeLevel) Text("当前世界", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                            }
+                            val info = buildList {
+                                w.version?.let { add("版本 $it") }
+                                w.lastPlayed?.let { add("最后游玩 ${formatDateTime(it)}") }
+                                add("大小 " + (sizes[w.folder]?.let { formatBytes(it) } ?: "计算中…"))
+                            }
+                            Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (w.seed != null) Text("种子 ${w.seed}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (w.extraDirs.isNotEmpty()) Text("包含：" + w.dirs.joinToString("、"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(onClick = { backupWorld(w) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("备份") }
+                                OutlinedButton(onClick = { pendingExportWorld = w; exportWorldLauncher.launch("${w.folder}.zip") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("导出") }
+                                OutlinedButton(onClick = { targetWorld = w; confirm = WorldConfirm.DELETE_WORLD }, enabled = !busy && !locked, modifier = Modifier.weight(1f)) {
+                                    Text("删除", color = if (!busy && !locked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (backups.isEmpty()) item {
+                    Text("还没有备份。在“世界”里点备份即可，备份文件保存在实例目录的 backups 文件夹。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(backups, key = { it.name }) { b ->
+                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(b.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            Text(formatDateTime(b.modified) + " · " + formatBytes(b.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(onClick = { targetBackup = b; confirm = WorldConfirm.RESTORE }, enabled = !busy && !locked, modifier = Modifier.weight(1f)) { Text("还原") }
+                                OutlinedButton(onClick = { pendingExportBackup = b; exportBackupLauncher.launch(b.name) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("导出") }
+                                OutlinedButton(onClick = { targetBackup = b; confirm = WorldConfirm.DELETE_BACKUP }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                                    Text("删除", color = if (!busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
