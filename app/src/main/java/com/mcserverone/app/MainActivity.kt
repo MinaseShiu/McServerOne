@@ -1915,10 +1915,12 @@ private fun MCServerOneHome(
                                 val playerNames = if (playersHere) ServerRuntimeState.players else emptyList()
                                 val playerCountText = if (!playersHere) "-/-" else
                                     "${playerNames.size}/" + (ServerRuntimeState.maxPlayers.takeIf { it > 0 }?.toString() ?: "?")
-                                if (TunnelState.autoEnabled && activeHere) {
+                                if (TunnelState.autoEnabled) {
                                     androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                    val tunnelAddress = TunnelState.addresses.firstOrNull()
-                                    val tunnelProblem = TunnelState.problem
+                                    val ownsRuntime = ServerRuntimeState.activeInstanceId == selectedInstanceId
+                                    val serverReady = ownsRuntime && ServerRuntimeState.isOnline && !ServerRuntimeState.stopping
+                                    val tunnelAddress = if (serverReady) TunnelState.addresses.firstOrNull() else null
+                                    val tunnelProblem = if (serverReady) TunnelState.problem else null
                                     Row(
                                         Modifier.fillMaxWidth().clickable(enabled = tunnelAddress != null) {
                                             val cm = context.getSystemService(android.content.ClipboardManager::class.java)
@@ -1931,10 +1933,13 @@ private fun MCServerOneHome(
                                         androidx.compose.material3.Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(18.dp), tint = if (tunnelProblem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                                         Text(
                                             when {
+                                                ownsRuntime && ServerRuntimeState.stopping -> "服务器关闭中…"
+                                                ownsRuntime && (ServerRuntimeState.starting || (ServerRuntimeState.running && !ServerRuntimeState.ready)) -> "服务器启动中…"
+                                                !serverReady -> "服务器已关闭"
                                                 tunnelAddress != null -> "服务器地址 $tunnelAddress" + if (TunnelState.warning != null) "（⚠ 端口不一致）" else ""
                                                 tunnelProblem != null -> "内网穿透异常，点击底部“内网穿透”查看"
                                                 TunnelState.running -> "内网穿透：" + TunnelState.status
-                                                else -> "服务器地址：等待内网穿透启动"
+                                                else -> "内网穿透：等待启动"
                                             },
                                             style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1,
                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -2882,6 +2887,14 @@ private fun MCServerOneHome(
                     Text("关于 MC Server One", style = MaterialTheme.typography.titleSmall)
                     Text("面向 Android ARM64 的 Minecraft Java 服务端管理工具。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("应用版本：${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/MinaseShiu/McServerOne")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("项目地址：", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("github.com/MinaseShiu/McServerOne", color = MaterialTheme.colorScheme.primary)
+                    }
                     Text("当前支持 Vanilla、Paper、Fabric、Forge、NeoForge、Quilt 和 CatServer 的服务端安装。Quilt 使用官方安装器，CatServer 版本以官方 Releases 附件为准。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

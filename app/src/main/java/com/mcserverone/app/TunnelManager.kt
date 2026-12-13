@@ -93,8 +93,9 @@ internal object TunnelAuto {
         try { TunnelService.start(context) } catch (e: Exception) { startedByServer = false }
     }
 
-    fun onServerStop(context: Context) {
+    fun onServerStop(context: Context, crashed: Boolean = false) {
         if (!startedByServer) return
+        if (crashed) AppSnackbar.show("服务器异常退出，内网穿透已一并关闭")
         startedByServer = false
         try { TunnelService.stop(context) } catch (_: Exception) {}
     }
@@ -394,6 +395,7 @@ class TunnelService : Service() {
                 TunnelState.append("[内网穿透] 启动失败：${e.message}")
                 TunnelState.setProblem("frpc 无法启动：${e.message}。请尝试重新下载或导入 frpc。", true)
             } finally {
+                if (TunnelState.stopRequested) TunnelState.setProblem(null) // a stop asked for by the app is not a failure
                 TunnelState.process = null
                 TunnelState.running = false
                 TunnelState.status = "未启动"
@@ -434,7 +436,7 @@ class TunnelService : Service() {
             if (line.contains("启动成功") || line.contains("start proxy success", true)) {
                 TunnelState.status = "已连接"; TunnelState.connected = true; TunnelState.setProblem(null)
             } else {
-                classifyTunnelLine(line)?.let { TunnelState.setProblem(it.message, it.fatal) }
+                if (!TunnelState.stopRequested) classifyTunnelLine(line)?.let { TunnelState.setProblem(it.message, it.fatal) }
             }
             TunnelState.append(line)
         }

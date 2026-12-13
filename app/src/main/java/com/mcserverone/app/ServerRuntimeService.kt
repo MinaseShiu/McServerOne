@@ -567,8 +567,10 @@ class ServerRuntimeService : Service() {
                 }
             }
             val wasForced = forceStopRequested
+            // Stopped from the app (stop, restart, force close) or ended by itself with exit code 0 (/stop) is normal.
+            val crashed = !(stopping || forceStopRequested) && (ServerRuntimeState.process?.let { runCatching { it.exitValue() }.getOrNull() } ?: 0) != 0
             stopping = false
-            TunnelAuto.onServerStop(this)
+            TunnelAuto.onServerStop(this, crashed)
             releaseLocks()
             ServerRuntimeState.process = null
             ServerRuntimeState.input = null
