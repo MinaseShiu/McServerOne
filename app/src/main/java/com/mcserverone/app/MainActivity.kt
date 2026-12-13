@@ -1,5 +1,6 @@
 package com.mcserverone.app
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.SideEffect
 import kotlin.math.roundToInt
 import android.Manifest
@@ -752,7 +753,7 @@ private fun MCServerOneHome(
     // The "服务器" tab reopens the sub-page (detail/downloads/files/...) the user left, not always the list.
     var lastServerTab by remember { mutableStateOf("instances") }
     LaunchedEffect(selectedTab) {
-        if (selectedTab in setOf("instances", "detail", "downloads", "serverSettings", "mods")) lastServerTab = selectedTab
+        if (selectedTab in setOf("instances", "detail", "downloads", "serverSettings", "mods", "worlds")) lastServerTab = selectedTab
     }
     val homeDownloadBusy = selectedInstanceId in downloads
     val targetDownloading = downloadInstanceId in downloads
@@ -1174,7 +1175,7 @@ private fun MCServerOneHome(
     LaunchedEffect(downloadKeys) { if (downloads.isEmpty() && selectionSheet == "downloads") selectionSheet = "" }
     BackHandler(enabled = selectedTab != "home" && selectionSheet.isEmpty()) {
         selectedTab = when (selectedTab) {
-            "downloads", "serverSettings", "mods" -> "detail"
+            "downloads", "serverSettings", "mods", "worlds" -> "detail"
             "detail" -> "instances"
             else -> "home"
         }
@@ -1256,6 +1257,7 @@ private fun MCServerOneHome(
     // beyond that. The bar simply stays under the keyboard, so there is no gap and no hide/show logic.
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+        snackbarHost = { AppSnackbarHost() },
         bottomBar = {
             // The hidden terminal page covers the bar by sliding it out of the window.
             val navItemColors = androidx.compose.material3.NavigationBarItemDefaults.colors(
@@ -1279,18 +1281,18 @@ private fun MCServerOneHome(
                         label = { Text("主页") }
                     )
                     NavigationBarItem(
-                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods",
+                        selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods" || selectedTab == "worlds",
                         onClick = {
                             // Come back to the downloads page only while that instance is still installing.
                             resetHiddenTerminalSequence()
-                            selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "serverSettings", "mods") &&
+                            selectedTab = if (selectedTab !in setOf("instances", "detail", "downloads", "serverSettings", "mods", "worlds") &&
                                 lastServerTab == "downloads" && downloadInstanceId in downloads) "downloads" else "instances"
                             serverTapTrigger++
                         },
                         colors = navItemColors,
                         icon = {
                             ServerNavGlyph(
-                                selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods",
+                                selected = selectedTab == "instances" || selectedTab == "detail" || selectedTab == "downloads" || selectedTab == "serverSettings" || selectedTab == "mods" || selectedTab == "worlds",
                                 animationTrigger = serverTapTrigger
                             )
                         },
@@ -1352,12 +1354,26 @@ private fun MCServerOneHome(
                 )
             ).consumeWindowInsets(PaddingValues(bottom = contentPadding.calculateBottomPadding()))
                 .imePadding()
-                .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
+                .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "worlds" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
                 .then(if (tab == "home") Modifier.pointerInput(tab) {
                     detectTapGestures {
                         terminalFocusManager.clearFocus(force = true)
                         terminalKeyboardController?.hide()
                     }
+                } else Modifier)
+                // Swipe left/right between the three top-level pages (home, server list, settings).
+                .then(if (tab == "home" || tab == "instances" || tab == "settings") Modifier.pointerInput(tab) {
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { total = 0f },
+                        onDragCancel = { total = 0f },
+                        onDragEnd = {
+                            val order = listOf("home", "instances", "settings")
+                            val index = order.indexOf(tab)
+                            if (total < -140f && index < order.lastIndex) selectedTab = order[index + 1]
+                            else if (total > 140f && index > 0) selectedTab = order[index - 1]
+                        }
+                    ) { _, amount -> total += amount }
                 } else Modifier)
                 // Pages whose own list scrolls end flush with the navigation bar (their scroller pads its own bottom);
                 // otherwise a 16dp strip of plain background shows above the bar.
@@ -1961,6 +1977,11 @@ private fun MCServerOneHome(
                     DetailInfoRow("实例文件夹", preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId)
                     DetailInfoRow("运行状态", runtimeStatusFor(configInstanceId))
                     OutlinedButton(onClick = { if (detailHasJar) { selectedTab = "serverSettings" } else { downloadTargetId = configInstanceId; selectedTab = "downloads" } }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && (detailHasJar || configInstanceId !in downloads)) { Text(if (detailHasJar) "打开服务器设置" else "前往下载服务器核心") }
+                    OutlinedButton(
+                        onClick = { selectedTab = "worlds" },
+                        enabled = isReady && hasServerFolder && configInstanceId !in downloads,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("世界与备份") }
                     if (detailHasJar && coreSupportsMods(preferences.getString("mc_core_$configInstanceId", null))) {
                         OutlinedButton(
                             onClick = { selectedTab = "mods" },
@@ -2119,6 +2140,15 @@ private fun MCServerOneHome(
                 onBack = { selectedTab = "detail" }
             )
         }
+        if (tab == "worlds") {
+            WorldManagerScreen(
+                treeUri = selectedTreeUri,
+                folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId,
+                instanceId = configInstanceId,
+                mcVersion = preferences.getString("mc_version_$configInstanceId", null)?.takeIf { it.isNotBlank() },
+                onBack = { selectedTab = "detail" }
+            )
+        }
         if (tab == "serverSettings") {
             ServerSettingsScreen(
                 treeUri = selectedTreeUri,
@@ -2138,30 +2168,18 @@ private fun MCServerOneHome(
                     Text("服务器", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text("管理你的 Minecraft 实例", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Box {
-                    IconButton(onClick = { showServerActionsMenu = true }, enabled = isReady && !isCheckingDirectory && !homeDownloadBusy) {
-                        androidx.compose.material3.Icon(Icons.Filled.Add, contentDescription = "创建或删除实例")
-                    }
-                    DropdownMenu(
-                        expanded = showServerActionsMenu,
-                        onDismissRequest = { showServerActionsMenu = false },
-                        modifier = Modifier.width(160.dp),
-                        offset = androidx.compose.ui.unit.DpOffset(x = (-160).dp, y = 0.dp)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { newInstanceName = ""; createInstanceDialog = true },
+                        enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && instanceIds.size < MAX_SERVER_INSTANCES
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("创建实例") },
-                            onClick = { showServerActionsMenu = false; newInstanceName = ""; createInstanceDialog = true },
-                            enabled = instanceIds.size < MAX_SERVER_INSTANCES
-                        )
-                        DropdownMenuItem(
-                            text = { Text("删除实例") },
-                            onClick = {
-                                showServerActionsMenu = false
-                                isDeleteSelectionMode = true
-                                selectedDeleteIds = emptySet()
-                            },
-                            enabled = instanceIds.isNotEmpty()
-                        )
+                        androidx.compose.material3.Icon(Icons.Filled.Add, contentDescription = "创建实例")
+                    }
+                    IconButton(
+                        onClick = { isDeleteSelectionMode = true; selectedDeleteIds = emptySet() },
+                        enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && instanceIds.isNotEmpty() && !isDeleteSelectionMode
+                    ) {
+                        androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = "删除实例", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -2661,6 +2679,37 @@ private fun MCServerOneHome(
                     Text("存储位置", style = MaterialTheme.typography.titleSmall)
                     Text(if (isReady) "已选择服务器数据目录" else "尚未选择服务器数据目录", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("后台保活", style = MaterialTheme.typography.titleSmall)
+                    val powerManager = remember { context.getSystemService(android.os.PowerManager::class.java) }
+                    var overlayOn by remember { mutableStateOf(preferences.getBoolean(KeepAliveOverlay.PREF, false)) }
+                    var overlayGranted by remember { mutableStateOf(KeepAliveOverlay.canDraw(context)) }
+                    // The permission is granted on another screen; poll while this page is showing.
+                    LaunchedEffect(Unit) { while (true) { overlayGranted = KeepAliveOverlay.canDraw(context); if (overlayOn && overlayGranted && ServerRuntimeState.isOnline) KeepAliveOverlay.show(context); kotlinx.coroutines.delay(1000) } }
+                    val unrestricted = BackgroundAccess.isUnrestricted(context)
+                    Text(
+                        "电池优化：" + (if (unrestricted) "已允许后台无限制运行" else "未设置（后台可能被冻结）") +
+                            if (powerManager?.isPowerSaveMode == true) "\n当前处于省电模式：后台网络可能被系统限制。" else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!unrestricted) OutlinedButton(onClick = { BackgroundAccess.requestUnrestricted(context) }, modifier = Modifier.fillMaxWidth()) { Text("允许后台无限制运行") }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("悬浮窗保活", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "服务器运行时放一个看不见的 1 像素悬浮窗，防止省电模式下后台玩家连不上或超时。" +
+                                    if (overlayOn && !overlayGranted) "\n还需要授予“显示在其他应用上层”权限。" else "",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        androidx.compose.material3.Switch(checked = overlayOn, onCheckedChange = {
+                            overlayOn = it
+                            preferences.edit().putBoolean(KeepAliveOverlay.PREF, it).apply()
+                            if (it && !KeepAliveOverlay.canDraw(context)) KeepAliveOverlay.openPermissionSettings(context)
+                            if (it && KeepAliveOverlay.canDraw(context) && ServerRuntimeState.isOnline) KeepAliveOverlay.show(context)
+                            if (!it) KeepAliveOverlay.hide(context)
+                        })
+                    }
                     androidx.compose.material3.HorizontalDivider()
                     Text("Java 运行环境（Android ARM64）", style = MaterialTheme.typography.titleSmall)
                     Text("Java 下载来源", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)

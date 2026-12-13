@@ -52,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -107,7 +108,8 @@ private data class CommonData(
     val spigot: DocumentFile?,
     val values: Map<String, String>,
     val counts: Map<String, Int>,
-    val hasWorld: Boolean
+    val hasWorld: Boolean,
+    val worldSeed: String? = null
 )
 
 private val commonCache = java.util.concurrent.ConcurrentHashMap<String, CommonData>()
@@ -127,7 +129,10 @@ private fun loadCommonData(context: android.content.Context, treeUri: Uri, folde
             "ops" to countEntries(context, root, "ops"),
             "bans" to countEntries(context, root, "bans")
         ),
-        hasWorld = root.findFile(levelName)?.let { it.isDirectory && it.findFile("level.dat") != null } == true
+        hasWorld = root.findFile(levelName)?.let { it.isDirectory && it.findFile("level.dat") != null } == true,
+        worldSeed = runCatching {
+            readWorldSeed(resolveServerDirectory(context, treeUri, folderName), levelName)
+        }.getOrNull()
     )
     commonCache["$treeUri|$folderName"] = data
     return data
@@ -180,8 +185,7 @@ private fun CommonSettingsPage(
         finally { loading = false }
     }
     LaunchedEffect(message) {
-        val m = message
-        if (m != null && m.startsWith("已")) { delay(1800); if (message == m) message = null }
+        message?.let { AppSnackbar.show(it); message = null }
     }
 
     val d = data
@@ -206,7 +210,6 @@ private fun CommonSettingsPage(
             TextButton(onClick = onBack) { Text("返回") }
         }
         if (locked) Text("服务器正在运行，设置已锁定。停止服务器后才能修改。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("已")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
 
         if (loading && d == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -220,9 +223,10 @@ private fun CommonSettingsPage(
                     }
                 } else {
                     SectionCard("基本信息") {
+                        ServerIconRow(treeUri, folderName)
                         OutlinedTextField(
                             value = cur("motd"), onValueChange = { set("motd", it.replace("\n", " ")) },
-                            enabled = !locked, singleLine = true, label = { Text("服务器名称（显示在多人游戏列表）") },
+                            enabled = !locked, singleLine = true, label = { Text("服务器标语（显示在多人游戏列表）") },
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                         )
                         val max = cur("max-players").toIntOrNull() ?: 20
@@ -281,7 +285,7 @@ private fun CommonSettingsPage(
                     }
                     SectionCard("世界") {
                         OutlinedTextField(
-                            value = cur("level-seed"), onValueChange = { set("level-seed", it.replace("\n", "")) },
+                            value = if (d.hasWorld) (d.worldSeed ?: "（无法读取）") else cur("level-seed"), onValueChange = { set("level-seed", it.replace("\n", "")) },
                             enabled = !locked && !d.hasWorld, singleLine = true, label = { Text("世界种子（留空为随机）") },
                             supportingText = { Text(if (d.hasWorld) "已存在世界，种子无法修改（删除世界后才可重新设置）" else "只对新生成的世界有效") },
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
@@ -521,8 +525,7 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
         finally { loading = false }
     }
     LaunchedEffect(message) {
-        val m = message
-        if (m != null && m.startsWith("已")) { delay(1800); if (message == m) message = null }
+        message?.let { AppSnackbar.show(it); message = null }
     }
 
     suspend fun writeList(list: List<JSONObject>) {
@@ -601,7 +604,6 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
             if (online) "服务器在线：操作会直接通过控制台命令生效。" else if (locked) "服务器正在启动，暂时无法修改。" else "服务器未运行：操作会直接写入名单文件，下次启动生效。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("已")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
         if (kind == "whitelist") {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(14.dp)) {
@@ -661,5 +663,58 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
                 }
             }
         }
+    }
+}
+
+/** server-icon.png in the instance folder; Minecraft needs exactly 64x64 PNG, so picked images are scaled to that. */
+@Composable
+private fun ServerIconRow(treeUri: Uri?, folderName: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var version by remember { mutableStateOf(0) }
+    val iconFile = remember(treeUri, folderName) {
+        treeUri?.let { runCatching { java.io.File(resolveServerDirectory(context, it, folderName), "server-icon.png") }.getOrNull() }
+    }
+    var bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(iconFile, version) {
+        bitmap = withContext(kotlinx.coroutines.Dispatchers.IO) {
+            iconFile?.takeIf { it.isFile }?.let { runCatching { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() }
+        }
+    }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null || iconFile == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val type = context.contentResolver.getType(uri)
+                    if (type != "image/png") error("只支持 PNG 图片")
+                    val src = context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: error("无法读取图片")
+                    val scaled = android.graphics.Bitmap.createScaledBitmap(src, 64, 64, true)
+                    iconFile.parentFile?.mkdirs()
+                    iconFile.outputStream().use { scaled.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    "已设置服务器图标，下次启动生效"
+                }.getOrElse { it.message ?: "设置失败" }
+            }
+            AppSnackbar.show(result)
+            version++
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(
+            Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            val bmp = bitmap
+            if (bmp != null) androidx.compose.foundation.Image(bmp.asImageBitmap(), contentDescription = "服务器图标", modifier = Modifier.fillMaxSize())
+            else Text("无", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f)) {
+            Text("服务器图标", fontWeight = FontWeight.SemiBold)
+            Text("仅支持 PNG，会自动缩放为 64×64，显示在多人游戏列表", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        OutlinedButton(onClick = { picker.launch(arrayOf("image/png")) }, enabled = iconFile != null) { Text("选择") }
+        if (bitmap != null) TextButton(onClick = {
+            iconFile?.delete(); version++; AppSnackbar.show("已移除服务器图标")
+        }) { Text("移除") }
     }
 }

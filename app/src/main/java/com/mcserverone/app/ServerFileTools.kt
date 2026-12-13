@@ -438,11 +438,7 @@ internal fun AdvancedServerSettingsScreen(
     val scope = rememberCoroutineScope()
     val locked = isServerInstanceLocked(instanceId)
     LaunchedEffect(message) {
-        val current = message
-        if (current != null && current.startsWith("已")) {
-            delay(1600)
-            if (message == current) message = null
-        }
+        message?.let { AppSnackbar.show(it); message = null }
     }
 
     // Return from the configuration editor to the settings list first.
@@ -481,7 +477,6 @@ internal fun AdvancedServerSettingsScreen(
         }
         Text("适合熟悉服务端的玩家。修改后需手动保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (locked) Text("当前服务器正在启动或在线，配置已锁定为只读。停止服务器后才能修改。", color = MaterialTheme.colorScheme.error)
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("已")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error) }
         AnimatedContent(
             targetState = selected?.uri?.toString() ?: "settings-list",
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -785,10 +780,10 @@ internal fun AdvancedServerSettingsScreen(
 
 
 internal fun readProperty(text: String, key: String): String? =
-    Regex("(?m)^\\s*" + Regex.escape(key) + "\\s*=\\s*(.*?)\\s*$").find(text)?.groupValues?.get(1)
+    Regex("(?m)^[ \\t]*" + Regex.escape(key) + "[ \\t]*=[ \\t]*(.*?)[ \\t]*\\r?$").find(text)?.groupValues?.get(1)
 
 internal fun setProperty(text: String, key: String, value: String): String {
-    val pattern = Regex("(?m)^\\s*" + Regex.escape(key) + "\\s*=.*$")
+    val pattern = Regex("(?m)^[ \\t]*" + Regex.escape(key) + "[ \\t]*=.*$")
     return if (pattern.containsMatchIn(text)) pattern.replace(text) { "$key=$value" }
     else text.trimEnd('\n') + "\n$key=$value\n"
 }
