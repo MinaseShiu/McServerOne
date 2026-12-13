@@ -45,6 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.BackHandler
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -104,9 +106,19 @@ internal class WorldRepository(private val key: String) {
         }
     }
 
-    fun search(query: String, mcVersion: String?, offset: Int, limit: Int = 20): List<WorldProject> {
+    /** World categories (id to English name) as CurseForge defines them. */
+    fun categories(): List<Pair<Int, String>> {
+        val data = cfGet("/categories?gameId=432&classId=17").optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).mapNotNull { i ->
+            val c = data.getJSONObject(i)
+            if (c.optBoolean("isClass")) null else c.optInt("id") to c.optString("name")
+        }.filter { it.second.isNotBlank() }
+    }
+
+    fun search(query: String, mcVersion: String?, offset: Int, limit: Int = 20, categoryId: Int? = null): List<WorldProject> {
         val path = "/mods/search?gameId=432&classId=17&searchFilter=${enc(query)}&sortField=2&sortOrder=desc" +
-            "&index=$offset&pageSize=$limit" + (mcVersion?.let { "&gameVersion=${enc(it)}" } ?: "")
+            "&index=$offset&pageSize=$limit" + (mcVersion?.let { "&gameVersion=${enc(it)}" } ?: "") +
+            (categoryId?.let { "&categoryId=$it" } ?: "")
         val data = cfGet(path).optJSONArray("data") ?: return emptyList()
         return (0 until data.length()).map { i ->
             val m = data.getJSONObject(i)
@@ -229,7 +241,12 @@ internal fun launchImportTask(
 
 @Composable
 internal fun WorldTaskCard(instanceId: String) {
-    if (WorldTaskState.instanceId != instanceId || !WorldTaskState.running) return
+    // Quick tasks (like switching worlds) finish in a blink; showing the card for them just makes the page jump.
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(WorldTaskState.running) {
+        if (WorldTaskState.running) { kotlinx.coroutines.delay(500); shown = true } else shown = false
+    }
+    if (WorldTaskState.instanceId != instanceId || !WorldTaskState.running || !shown) return
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (WorldTaskState.running) {
@@ -263,6 +280,8 @@ internal fun WorldDownloadScreen(
     val repo = remember { WorldRepository(BuildConfig.CURSEFORGE_API_KEY) }
     var query by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf<Int?>(null) }
+    var categories by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
     var versionOnly by remember { mutableStateOf(mcVersion != null) }
     var results by remember { mutableStateOf<List<WorldProject>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
@@ -281,7 +300,7 @@ internal fun WorldDownloadScreen(
         loading = true
         try {
             val offset = if (reset) 0 else results.size
-            val page = withContext(Dispatchers.IO) { repo.search(submitted, filter, offset) }
+            val page = withContext(Dispatchers.IO) { repo.search(submitted, filter, offset, categoryId = category) }
             results = if (reset) page else results + page.filter { n -> results.none { it.id == n.id } }
             endReached = page.size < 20
             error = null
@@ -290,7 +309,10 @@ internal fun WorldDownloadScreen(
         } finally { loading = false }
     }
 
-    LaunchedEffect(submitted, filter) {
+    LaunchedEffect(Unit) {
+        if (repo.available && categories.isEmpty()) categories = runCatching { withContext(Dispatchers.IO) { repo.categories() } }.getOrDefault(emptyList())
+    }
+    LaunchedEffect(submitted, filter, category) {
         if (!repo.available) return@LaunchedEffect
         results = emptyList(); endReached = false
         loadMore(true)
@@ -375,6 +397,14 @@ internal fun WorldDownloadScreen(
                     FilterChip(selected = versionOnly, onClick = { versionOnly = !versionOnly }, label = { Text("只看适配 $mcVersion") })
                 }
             }
+            if (categories.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = category == null, onClick = { category = null }, label = { Text("全部类型") })
+                    categories.forEach { (id, name) ->
+                        FilterChip(selected = category == id, onClick = { category = if (category == id) null else id }, label = { Text(worldCategoryName(name)) })
+                    }
+                }
+            }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(results, key = { it.id }) { p ->
@@ -432,4 +462,19 @@ internal fun WorldDownloadScreen(
             }
         }
     }
+}
+
+private fun worldCategoryName(name: String): String = when (name.trim().lowercase()) {
+    "adventure" -> "冒险"
+    "creative" -> "创造"
+    "game map" -> "游戏地图"
+    "parkour" -> "跑酷"
+    "puzzle" -> "解谜"
+    "survival" -> "生存"
+    "modded world" -> "模组世界"
+    "pvp" -> "PVP"
+    "horror" -> "恐怖"
+    "minigame", "mini game", "mini-game" -> "小游戏"
+    "map" -> "地图"
+    else -> name
 }
