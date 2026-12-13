@@ -271,6 +271,41 @@ class ServerRuntimeService : Service() {
         }
     }
 
+    /** Periodic backup while the server is online. Settings are re-read each tick so changes apply without a restart. */
+    private fun startAutoBackupTimer(child: Process, working: File, instanceId: String?) {
+        if (instanceId == null) return
+        val prefs = getSharedPreferences("download_settings", MODE_PRIVATE)
+        worker.execute {
+            try {
+                var lastInterval = -1
+                var next = Long.MAX_VALUE
+                while (child.isAlive && ServerRuntimeState.process === child && !stopping && !forceStopRequested) {
+                    Thread.sleep(1000)
+                    val cfg = autoBackupSettings(prefs, instanceId)
+                    val interval = if (cfg.enabled) cfg.intervalMinutes else 0
+                    if (interval != lastInterval) {
+                        lastInterval = interval
+                        next = if (interval > 0) android.os.SystemClock.uptimeMillis() + interval * 60_000L else Long.MAX_VALUE
+                    }
+                    if (interval <= 0 || android.os.SystemClock.uptimeMillis() < next) continue
+                    next = android.os.SystemClock.uptimeMillis() + interval * 60_000L
+                    ServerRuntimeState.append("[MC Server One] 定时自动备份世界…")
+                    writeCommand("save-off")
+                    writeCommand("save-all flush")
+                    Thread.sleep(5000)
+                    try {
+                        val name = runAutoBackup(working, cfg.keep, { _, _ -> }, { stopping || forceStopRequested || !child.isAlive })
+                        ServerRuntimeState.append(if (name != null) "[MC Server One] 已备份：backups/$name" else "[MC Server One] 还没有世界，跳过备份")
+                    } catch (error: Exception) {
+                        ServerRuntimeState.append("[MC Server One] 自动备份失败：${error.message ?: error.javaClass.simpleName}")
+                    } finally {
+                        if (child.isAlive) writeCommand("save-on")
+                    }
+                }
+            } catch (_: InterruptedException) { }
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -367,6 +402,20 @@ class ServerRuntimeService : Service() {
             updateStatus("找不到服务端 JAR：${jar.absolutePath}")
             stopSelf()
             return
+        }
+        val backupInstance = ServerRuntimeState.activeInstanceId
+        val backupPrefs = getSharedPreferences("download_settings", MODE_PRIVATE)
+        val startCfg = backupInstance?.let { autoBackupSettings(backupPrefs, it) }
+        if (startCfg != null && startCfg.enabled && startCfg.onStart) {
+            ServerRuntimeState.append("[MC Server One] 启动前自动备份世界…")
+            updateStatus("正在备份世界…")
+            try {
+                val name = runAutoBackup(working, startCfg.keep, { _, _ -> }, { forceStopRequested })
+                ServerRuntimeState.append(if (name != null) "[MC Server One] 已备份：backups/$name" else "[MC Server One] 还没有世界，跳过备份")
+            } catch (error: Exception) {
+                ServerRuntimeState.append("[MC Server One] 自动备份失败：${error.message ?: error.javaClass.simpleName}（继续启动）")
+            }
+            if (forceStopRequested) return
         }
         val temp = File(filesDir, "server-runtime/tmp").apply { mkdirs() }
         val home = File(filesDir, "server-runtime/home").apply { mkdirs() }
@@ -465,10 +514,21 @@ class ServerRuntimeService : Service() {
                         }
                         updateNotification("Minecraft 服务器已在线")
                         startPlayerPoll(child)
+                        startAutoBackupTimer(child, working, backupInstance)
                     }
                 }
             }
             val exitCode = child.waitFor()
+            val stopCfg = backupInstance?.let { autoBackupSettings(backupPrefs, it) }
+            if (stopCfg != null && stopCfg.enabled && stopCfg.onStop && !forceStopRequested) {
+                ServerRuntimeState.append("[MC Server One] 关服后自动备份世界…")
+                try {
+                    val name = runAutoBackup(working, stopCfg.keep, { _, _ -> }, { forceStopRequested })
+                    ServerRuntimeState.append(if (name != null) "[MC Server One] 已备份：backups/$name" else "[MC Server One] 还没有世界，跳过备份")
+                } catch (error: Exception) {
+                    ServerRuntimeState.append("[MC Server One] 自动备份失败：${error.message ?: error.javaClass.simpleName}")
+                }
+            }
             main.post {
                 if (ServerRuntimeState.process === child) {
                     ServerRuntimeState.running = false

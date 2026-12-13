@@ -1,11 +1,10 @@
 package com.mcserverone.app
 
 import android.content.Context
-import android.net.Uri
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +13,9 @@ import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -27,11 +29,10 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-// ---------------------------------------------------------------------------------------------
-// World model
-// ---------------------------------------------------------------------------------------------
+// The server runs from a real directory on shared storage (see resolveServerDirectory), so worlds and
+// backups are handled with plain java.io.File. That is far faster than going through SAF for the
+// thousands of small files a world can contain, and it lets the server service back up by itself.
 
-/** One logical world: the main folder plus its Bukkit-style `_nether` / `_the_end` siblings. */
 internal data class WorldInfo(
     val folder: String,
     val extraDirs: List<String>,
@@ -43,9 +44,9 @@ internal data class WorldInfo(
     val dirs: List<String> get() = listOf(folder) + extraDirs
 }
 
-internal data class BackupInfo(val name: String, val size: Long, val modified: Long, val worldName: String?)
+/** kind: "manual", "auto" or "prerestore". */
+internal data class BackupInfo(val name: String, val size: Long, val modified: Long, val worldName: String?, val kind: String)
 
-/** Minimal NBT reader, enough for level.dat. Large arrays are skipped, not loaded. */
 internal object Nbt {
     fun readRoot(input: InputStream): Map<String, Any?> {
         val d = DataInputStream(BufferedInputStream(input))
@@ -97,23 +98,22 @@ internal object Nbt {
     }
 }
 
-private fun parseLevelDat(context: Context, levelDat: DocumentFile): Map<*, *>? = runCatching {
-    context.contentResolver.openInputStream(levelDat.uri)?.use { Nbt.readRoot(GZIPInputStream(it)) }?.get("Data") as? Map<*, *>
+private fun parseLevelDat(levelDat: File): Map<*, *>? = runCatching {
+    FileInputStream(levelDat).use { Nbt.readRoot(GZIPInputStream(it)) }["Data"] as? Map<*, *>
 }.getOrNull()
 
-internal fun listWorlds(context: Context, root: DocumentFile): List<WorldInfo> {
-    val dirs = root.listFiles().filter { it.isDirectory }
-    val names = dirs.mapNotNull { it.name }.toSet()
+internal fun listWorlds(root: File): List<WorldInfo> {
+    val dirs = root.listFiles { f -> f.isDirectory }?.toList().orEmpty()
+    val names = dirs.map { it.name }.toSet()
     return dirs.mapNotNull { dir ->
-        val name = dir.name ?: return@mapNotNull null
-        val level = dir.findFile("level.dat") ?: return@mapNotNull null
-        val data = parseLevelDat(context, level)
+        val level = File(dir, "level.dat").takeIf { it.isFile } ?: return@mapNotNull null
+        val data = parseLevelDat(level)
         val gen = data?.get("WorldGenSettings") as? Map<*, *>
         val seed = ((data?.get("RandomSeed") ?: gen?.get("seed")) as? Number)?.toLong()?.toString()
         WorldInfo(
-            folder = name,
-            extraDirs = listOf("${name}_nether", "${name}_the_end").filter { it in names },
-            displayName = (data?.get("LevelName") as? String)?.takeIf { it.isNotBlank() } ?: name,
+            folder = dir.name,
+            extraDirs = listOf("${dir.name}_nether", "${dir.name}_the_end").filter { it in names },
+            displayName = (data?.get("LevelName") as? String)?.takeIf { it.isNotBlank() } ?: dir.name,
             lastPlayed = (data?.get("LastPlayed") as? Number)?.toLong(),
             version = (data?.get("Version") as? Map<*, *>)?.get("Name") as? String,
             seed = seed
@@ -121,29 +121,25 @@ internal fun listWorlds(context: Context, root: DocumentFile): List<WorldInfo> {
     }.sortedByDescending { it.lastPlayed ?: 0L }
 }
 
-internal fun readActiveLevelName(context: Context, root: DocumentFile): String {
-    val props = root.findFile("server.properties") ?: return "world"
-    return runCatching { readProperty(readDocumentText(context, props), "level-name") }.getOrNull()?.ifBlank { null } ?: "world"
+internal fun readActiveLevelName(root: File): String {
+    val props = File(root, "server.properties").takeIf { it.isFile } ?: return "world"
+    return runCatching { readProperty(props.readText(), "level-name") }.getOrNull()?.ifBlank { null } ?: "world"
 }
 
-internal fun listBackups(root: DocumentFile): List<BackupInfo> {
-    val dir = root.findFile("backups")?.takeIf { it.isDirectory } ?: return emptyList()
-    return dir.listFiles().filter { it.isFile && (it.name ?: "").endsWith(".zip", true) }.map {
-        val n = it.name.orEmpty()
-        BackupInfo(n, it.length(), it.lastModified(), BACKUP_NAME.matchEntire(n)?.groupValues?.get(1))
+private val BACKUP_NAME = Regex("^(.*?)(?:-(prerestore|auto))?-(\\d{8}-\\d{6})\\.zip$")
+
+internal fun backupsDirectory(root: File): File = File(root, "backups")
+
+internal fun listBackups(root: File): List<BackupInfo> {
+    val files = backupsDirectory(root).listFiles { f -> f.isFile && f.name.endsWith(".zip", true) }.orEmpty()
+    return files.map {
+        val m = BACKUP_NAME.matchEntire(it.name)
+        BackupInfo(it.name, it.length(), it.lastModified(), m?.groupValues?.get(1), m?.groupValues?.get(2)?.ifEmpty { null } ?: "manual")
     }.sortedByDescending { it.modified }
 }
 
-private val BACKUP_NAME = Regex("^(.*?)(?:-prerestore)?-(\\d{8}-\\d{6})\\.zip$")
-
-internal fun dirsSize(root: DocumentFile, dirs: List<String>): Long {
-    var total = 0L
-    fun walk(d: DocumentFile) {
-        for (c in d.listFiles()) if (c.isDirectory) walk(c) else total += c.length()
-    }
-    dirs.forEach { n -> root.findFile(n)?.takeIf { it.isDirectory }?.let { walk(it) } }
-    return total
-}
+internal fun dirsSize(root: File, dirs: List<String>): Long =
+    dirs.sumOf { d -> File(root, d).walkTopDown().filter { it.isFile }.sumOf { it.length() } }
 
 // ---------------------------------------------------------------------------------------------
 // Background task state (survives leaving the page)
@@ -191,20 +187,10 @@ internal fun runWorldTask(title: String, instanceId: String, block: suspend (rep
 // Zip: create
 // ---------------------------------------------------------------------------------------------
 
-private class FileEntry(val doc: DocumentFile, val path: String, val size: Long)
-
-private fun collectFiles(dir: DocumentFile, prefix: String, out: MutableList<FileEntry>, cancelled: () -> Boolean) {
-    for (child in dir.listFiles()) {
-        if (cancelled()) throw CancellationException("已取消")
-        val name = child.name ?: continue
-        if (child.isDirectory) collectFiles(child, "$prefix$name/", out, cancelled)
-        else if (name != "session.lock") out.add(FileEntry(child, "$prefix$name", child.length()))
-    }
-}
+private class FileEntry(val file: File, val path: String)
 
 internal fun zipDirsTo(
-    context: Context,
-    root: DocumentFile,
+    root: File,
     dirs: List<String>,
     output: OutputStream,
     report: (Float, String) -> Unit,
@@ -213,20 +199,26 @@ internal fun zipDirsTo(
     report(-1f, "正在统计文件…")
     val files = ArrayList<FileEntry>()
     for (d in dirs) {
-        val dir = root.findFile(d)?.takeIf { it.isDirectory } ?: continue
-        collectFiles(dir, "$d/", files, cancelled)
+        val dir = File(root, d).takeIf { it.isDirectory } ?: continue
+        for (f in dir.walkTopDown()) {
+            if (cancelled()) throw CancellationException("已取消")
+            if (f.isFile && f.name != "session.lock") {
+                files.add(FileEntry(f, "$d/" + f.relativeTo(dir).path.replace(File.separatorChar, '/')))
+            }
+        }
     }
     if (files.isEmpty()) throw IOException("没有找到可备份的文件")
-    val total = files.sumOf { it.size }.coerceAtLeast(1L)
+    val total = files.sumOf { it.file.length() }.coerceAtLeast(1L)
     var done = 0L
-    val buffer = ByteArray(64 * 1024)
-    ZipOutputStream(BufferedOutputStream(output, 64 * 1024)).use { zip ->
+    var lastReport = 0L
+    val buffer = ByteArray(128 * 1024)
+    ZipOutputStream(BufferedOutputStream(output, 128 * 1024)).use { zip ->
         zip.setLevel(Deflater.BEST_SPEED)
-        files.forEachIndexed { index, file ->
+        files.forEachIndexed { index, entry ->
             if (cancelled()) throw CancellationException("已取消")
-            val input = context.contentResolver.openInputStream(file.doc.uri) ?: return@forEachIndexed
+            val input = try { FileInputStream(entry.file) } catch (_: IOException) { return@forEachIndexed }
             input.use { stream ->
-                zip.putNextEntry(ZipEntry(file.path))
+                zip.putNextEntry(ZipEntry(entry.path))
                 while (true) {
                     val n = stream.read(buffer)
                     if (n < 0) break
@@ -235,20 +227,20 @@ internal fun zipDirsTo(
                 }
                 zip.closeEntry()
             }
-            report((done.toFloat() / total).coerceIn(0f, 1f), "${index + 1}/${files.size} · ${file.path.substringAfterLast('/')}")
+            val now = System.currentTimeMillis()
+            if (now - lastReport > 200 || index == files.lastIndex) {
+                lastReport = now
+                report((done.toFloat() / total).coerceIn(0f, 1f), "${index + 1}/${files.size} · ${entry.file.name}")
+            }
         }
     }
 }
 
-private fun backupsDirectory(root: DocumentFile): DocumentFile =
-    root.findFile("backups")?.takeIf { it.isDirectory } ?: root.createDirectory("backups") ?: throw IOException("无法创建 backups 目录")
-
 private fun timestamp(): String = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
 
-/** Zips [dirs] into backups/<name>-<time>.zip and returns the file name. */
+/** Zips [dirs] into backups/<name>[-tag]-<time>.zip and returns the file name. */
 internal fun createBackup(
-    context: Context,
-    root: DocumentFile,
+    root: File,
     name: String,
     dirs: List<String>,
     tag: String? = null,
@@ -256,16 +248,15 @@ internal fun createBackup(
     cancelled: () -> Boolean
 ): String {
     val dir = backupsDirectory(root)
-    val fileName = name + (tag?.let { "-$it" } ?: "") + "-" + timestamp() + ".zip"
-    val target = dir.createFile("application/zip", fileName) ?: throw IOException("无法创建备份文件")
+    if (!dir.isDirectory && !dir.mkdirs()) throw IOException("无法创建 backups 目录")
+    val target = File(dir, name + (tag?.let { "-$it" } ?: "") + "-" + timestamp() + ".zip")
     try {
-        val out = context.contentResolver.openOutputStream(target.uri) ?: throw IOException("无法写入备份文件")
-        zipDirsTo(context, root, dirs, out, report, cancelled)
+        FileOutputStream(target).use { zipDirsTo(root, dirs, it, report, cancelled) }
     } catch (e: Exception) {
         runCatching { target.delete() }
         throw e
     }
-    return target.name ?: fileName
+    return target.name
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -293,17 +284,15 @@ internal fun sanitizeFolderName(raw: String): String {
 
 private data class SourceWorld(val prefix: String, val base: String)
 
-/** Finds world folders inside a zip: every level.dat marks a world root. */
-private fun planWorlds(context: Context, zip: Uri, fallbackBase: String): Pair<List<SourceWorld>, Set<String>> {
+/** Every level.dat in the zip marks a world root. */
+private fun planWorlds(openZip: () -> InputStream, fallbackBase: String): List<SourceWorld> {
     val names = LinkedHashSet<String>()
-    context.contentResolver.openInputStream(zip)?.use { raw ->
-        ZipInputStream(BufferedInputStream(raw)).use { z ->
-            while (true) {
-                val e = z.nextEntry ?: break
-                safeEntryName(e.name)?.let { names.add(it) }
-            }
+    ZipInputStream(BufferedInputStream(openZip())).use { z ->
+        while (true) {
+            val e = z.nextEntry ?: break
+            safeEntryName(e.name)?.let { names.add(it) }
         }
-    } ?: throw IOException("无法读取压缩包")
+    }
     val prefixes = names.filter { it == "level.dat" || it.endsWith("/level.dat") }
         .map { it.removeSuffix("level.dat") }
         .sortedBy { it.length }
@@ -312,14 +301,11 @@ private fun planWorlds(context: Context, zip: Uri, fallbackBase: String): Pair<L
         if (accepted.any { a -> a.isEmpty() || p.startsWith(a) }) continue
         accepted.add(p)
     }
-    val worlds = accepted.map { p ->
-        SourceWorld(p, if (p.isEmpty()) fallbackBase else p.trimEnd('/').substringAfterLast('/'))
-    }
-    return worlds to names
+    return accepted.map { p -> SourceWorld(p, if (p.isEmpty()) fallbackBase else p.trimEnd('/').substringAfterLast('/')) }
 }
 
-private fun uniqueBase(root: DocumentFile, base: String, taken: Set<String>): String {
-    val existing = root.listFiles().mapNotNull { it.name }.toSet() + taken
+private fun uniqueBase(root: File, base: String, taken: Set<String>): String {
+    val existing = root.list()?.toSet().orEmpty() + taken
     fun free(b: String) = b !in existing && "${b}_nether" !in existing && "${b}_the_end" !in existing
     if (free(base)) return base
     var i = 2
@@ -328,15 +314,15 @@ private fun uniqueBase(root: DocumentFile, base: String, taken: Set<String>): St
 }
 
 /**
- * Extracts every world found in [zip] into [root].
+ * Extracts every world found in a zip into [root].
  * With [overwrite] a world that already exists is first backed up (tag "prerestore") and removed;
- * otherwise the imported world gets a free name.
- * Returns the folder names that were written.
+ * otherwise the imported world gets a free name. [targetBase] renames the first world (used to replace
+ * the active world with a differently named one). Returns the folder names that were written.
  */
 internal fun extractWorlds(
-    context: Context,
-    root: DocumentFile,
-    zip: Uri,
+    root: File,
+    openZip: () -> InputStream,
+    zipSize: Long,
     fallbackBase: String,
     overwrite: Boolean,
     report: (Float, String) -> Unit,
@@ -344,10 +330,9 @@ internal fun extractWorlds(
     cancelled: () -> Boolean
 ): List<String> {
     report(-1f, "正在分析压缩包…")
-    val (worlds, _) = planWorlds(context, zip, sanitizeFolderName(fallbackBase))
+    val worlds = planWorlds(openZip, sanitizeFolderName(fallbackBase))
     if (worlds.isEmpty()) throw IOException("压缩包里没有找到世界（缺少 level.dat）")
 
-    // (source prefix -> destination prefix) rules, longest source first.
     val rules = ArrayList<Pair<String, String>>()
     val written = ArrayList<String>()
     val taken = HashSet<String>()
@@ -356,11 +341,11 @@ internal fun extractWorlds(
         val dest = if (overwrite) base else uniqueBase(root, base, taken)
         taken.add(dest); taken.add("${dest}_nether"); taken.add("${dest}_the_end")
         if (overwrite) {
-            val existing = listOf(dest, "${dest}_nether", "${dest}_the_end").filter { root.findFile(it)?.isDirectory == true }
+            val existing = listOf(dest, "${dest}_nether", "${dest}_the_end").filter { File(root, it).isDirectory }
             if (existing.isNotEmpty()) {
                 report(-1f, "还原前先备份当前的 $dest …")
-                createBackup(context, root, dest, existing, "prerestore", report, cancelled)
-                existing.forEach { root.findFile(it)?.delete() }
+                createBackup(root, dest, existing, "prerestore", report, cancelled)
+                existing.forEach { File(root, it).deleteRecursively() }
             }
         }
         written.add(dest)
@@ -369,29 +354,16 @@ internal fun extractWorlds(
             val stem = w.prefix.trimEnd('/')
             rules.add("${stem}_nether/" to "${dest}_nether/")
             rules.add("${stem}_the_end/" to "${dest}_the_end/")
-        } else {
-            // zip root is the world itself: nothing to map for siblings
         }
     }
     val ordered = rules.sortedByDescending { it.first.length }
+    val canonicalRoot = root.canonicalFile
 
-    val totalBytes = DocumentFile.fromSingleUri(context, zip)?.length()?.coerceAtLeast(1L) ?: 1L
-    val dirCache = HashMap<String, DocumentFile>()
-    fun ensureDir(rel: String): DocumentFile {
-        if (rel.isEmpty()) return root
-        dirCache[rel]?.let { return it }
-        val parent = ensureDir(rel.substringBeforeLast('/', ""))
-        val name = rel.substringAfterLast('/')
-        val dir = parent.findFile(name)?.takeIf { it.isDirectory } ?: parent.createDirectory(name)
-            ?: throw IOException("无法创建目录 $rel")
-        dirCache[rel] = dir
-        return dir
-    }
-
-    val buffer = ByteArray(64 * 1024)
+    val buffer = ByteArray(128 * 1024)
     try {
-        val raw = context.contentResolver.openInputStream(zip) ?: throw IOException("无法读取压缩包")
-        val counting = CountingInputStream(BufferedInputStream(raw, 64 * 1024))
+        val counting = CountingInputStream(BufferedInputStream(openZip(), 128 * 1024))
+        val total = zipSize.coerceAtLeast(1L)
+        var lastReport = 0L
         ZipInputStream(counting).use { z ->
             var count = 0
             while (true) {
@@ -400,36 +372,44 @@ internal fun extractWorlds(
                 val name = safeEntryName(entry.name) ?: continue
                 val rule = ordered.firstOrNull { name.startsWith(it.first) } ?: continue
                 val dest = rule.second + name.removePrefix(rule.first)
-                if (entry.isDirectory) {
-                    ensureDir(dest.trimEnd('/'))
-                    continue
-                }
-                if (dest.substringAfterLast('/') == "session.lock") continue
-                val parent = ensureDir(dest.substringBeforeLast('/', ""))
-                val file = parent.createFile("application/octet-stream", dest.substringAfterLast('/'))
-                    ?: throw IOException("无法创建文件 $dest")
-                context.contentResolver.openOutputStream(file.uri)?.use { out ->
+                val target = File(root, dest)
+                if (!target.canonicalFile.toPath().startsWith(canonicalRoot.toPath())) continue
+                if (entry.isDirectory) { target.mkdirs(); continue }
+                if (target.name == "session.lock") continue
+                target.parentFile?.mkdirs()
+                FileOutputStream(target).use { out ->
                     while (true) {
                         val n = z.read(buffer)
                         if (n < 0) break
                         out.write(buffer, 0, n)
                     }
-                } ?: throw IOException("无法写入文件 $dest")
+                }
                 count++
-                report((counting.count.toFloat() / totalBytes).coerceIn(0f, 1f), "已写入 $count 个文件 · ${dest.substringAfterLast('/')}")
+                val now = System.currentTimeMillis()
+                if (now - lastReport > 200) {
+                    lastReport = now
+                    report((counting.count.toFloat() / total).coerceIn(0f, 1f), "已写入 $count 个文件 · ${target.name}")
+                }
             }
         }
     } catch (e: Exception) {
         if (!overwrite) written.forEach { base ->
-            listOf(base, "${base}_nether", "${base}_the_end").forEach { runCatching { root.findFile(it)?.delete() } }
+            listOf(base, "${base}_nether", "${base}_the_end").forEach { runCatching { File(root, it).deleteRecursively() } }
         }
         throw e
     }
     return written
 }
 
-internal fun deleteWorldDirs(root: DocumentFile, dirs: List<String>) {
-    dirs.forEach { n -> root.findFile(n)?.let { if (!it.delete()) throw IOException("无法删除 $n") } }
+internal fun deleteWorldDirs(root: File, dirs: List<String>) {
+    dirs.forEach { n -> File(root, n).let { if (it.exists() && !it.deleteRecursively()) throw IOException("无法删除 $n") } }
+}
+
+/** Points the server at [name] (level-name in server.properties). Creates the file if it is missing. */
+internal fun setActiveWorld(root: File, name: String) {
+    val props = File(root, "server.properties")
+    if (!props.isFile) props.writeText("level-name=$name\n")
+    else props.writeText(setProperty(props.readText(), "level-name", name))
 }
 
 internal fun sendServerCommand(context: Context, command: String) {
@@ -450,13 +430,39 @@ internal fun formatBytes(bytes: Long): String = when {
 internal fun formatDateTime(millis: Long): String =
     SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(millis))
 
-/** Points the server at [name] (level-name in server.properties). Creates the file if it is missing. */
-internal fun setActiveWorld(context: Context, root: DocumentFile, name: String) {
-    val props = root.findFile("server.properties")
-    if (props == null) {
-        val created = root.createFile("application/octet-stream", "server.properties") ?: throw IOException("无法创建 server.properties")
-        writeDocumentText(context, created, "level-name=$name\n")
-    } else {
-        writeDocumentText(context, props, setProperty(readDocumentText(context, props), "level-name", name))
-    }
+// ---------------------------------------------------------------------------------------------
+// Automatic backups
+// ---------------------------------------------------------------------------------------------
+
+internal data class AutoBackupSettings(
+    val enabled: Boolean,
+    val onStart: Boolean,
+    val onStop: Boolean,
+    val intervalMinutes: Int,
+    val keep: Int
+)
+
+internal fun autoBackupSettings(prefs: SharedPreferences, instanceId: String) = AutoBackupSettings(
+    enabled = prefs.getBoolean("world_auto_enabled_$instanceId", false),
+    onStart = prefs.getBoolean("world_auto_on_start_$instanceId", true),
+    onStop = prefs.getBoolean("world_auto_on_stop_$instanceId", false),
+    intervalMinutes = prefs.getInt("world_auto_interval_$instanceId", 0),
+    keep = prefs.getInt("world_auto_keep_$instanceId", 5).coerceIn(1, 50)
+)
+
+/**
+ * Backs up the active world as "<world>-auto-<time>.zip" and prunes older automatic backups of the same
+ * world beyond [keep]. Manual and pre-restore backups are never pruned. Returns the file name, or null
+ * when there is no world yet.
+ */
+internal fun runAutoBackup(root: File, keep: Int, report: (Float, String) -> Unit, cancelled: () -> Boolean): String? {
+    val level = readActiveLevelName(root)
+    if (!File(root, "$level/level.dat").isFile) return null
+    val dirs = listOf(level, "${level}_nether", "${level}_the_end").filter { File(root, it).isDirectory }
+    val name = createBackup(root, level, dirs, "auto", report, cancelled)
+    listBackups(root).filter { it.kind == "auto" && it.worldName == level }
+        .sortedByDescending { it.modified }
+        .drop(keep)
+        .forEach { runCatching { File(backupsDirectory(root), it.name).delete() } }
+    return name
 }

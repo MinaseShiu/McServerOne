@@ -49,6 +49,7 @@ import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 
 private enum class WorldConfirm { DELETE_WORLD, RESTORE, DELETE_BACKUP, IMPORT_CHOICE }
@@ -82,18 +83,18 @@ internal fun WorldManagerScreen(
     // Another instance may own the running task; this page only shows the card for its own.
     val taskHere = WorldTaskState.instanceId == instanceId
 
-    fun rootOrThrow(): DocumentFile {
+    fun rootOrThrow(): File {
         val uri = treeUri ?: throw IOException("请先选择服务器存储位置")
-        return locateInstanceFolder(appContext, uri, folderName)
+        return resolveServerDirectory(appContext, uri, folderName)
     }
 
     LaunchedEffect(treeUri, folderName, WorldTaskState.doneCounter) {
         if (treeUri == null) { error = "请先选择服务器存储位置"; loading = false; return@LaunchedEffect }
         try {
-            val r = withContext(Dispatchers.IO) { locateInstanceFolder(appContext, treeUri, folderName) }
-            val ws = withContext(Dispatchers.IO) { listWorlds(appContext, r) }
+            val r = withContext(Dispatchers.IO) { resolveServerDirectory(appContext, treeUri, folderName) }
+            val ws = withContext(Dispatchers.IO) { listWorlds(r) }
             worlds = ws
-            activeLevel = withContext(Dispatchers.IO) { readActiveLevelName(appContext, r) }
+            activeLevel = withContext(Dispatchers.IO) { readActiveLevelName(r) }
             backups = withContext(Dispatchers.IO) { listBackups(r) }
             error = null
             loading = false
@@ -119,7 +120,7 @@ internal fun WorldManagerScreen(
                 delay(4000)
             }
             try {
-                val name = createBackup(appContext, r, w.folder, w.dirs, null, report) { WorldTaskState.cancelRequested }
+                val name = createBackup(r, w.folder, w.dirs, null, report) { WorldTaskState.cancelRequested }
                 "已备份：backups/$name"
             } finally {
                 if (live) sendServerCommand(appContext, "save-on")
@@ -135,7 +136,7 @@ internal fun WorldManagerScreen(
             runWorldTask("导出 ${w.folder}", instanceId) { report ->
                 val r = rootOrThrow()
                 val out = appContext.contentResolver.openOutputStream(uri) ?: throw IOException("无法写入目标文件")
-                zipDirsTo(appContext, r, w.dirs, out, report) { WorldTaskState.cancelRequested }
+                zipDirsTo(r, w.dirs, out, report) { WorldTaskState.cancelRequested }
                 "已导出 ${w.folder}.zip"
             }
         }
@@ -146,12 +147,12 @@ internal fun WorldManagerScreen(
         if (uri != null && b != null) {
             runWorldTask("导出 ${b.name}", instanceId) { report ->
                 val r = rootOrThrow()
-                val src = r.findFile("backups")?.findFile(b.name) ?: throw IOException("备份文件不存在")
+                val src = File(backupsDirectory(r), b.name).takeIf { it.isFile } ?: throw IOException("备份文件不存在")
                 report(-1f, "正在复制…")
-                appContext.contentResolver.openInputStream(src.uri)?.use { input ->
+                src.inputStream().use { input ->
                     appContext.contentResolver.openOutputStream(uri)?.use { output -> input.copyTo(output) }
                         ?: throw IOException("无法写入目标文件")
-                } ?: throw IOException("无法读取备份文件")
+                }
                 "已导出 ${b.name}"
             }
         }
@@ -162,21 +163,23 @@ internal fun WorldManagerScreen(
 
     fun startImport(uri: Uri, mode: String) {
         val displayName = (DocumentFile.fromSingleUri(appContext, uri)?.name ?: "imported-world").removeSuffix(".zip").removeSuffix(".ZIP")
+        val openUri: () -> java.io.InputStream = { appContext.contentResolver.openInputStream(uri) ?: throw IOException("无法读取压缩包") }
+        val uriSize = DocumentFile.fromSingleUri(appContext, uri)?.length() ?: 1L
         runWorldTask("导入世界", instanceId) { report ->
             val r = rootOrThrow()
             when (mode) {
                 "replace" -> {
-                    val active = readActiveLevelName(appContext, r)
-                    val written = extractWorlds(appContext, r, uri, displayName, true, report, active) { WorldTaskState.cancelRequested }
+                    val active = readActiveLevelName(r)
+                    val written = extractWorlds(r, openUri, uriSize, displayName, true, report, active) { WorldTaskState.cancelRequested }
                     "已替换当前世界“${written.first()}”（原世界已自动备份）"
                 }
                 "switch" -> {
-                    val written = extractWorlds(appContext, r, uri, displayName, false, report) { WorldTaskState.cancelRequested }
-                    setActiveWorld(appContext, r, written.first())
+                    val written = extractWorlds(r, openUri, uriSize, displayName, false, report) { WorldTaskState.cancelRequested }
+                    setActiveWorld(r, written.first())
                     "已导入并设为当前世界：${written.first()}，下次启动生效"
                 }
                 else -> {
-                    val written = extractWorlds(appContext, r, uri, displayName, false, report) { WorldTaskState.cancelRequested }
+                    val written = extractWorlds(r, openUri, uriSize, displayName, false, report) { WorldTaskState.cancelRequested }
                     "已导入：" + written.joinToString("、")
                 }
             }
@@ -236,8 +239,8 @@ internal fun WorldManagerScreen(
                     confirm = null
                     runWorldTask("还原 ${cb.name}", instanceId) { report ->
                         val r = rootOrThrow()
-                        val src = r.findFile("backups")?.findFile(cb.name) ?: throw IOException("备份文件不存在")
-                        val written = extractWorlds(appContext, r, src.uri, cb.worldName ?: "world", true, report) { WorldTaskState.cancelRequested }
+                        val src = File(backupsDirectory(r), cb.name).takeIf { it.isFile } ?: throw IOException("备份文件不存在")
+                        val written = extractWorlds(r, { src.inputStream() }, src.length(), cb.worldName ?: "world", true, report) { WorldTaskState.cancelRequested }
                         "已还原：" + written.joinToString("、")
                     }
                 }) { Text("还原") }
@@ -254,8 +257,8 @@ internal fun WorldManagerScreen(
                 TextButton(onClick = {
                     confirm = null
                     runWorldTask("删除备份", instanceId) { _ ->
-                        val f = rootOrThrow().findFile("backups")?.findFile(cb.name)
-                        if (f == null || !f.delete()) throw IOException("无法删除备份")
+                        val f = File(backupsDirectory(rootOrThrow()), cb.name)
+                        if (!f.isFile || !f.delete()) throw IOException("无法删除备份")
                         "已删除 ${cb.name}"
                     }
                 }) { Text("删除", color = MaterialTheme.colorScheme.error) }
@@ -321,6 +324,7 @@ internal fun WorldManagerScreen(
           ) { currentTab ->
            if (currentTab == 0) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item { AutoBackupCard(instanceId) }
                 item {
                     OutlinedButton(
                         onClick = { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
@@ -349,7 +353,7 @@ internal fun WorldManagerScreen(
                                 Button(
                                     onClick = {
                                         runWorldTask("切换世界", instanceId) { _ ->
-                                            setActiveWorld(appContext, rootOrThrow(), w.folder)
+                                            setActiveWorld(rootOrThrow(), w.folder)
                                             "已将当前世界设为 ${w.folder}，下次启动生效"
                                         }
                                     },
@@ -376,7 +380,10 @@ internal fun WorldManagerScreen(
                     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(b.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                            Text(formatDateTime(b.modified) + " · " + formatBytes(b.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                formatDateTime(b.modified) + " · " + formatBytes(b.size) +
+                                    when (b.kind) { "auto" -> " · 自动备份"; "prerestore" -> " · 还原前备份"; else -> "" },
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(onClick = { targetBackup = b; confirm = WorldConfirm.RESTORE }, enabled = !busy && !locked, modifier = Modifier.weight(1f)) { Text("还原") }
                                 OutlinedButton(onClick = { pendingExportBackup = b; exportBackupLauncher.launch(b.name) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("导出") }
@@ -390,6 +397,59 @@ internal fun WorldManagerScreen(
             }
         }
           }
+        }
+    }
+}
+
+@Composable
+private fun AutoBackupCard(instanceId: String) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
+    var settings by remember { mutableStateOf(autoBackupSettings(prefs, instanceId)) }
+    fun refresh() { settings = autoBackupSettings(prefs, instanceId) }
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("自动备份", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("自动备份当前世界，只保留最近几份，不会动手动备份。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(checked = settings.enabled, onCheckedChange = { prefs.edit().putBoolean("world_auto_enabled_$instanceId", it).apply(); refresh() })
+            }
+            androidx.compose.animation.AnimatedVisibility(visible = settings.enabled) {
+                Column(Modifier.padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AutoToggle("每次启动前备份", settings.onStart) { prefs.edit().putBoolean("world_auto_on_start_$instanceId", it).apply(); refresh() }
+                    AutoToggle("关服后备份", settings.onStop) { prefs.edit().putBoolean("world_auto_on_stop_$instanceId", it).apply(); refresh() }
+                    Text("运行中定时备份", fontWeight = FontWeight.SemiBold)
+                    ChoiceRow(
+                        listOf(0 to "关闭", 30 to "30 分钟", 60 to "1 小时", 180 to "3 小时", 360 to "6 小时"),
+                        settings.intervalMinutes
+                    ) { prefs.edit().putInt("world_auto_interval_$instanceId", it).apply(); refresh() }
+                    Text("保留最近几份自动备份", fontWeight = FontWeight.SemiBold)
+                    ChoiceRow(listOf(3 to "3", 5 to "5", 10 to "10", 20 to "20"), settings.keep) {
+                        prefs.edit().putInt("world_auto_keep_$instanceId", it).apply(); refresh()
+                    }
+                    Text("定时备份在服务器在线时进行，会先让服务器保存世界，期间可能短暂卡顿。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoToggle(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+        androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ChoiceRow(options: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { (value, label) ->
+            androidx.compose.material3.FilterChip(selected = selected == value, onClick = { onSelect(value) }, label = { Text(label) })
         }
     }
 }
