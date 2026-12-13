@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -228,18 +229,34 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                             )
                         ) { Text(if (running) "停止" else "启动") }
                     }
-                    val listState = rememberLazyListState()
-                    LaunchedEffect(TunnelState.log.size) { if (TunnelState.log.isNotEmpty()) listState.scrollToItem(TunnelState.log.lastIndex) }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxWidth().height(260.dp)
-                            .background(Color(0xFF121314), RoundedCornerShape(14.dp))
-                            .border(1.dp, Color(0xFF2E3033), RoundedCornerShape(14.dp)).padding(10.dp)
-                    ) {
-                        if (TunnelState.log.isEmpty()) item { Text("日志会显示在这里", color = Color(0xFF8A8D91), fontSize = 12.sp) }
-                        items(TunnelState.log.size) { i ->
-                            Text(TunnelState.log[i], color = Color(0xFFD7D9DC), fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp)
+                    val logScroll = rememberScrollState()
+                    LaunchedEffect(TunnelState.log.size) { logScroll.scrollTo(logScroll.maxValue) }
+                    // The box keeps its own scrolling: leftover drag at either end must not move the page behind it.
+                    val keepInside = remember {
+                        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) = available
+                            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) = available
                         }
+                    }
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(
+                            if (TunnelState.log.isEmpty()) "日志会显示在这里（长按可选择文字）" else TunnelState.log.joinToString("\n"),
+                            color = if (TunnelState.log.isEmpty()) Color(0xFF8A8D91) else Color(0xFFD7D9DC),
+                            fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp,
+                            modifier = Modifier.fillMaxWidth().height(260.dp)
+                                .background(Color(0xFF121314), RoundedCornerShape(14.dp))
+                                .border(1.dp, Color(0xFF2E3033), RoundedCornerShape(14.dp))
+                                .nestedScroll(keepInside)
+                                .verticalScroll(logScroll).padding(10.dp)
+                        )
+                    }
+                    if (TunnelState.log.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(android.content.ClipData.newPlainText("log", TunnelState.log.joinToString("\n")))
+                            AppSnackbar.show("已复制全部日志")
+                        }) { Text("复制全部") }
+                        TextButton(onClick = { TunnelState.log.clear() }) { Text("清空") }
                     }
                 }
             }
