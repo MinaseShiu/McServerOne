@@ -119,6 +119,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.PlayArrow
@@ -422,6 +423,7 @@ private fun MCServerOneHome(
     var showRunningSwitchDialog by remember { mutableStateOf(false) }
     var showServerActionsMenu by remember { mutableStateOf(false) }
     var isDeleteSelectionMode by remember { mutableStateOf(false) }
+    var favoriteIds by remember { mutableStateOf(preferences.getStringSet("favorite_instances", emptySet()).orEmpty().toSet()) }
     var selectedDeleteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var isCheckingDirectory by remember { mutableStateOf(false) }
@@ -2176,8 +2178,8 @@ private fun MCServerOneHome(
                         androidx.compose.material3.Icon(Icons.Filled.Add, contentDescription = "创建实例")
                     }
                     IconButton(
-                        onClick = { isDeleteSelectionMode = true; selectedDeleteIds = emptySet() },
-                        enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && instanceIds.isNotEmpty() && !isDeleteSelectionMode
+                        onClick = { if (isDeleteSelectionMode) { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() } else { isDeleteSelectionMode = true; selectedDeleteIds = emptySet() } },
+                        enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && instanceIds.isNotEmpty()
                     ) {
                         androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = "删除实例", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -2204,6 +2206,21 @@ private fun MCServerOneHome(
                         Text("已选择 ${selectedDeleteIds.size} 项", fontWeight = FontWeight.SemiBold)
                     }
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        androidx.compose.material3.IconButton(
+                            onClick = {
+                                val allFav = selectedDeleteIds.all { it in favoriteIds }
+                                favoriteIds = if (allFav) favoriteIds - selectedDeleteIds else favoriteIds + selectedDeleteIds
+                                preferences.edit().putStringSet("favorite_instances", favoriteIds).apply()
+                                isDeleteSelectionMode = false
+                                selectedDeleteIds = emptySet()
+                            },
+                            enabled = selectedDeleteIds.isNotEmpty()
+                        ) {
+                            androidx.compose.material3.Icon(
+                                Icons.Filled.Star, contentDescription = "收藏",
+                                tint = if (selectedDeleteIds.isNotEmpty()) Color(0xFFFFC107) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            )
+                        }
                         androidx.compose.material3.IconButton(
                             onClick = {
                                 val targetId = selectedDeleteIds.singleOrNull()
@@ -2268,7 +2285,7 @@ private fun MCServerOneHome(
                     }
                 }
             } else {
-                instanceIds.forEach { id ->
+                instanceIds.sortedByDescending { it in favoriteIds }.forEach { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
                     val instanceCore = preferences.getString("mc_core_$id", null)
                     val instanceVersion = preferences.getString("mc_version_$id", null)
@@ -2309,7 +2326,10 @@ private fun MCServerOneHome(
                             CoreIcon(instanceCore, size = 36)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text(displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                                    if (id in favoriteIds) androidx.compose.material3.Icon(Icons.Filled.Star, contentDescription = "已收藏", tint = Color(0xFFFFC107), modifier = Modifier.padding(start = 6.dp).size(16.dp))
+                                }
                                 Text(instanceVersionLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("实例配置与文件管理", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 val isActuallyRunning = id == ServerRuntimeState.activeInstanceId && (ServerRuntimeState.running || ServerRuntimeState.starting)

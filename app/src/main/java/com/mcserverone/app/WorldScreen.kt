@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -93,6 +95,7 @@ internal fun WorldManagerScreen(
     var backups by remember { mutableStateOf<List<BackupInfo>>(emptyList()) }
     var sizes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var activeLevel by remember { mutableStateOf("world") }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<WorldConfirm?>(null) }
@@ -350,8 +353,8 @@ internal fun WorldManagerScreen(
                 if (worlds.isEmpty()) item {
                     Text("还没有世界。启动一次服务器会自动生成，或者导入一个存档。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                items(worlds, key = { it.folder }) { w ->
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                items(worlds.sortedByDescending { it.folder == activeLevel }, key = { it.folder }) { w ->
+                    Card(Modifier.fillMaxWidth().animateItem().animateContentSize(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(w.folder, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -368,9 +371,13 @@ internal fun WorldManagerScreen(
                             if (w.folder != activeLevel) {
                                 Button(
                                     onClick = {
-                                        runWorldTask("切换世界", instanceId) { _ ->
-                                            setActiveWorld(rootOrThrow(), w.folder)
-                                            "已将当前世界设为 ${w.folder}，下次启动生效"
+                                        // Instant, so it skips the global task state (which would grey out every button for a blink).
+                                        scope.launch {
+                                            val ok = runCatching { withContext(Dispatchers.IO) { setActiveWorld(rootOrThrow(), w.folder) } }
+                                            if (ok.isSuccess) {
+                                                activeLevel = w.folder
+                                                AppSnackbar.show("已将当前世界设为 ${w.folder}，下次启动生效")
+                                            } else AppSnackbar.show("切换失败：${ok.exceptionOrNull()?.message}")
                                         }
                                     },
                                     enabled = !busy && !locked, modifier = Modifier.fillMaxWidth()
