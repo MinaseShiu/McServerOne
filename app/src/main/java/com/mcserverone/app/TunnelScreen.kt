@@ -83,6 +83,21 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
             Text("通过 SakuraFrp 让朋友从外网连接你的服务器", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            TunnelState.problem?.let { problem ->
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("连接出现问题", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!running) Button(
+                                onClick = { TunnelService.start(context) },
+                                enabled = installed && key.isNotBlank() && ids.isNotBlank()
+                            ) { Text("重试") }
+                            OutlinedButton(onClick = { TunnelState.setProblem(null) }) { Text("忽略") }
+                        }
+                    }
+                }
+            }
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("客户端（frpc）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -185,7 +200,7 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                             Text("随服务器自动启停", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text("服务器启动时自动连接内网穿透，服务器停止后自动断开", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        androidx.compose.material3.Switch(checked = auto, onCheckedChange = { auto = it; prefs.edit().putBoolean(TUNNEL_AUTO_PREF, it).apply() })
+                        androidx.compose.material3.Switch(checked = auto, onCheckedChange = { auto = it; TunnelState.autoEnabled = it; prefs.edit().putBoolean(TUNNEL_AUTO_PREF, it).apply() })
                     }
                     androidx.compose.material3.HorizontalDivider()
                     if (TunnelState.addresses.isNotEmpty()) {

@@ -102,6 +102,17 @@ internal object TunnelState {
     var status by mutableStateOf("未启动")
     val log = mutableStateListOf<String>()
     val addresses = mutableStateListOf<String>()
+    var autoEnabled by mutableStateOf(false)
+    /** Human readable cause plus the suggested fix of the latest failure, or null when all is well. */
+    var problem by mutableStateOf<String?>(null)
+    @Volatile var fatal = false
+    @Volatile var stopRequested = false
+    @Volatile var connected = false
+
+    fun setProblem(text: String?, isFatal: Boolean = false) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post { problem = text; fatal = isFatal }
+        fatal = isFatal
+    }
     @Volatile var process: Process? = null
     @Volatile var secret: String = ""
 
@@ -169,6 +180,35 @@ internal fun importFrpc(context: Context, uri: Uri, progress: (Float) -> Unit) {
     input.use { installFrpc(context, it, 0, progress) }
 }
 
+private class TunnelProblem(val message: String, val fatal: Boolean)
+
+/** Maps frpc output to a cause and a remedy. Returns null for ordinary lines. */
+private fun classifyTunnelLine(raw: String): TunnelProblem? {
+    val l = raw.lowercase()
+    return when {
+        "token" in l && ("invalid" in l || "auth" in l) || "访问密钥" in l && ("错误" in l || "无效" in l) || "认证失败" in l || "登录失败" in l && "密钥" in l ->
+            TunnelProblem("访问密钥无效或已被重置。请到 SakuraFrp 官网重新复制访问密钥，粘贴后再启动。", true)
+        "隧道不存在" in l || "tunnel not found" in l || "不存在" in l && "隧道" in l ->
+            TunnelProblem("隧道 ID 不存在。请检查隧道 ID 是否填对。", true)
+        "已在线" in l || "already" in l && ("online" in l || "in use" in l || "exist" in l) || "已被使用" in l ->
+            TunnelProblem("这条隧道已在别处运行（电脑或其他设备）。请先关闭那边，再重新连接。", true)
+        "实名" in l || "流量不足" in l || "traffic" in l && "limit" in l || "未购买" in l ->
+            TunnelProblem("账号未实名、流量不足或受套餐限制。请到 SakuraFrp 官网查看账号状态。", true)
+        "no such host" in l || "lookup " in l && "server misbehaving" in l || "dns" in l && ("fail" in l || "error" in l) ->
+            TunnelProblem("域名解析失败。可以换一个网络（Wi-Fi/移动数据）试试；若一直失败，可能是 frpc 在本机无法解析域名，请把日志发给开发者。正在自动重试。", false)
+        "network is unreachable" in l || "i/o timeout" in l || "dial tcp" in l && "127.0.0.1" !in l || "connection reset" in l || "eof" in l && "login" in l ->
+            TunnelProblem("网络异常，连不上穿透节点。请检查手机网络；省电模式下后台网络可能被限制，建议开启设置里的“悬浮窗保活”。正在自动重试。", false)
+        "127.0.0.1" in l && ("refused" in l || "拒绝" in l) || "connect to local service" in l ->
+            TunnelProblem("本地服务器没有响应。请先启动 Minecraft 服务器，并确认隧道的本地地址是 127.0.0.1:25565（端口与服务器设置一致）。", false)
+        else -> null
+    }
+}
+
+private fun hasNetwork(context: Context): Boolean = runCatching {
+    val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+    cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+}.getOrDefault(true)
+
 class TunnelService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -176,6 +216,7 @@ class TunnelService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            TunnelState.stopRequested = true
             TunnelState.process?.destroy()
             return START_NOT_STICKY
         }
@@ -187,6 +228,7 @@ class TunnelService : Service() {
         val bin = frpcFile(this)
         if (key.isBlank() || ids.isBlank() || !bin.canExecute()) {
             TunnelState.append("[内网穿透] 缺少 frpc、访问密钥或隧道 ID")
+            TunnelState.setProblem("还没有配置完整：请先下载或导入 frpc，并填写访问密钥和隧道 ID。", true)
             stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
             return START_NOT_STICKY
         }
@@ -200,23 +242,38 @@ class TunnelService : Service() {
         } catch (_: Exception) {
         }
         if (prefs.getBoolean(KeepAliveOverlay.PREF, false)) KeepAliveOverlay.show(this)
+        TunnelState.stopRequested = false
+        TunnelState.connected = false
+        TunnelState.setProblem(null)
         thread(name = "frpc") {
             try {
-                val builder = ProcessBuilder(bin.absolutePath, "-f", "$key:$ids")
-                    .directory(bin.parentFile).redirectErrorStream(true)
-                builder.environment()["HOME"] = filesDir.absolutePath
-                val child = builder.start()
-                TunnelState.process = child
-                TunnelState.append("[内网穿透] frpc 已启动")
-                child.inputStream.bufferedReader().forEachLine { line ->
-                    if (line.contains("启动成功") || line.contains("start proxy success", true)) TunnelState.status = "已连接"
-                    else if (line.contains("失败") || line.contains("error", true)) if (TunnelState.status == "启动中") TunnelState.status = "启动中（有错误，见日志）"
-                    TunnelState.append(line)
+                var attempt = 0
+                while (!TunnelState.stopRequested) {
+                    val startedAt = System.currentTimeMillis()
+                    val code = runFrpcOnce(bin, key, ids)
+                    if (TunnelState.stopRequested) break
+                    // A session that had been connected for a while counts as a fresh start for the retry budget.
+                    if (TunnelState.connected) { attempt = 0; TunnelState.connected = false }
+                    if (TunnelState.fatal) break
+                    attempt++
+                    if (attempt > MAX_RETRIES) {
+                        TunnelState.append("[内网穿透] 已连续重试 $MAX_RETRIES 次仍失败，已停止")
+                        if (TunnelState.problem == null) TunnelState.setProblem("连续多次连接失败（退出代码 $code）。请查看日志，检查网络与设置后手动重试。")
+                        break
+                    }
+                    val wait = minOf(5L shl (attempt - 1), 60L)
+                    TunnelState.status = "重连中（第 $attempt 次）"
+                    TunnelState.append("[内网穿透] ${wait} 秒后重试（第 $attempt/$MAX_RETRIES 次）")
+                    var waited = 0L
+                    while (!TunnelState.stopRequested && (waited < wait || !hasNetwork(this))) {
+                        if (!hasNetwork(this)) TunnelState.status = "等待网络…"
+                        Thread.sleep(1000); waited++
+                        if (waited > 600) break
+                    }
                 }
-                val code = child.waitFor()
-                TunnelState.append("[内网穿透] frpc 已退出（代码 $code）")
             } catch (e: Exception) {
                 TunnelState.append("[内网穿透] 启动失败：${e.message}")
+                TunnelState.setProblem("frpc 无法启动：${e.message}。请尝试重新下载或导入 frpc。", true)
             } finally {
                 TunnelState.process = null
                 TunnelState.running = false
@@ -231,6 +288,41 @@ class TunnelService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    /** Runs frpc once and returns its exit code. A watchdog kills a session that never connects. */
+    private fun runFrpcOnce(bin: File, key: String, ids: String): Int {
+        TunnelState.status = "启动中"
+        val builder = ProcessBuilder(bin.absolutePath, "-f", "$key:$ids")
+            .directory(bin.parentFile).redirectErrorStream(true)
+        builder.environment()["HOME"] = filesDir.absolutePath
+        val child = builder.start()
+        TunnelState.process = child
+        TunnelState.append("[内网穿透] frpc 已启动")
+        val begun = System.currentTimeMillis()
+        val watchdog = thread(name = "frpc-watchdog") {
+            try {
+                Thread.sleep(CONNECT_TIMEOUT_MS)
+                if (child.isAlive && !TunnelState.connected && !TunnelState.stopRequested) {
+                    TunnelState.append("[内网穿透] ${CONNECT_TIMEOUT_MS / 1000} 秒内没有连接成功，重新连接")
+                    if (TunnelState.problem == null) TunnelState.setProblem("连接超时：长时间没有连上穿透节点。请检查网络；若多次失败，请确认访问密钥与隧道 ID。正在自动重试。")
+                    child.destroy()
+                }
+            } catch (_: InterruptedException) {
+            }
+        }
+        child.inputStream.bufferedReader().forEachLine { line ->
+            if (line.contains("启动成功") || line.contains("start proxy success", true)) {
+                TunnelState.status = "已连接"; TunnelState.connected = true; TunnelState.setProblem(null)
+            } else {
+                classifyTunnelLine(line)?.let { TunnelState.setProblem(it.message, it.fatal) }
+            }
+            TunnelState.append(line)
+        }
+        val code = child.waitFor()
+        watchdog.interrupt()
+        TunnelState.append("[内网穿透] frpc 已退出（代码 $code，运行 ${(System.currentTimeMillis() - begun) / 1000} 秒）")
+        return code
     }
 
     override fun onDestroy() {
@@ -255,6 +347,8 @@ class TunnelService : Service() {
     }
 
     companion object {
+        private const val MAX_RETRIES = 5
+        private const val CONNECT_TIMEOUT_MS = 45_000L
         private const val CHANNEL_ID = "tunnel"
         private const val NOTIFICATION_ID = 7313
         const val ACTION_START = "com.mcserverone.action.START_TUNNEL"

@@ -1255,6 +1255,7 @@ private fun MCServerOneHome(
     }
     var homeTapTrigger by remember { mutableStateOf(0) }
     var tunnelTapTrigger by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { TunnelState.autoEnabled = preferences.getBoolean(TUNNEL_AUTO_PREF, false) }
     val tunnelRotation = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(tunnelTapTrigger) {
         if (tunnelTapTrigger > 0) {
@@ -1906,21 +1907,32 @@ private fun MCServerOneHome(
                                 val playerNames = if (playersHere) ServerRuntimeState.players else emptyList()
                                 val playerCountText = if (!playersHere) "-/-" else
                                     "${playerNames.size}/" + (ServerRuntimeState.maxPlayers.takeIf { it > 0 }?.toString() ?: "?")
-                                if (TunnelState.running && TunnelState.addresses.isNotEmpty()) {
+                                if (TunnelState.autoEnabled && activeHere) {
                                     androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                    val tunnelAddress = TunnelState.addresses.first()
+                                    val tunnelAddress = TunnelState.addresses.firstOrNull()
+                                    val tunnelProblem = TunnelState.problem
                                     Row(
-                                        Modifier.fillMaxWidth().clickable {
+                                        Modifier.fillMaxWidth().clickable(enabled = tunnelAddress != null) {
                                             val cm = context.getSystemService(android.content.ClipboardManager::class.java)
                                             cm?.setPrimaryClip(android.content.ClipData.newPlainText("address", tunnelAddress))
-                                            AppSnackbar.show("已复制外网地址")
+                                            AppSnackbar.show("已复制服务器地址")
                                         }.padding(horizontal = 12.dp, vertical = 9.dp),
                                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
-                                        androidx.compose.material3.Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                                        Text("外网地址 $tunnelAddress", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                        Text("点击复制", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        androidx.compose.material3.Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(18.dp), tint = if (tunnelProblem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                                        Text(
+                                            when {
+                                                tunnelAddress != null -> "服务器地址 $tunnelAddress"
+                                                tunnelProblem != null -> "内网穿透异常，点击底部“内网穿透”查看"
+                                                TunnelState.running -> "内网穿透：" + TunnelState.status
+                                                else -> "服务器地址：等待内网穿透启动"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            color = if (tunnelProblem != null && tunnelAddress == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (tunnelAddress != null) Text("点击复制", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                                 androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
