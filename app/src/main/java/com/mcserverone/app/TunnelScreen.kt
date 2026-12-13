@@ -8,6 +8,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,7 +58,8 @@ import kotlinx.coroutines.withContext
 internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var key by remember { mutableStateOf(prefs.getString(TUNNEL_KEY_PREF, "").orEmpty()) }
+    var key by remember { mutableStateOf(loadTunnelKey(prefs)) }
+    val serverPort = remember { currentServerPort(context) }
     var ids by remember { mutableStateOf(prefs.getString(TUNNEL_IDS_PREF, "").orEmpty()) }
     var url by remember { mutableStateOf(prefs.getString(TUNNEL_URL_PREF, "").orEmpty()) }
     var showKey by remember { mutableStateOf(false) }
@@ -63,14 +68,14 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
     var progress by remember { mutableStateOf(-1f) }
     val running = TunnelState.running
 
-    fun runInstall(block: suspend () -> Unit) {
+    fun runInstall(block: suspend () -> String) {
         if (working) return
         working = true; progress = -1f
         scope.launch {
             val r = runCatching { withContext(Dispatchers.IO) { block() } }
             working = false
             installed = frpcFile(context).let { it.isFile && it.canExecute() }
-            AppSnackbar.show(if (r.isSuccess) "frpc 已就绪" else "失败：${r.exceptionOrNull()?.message}")
+            AppSnackbar.show(if (r.isSuccess) "frpc 已就绪 " + r.getOrNull().orEmpty() else "失败：${r.exceptionOrNull()?.message}")
         }
     }
 
@@ -84,6 +89,14 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
             Text("通过 SakuraFrp 让朋友从外网连接你的服务器", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            TunnelState.warning?.let { warning ->
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("请检查端口", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                        Text(warning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    }
+                }
+            }
             TunnelState.problem?.let { problem ->
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -119,8 +132,11 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(onClick = {
                             runInstall {
-                                val link = url.trim().ifBlank { findSakuraFrpcUrl() ?: error("没有自动找到下载地址，请手动填写链接或导入文件") }
-                                downloadFrpc(context, link) { progress = it }
+                                val manual = url.trim()
+                                val found = if (manual.isBlank()) findSakuraFrpcUrl() ?: error("没有自动找到下载地址，请手动填写链接或导入文件") else manual to true
+                                val version = downloadFrpc(context, found.first) { progress = it }
+                                // Only the Linux build was on offer: it passed the ELF check and a test run, but say so.
+                                if (found.second) version else "$version（Linux 通用版，已通过运行自检）"
                             }
                         }, enabled = !working && !running, modifier = Modifier.weight(1f)) { Text(if (installed) "重新下载" else "下载") }
                         OutlinedButton(
@@ -134,7 +150,7 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("账号与隧道", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
-                        value = key, onValueChange = { key = it.trim(); prefs.edit().putString(TUNNEL_KEY_PREF, key).apply() },
+                        value = key, onValueChange = { key = it.trim(); if (!saveTunnelKey(prefs, key)) AppSnackbar.show("无法用系统密钥库加密保存访问密钥，本次不会保存") },
                         singleLine = true, enabled = !running,
                         label = { Text("访问密钥") },
                         visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
@@ -156,8 +172,11 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                             scope.launch {
                                 val r = runCatching { withContext(Dispatchers.IO) { fetchSakuraTunnels(key) } }
                                 loadingTunnels = false
-                                r.onSuccess { tunnels = it; if (it.isEmpty()) AppSnackbar.show("账号下还没有隧道") }
-                                    .onFailure { AppSnackbar.show("获取失败：${it.message}") }
+                                r.onSuccess {
+                                    tunnels = it
+                                    if (it.isEmpty()) AppSnackbar.show("账号下还没有隧道")
+                                    TunnelState.warning = portMismatchWarning(serverPort, it, ids.split(',', '，', ' ').filter { x -> x.isNotBlank() })
+                                }.onFailure { e -> AppSnackbar.show("获取失败：" + (e.message ?: "").replace(key, "****")) }
                             }
                         },
                         enabled = key.isNotBlank() && !loadingTunnels && !running, modifier = Modifier.fillMaxWidth()
@@ -179,7 +198,7 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                                 Column(Modifier.weight(1f)) {
                                     Text("${t.name.ifBlank { "隧道" }}  #${t.id}", fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        listOfNotNull(t.type.takeIf { it.isNotBlank() }, t.localPort.takeIf { it.isNotBlank() }?.let { "本地端口 $it" }, t.address).joinToString(" · "),
+                                        listOfNotNull(t.type.takeIf { it.isNotBlank() }, t.localPort.takeIf { it.isNotBlank() }?.let { "本地端口 $it" + if (serverPort != null && it.toIntOrNull() != null && it.toInt() != serverPort) "（与服务器端口 $serverPort 不一致）" else "" }, t.address).joinToString(" · "),
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -188,7 +207,7 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                         }
                     }
                     Text(
-                        "在 SakuraFrp 官网的用户信息里获取访问密钥，并创建一条指向 127.0.0.1:25565 的 TCP 隧道，再把隧道 ID 填到这里。访问密钥只保存在本机。",
+                        "在 SakuraFrp 官网的用户信息里获取访问密钥，并创建一条指向 127.0.0.1:${serverPort ?: 25565} 的 TCP 隧道（本地端口要和服务器的 server-port 一致，当前服务器端口是 ${serverPort ?: 25565}），再把隧道 ID 填到这里。访问密钥经系统密钥库加密后只保存在本机。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -229,35 +248,78 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                             )
                         ) { Text(if (running) "停止" else "启动") }
                     }
-                    val logScroll = rememberScrollState()
-                    LaunchedEffect(TunnelState.log.size) { logScroll.scrollTo(logScroll.maxValue) }
-                    // The box keeps its own scrolling: leftover drag at either end must not move the page behind it.
-                    val keepInside = remember {
-                        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-                            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) = available
-                            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) = available
+                    var logFullscreen by remember { mutableStateOf(false) }
+                    TunnelLogView(Modifier.fillMaxWidth().height(260.dp), onEnlarge = { logFullscreen = true })
+                    if (logFullscreen) {
+                        androidx.compose.ui.window.Dialog(
+                            onDismissRequest = { logFullscreen = false },
+                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+                        ) {
+                            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = Color(0xFF121314)) {
+                                Column(
+                                    Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Text("内网穿透日志", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                        TextButton(onClick = { logFullscreen = false }) { Text("关闭") }
+                                    }
+                                    TunnelLogView(Modifier.fillMaxWidth().weight(1f), onEnlarge = null)
+                                }
+                            }
                         }
                     }
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(
-                            if (TunnelState.log.isEmpty()) "日志会显示在这里（长按可选择文字）" else TunnelState.log.joinToString("\n"),
-                            color = if (TunnelState.log.isEmpty()) Color(0xFF8A8D91) else Color(0xFFD7D9DC),
-                            fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp,
-                            modifier = Modifier.fillMaxWidth().height(260.dp)
-                                .background(Color(0xFF121314), RoundedCornerShape(14.dp))
-                                .border(1.dp, Color(0xFF2E3033), RoundedCornerShape(14.dp))
-                                .nestedScroll(keepInside)
-                                .verticalScroll(logScroll).padding(10.dp)
-                        )
-                    }
-                    if (TunnelState.log.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            context.getSystemService(android.content.ClipboardManager::class.java)
-                                ?.setPrimaryClip(android.content.ClipData.newPlainText("log", TunnelState.log.joinToString("\n")))
-                            AppSnackbar.show("已复制全部日志")
-                        }) { Text("复制全部") }
-                        TextButton(onClick = { TunnelState.log.clear() }) { Text("清空") }
-                    }
+                }
+            }
+        }
+    }
+}
+
+/** Log window styled like the console on the home page: a translucent action bar floats over the text. */
+@Composable
+private fun TunnelLogView(modifier: Modifier, onEnlarge: (() -> Unit)?) {
+    val context = LocalContext.current
+    val logScroll = rememberScrollState()
+    LaunchedEffect(TunnelState.log.size) { logScroll.scrollTo(logScroll.maxValue) }
+    val keepInside = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource) = available
+            override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) = available
+        }
+    }
+    androidx.compose.material3.Surface(
+        modifier = modifier.nestedScroll(keepInside),
+        color = Color(0xFF121314), shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2E3033))
+    ) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(
+                    if (TunnelState.log.isEmpty()) "日志会显示在这里（长按可选择文字）" else TunnelState.log.joinToString("\n"),
+                    color = if (TunnelState.log.isEmpty()) Color(0xFF8A8D91) else Color(0xFF8FE3A0),
+                    fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp,
+                    modifier = Modifier.fillMaxSize().verticalScroll(logScroll).padding(start = 10.dp, end = 10.dp, top = 42.dp, bottom = 10.dp)
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().height(32.dp).align(androidx.compose.ui.Alignment.TopStart).background(Color(0x55808080)).padding(horizontal = 4.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = {
+                        context.getSystemService(android.content.ClipboardManager::class.java)
+                            ?.setPrimaryClip(android.content.ClipData.newPlainText("tunnel log", TunnelState.log.joinToString("\n")))
+                        AppSnackbar.show("已复制全部日志")
+                    },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)
+                ) { Text("复制全部", style = MaterialTheme.typography.labelLarge, color = Color(0xFFDDE6F0)) }
+                TextButton(
+                    onClick = { TunnelState.log.clear() },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)
+                ) { Text("清空", style = MaterialTheme.typography.labelLarge, color = Color(0xFFDDE6F0)) }
+                if (onEnlarge != null) androidx.compose.material3.IconButton(onClick = onEnlarge, modifier = Modifier.size(30.dp)) {
+                    Text("⛶", style = MaterialTheme.typography.titleMedium, color = Color(0xFFDDE6F0))
                 }
             }
         }

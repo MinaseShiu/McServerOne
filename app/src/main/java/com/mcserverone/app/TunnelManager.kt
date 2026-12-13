@@ -21,7 +21,58 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-internal const val TUNNEL_KEY_PREF = "tunnel_access_key"
+internal const val TUNNEL_KEY_PREF = "tunnel_access_key" // legacy plain text, migrated away
+internal const val TUNNEL_KEY_ENC_PREF = "tunnel_access_key_enc"
+
+/** The access key is stored AES-GCM encrypted with a key that never leaves the Android Keystore. */
+internal object SecretStore {
+    private const val ALIAS = "mcserverone_tunnel_key"
+
+    private fun secretKey(): javax.crypto.SecretKey {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? javax.crypto.SecretKey)?.let { return it }
+        val gen = javax.crypto.KeyGenerator.getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            android.security.keystore.KeyGenParameterSpec.Builder(
+                ALIAS,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256).build()
+        )
+        return gen.generateKey()
+    }
+
+    fun encrypt(plain: String): String {
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.ENCRYPT_MODE, secretKey())
+        return android.util.Base64.encodeToString(c.iv + c.doFinal(plain.toByteArray()), android.util.Base64.NO_WRAP)
+    }
+
+    fun decrypt(encoded: String): String {
+        val raw = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP)
+        val c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(javax.crypto.Cipher.DECRYPT_MODE, secretKey(), javax.crypto.spec.GCMParameterSpec(128, raw, 0, 12))
+        return String(c.doFinal(raw, 12, raw.size - 12))
+    }
+}
+
+/** Returns the saved key; an old plain-text one is encrypted and removed on first use. */
+internal fun loadTunnelKey(prefs: android.content.SharedPreferences): String {
+    val legacy = prefs.getString(TUNNEL_KEY_PREF, null)
+    if (!legacy.isNullOrBlank()) {
+        runCatching { prefs.edit().putString(TUNNEL_KEY_ENC_PREF, SecretStore.encrypt(legacy)).remove(TUNNEL_KEY_PREF).apply() }
+        return legacy
+    }
+    val enc = prefs.getString(TUNNEL_KEY_ENC_PREF, null) ?: return ""
+    return runCatching { SecretStore.decrypt(enc) }.getOrDefault("")
+}
+
+/** Returns false when the key could not be stored safely (nothing is written in that case). */
+internal fun saveTunnelKey(prefs: android.content.SharedPreferences, key: String): Boolean {
+    if (key.isBlank()) { prefs.edit().remove(TUNNEL_KEY_ENC_PREF).remove(TUNNEL_KEY_PREF).apply(); return true }
+    return runCatching { prefs.edit().putString(TUNNEL_KEY_ENC_PREF, SecretStore.encrypt(key)).remove(TUNNEL_KEY_PREF).apply() }.isSuccess
+}
 internal const val TUNNEL_IDS_PREF = "tunnel_ids"
 internal const val TUNNEL_URL_PREF = "tunnel_frpc_url"
 internal const val TUNNEL_AUTO_PREF = "tunnel_auto"
@@ -33,7 +84,7 @@ internal object TunnelAuto {
     fun canRun(context: Context): Boolean {
         val prefs = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
         return prefs.getBoolean(TUNNEL_AUTO_PREF, false) && frpcFile(context).canExecute() &&
-            prefs.getString(TUNNEL_KEY_PREF, "").orEmpty().isNotBlank() && prefs.getString(TUNNEL_IDS_PREF, "").orEmpty().isNotBlank()
+            loadTunnelKey(prefs).isNotBlank() && prefs.getString(TUNNEL_IDS_PREF, "").orEmpty().isNotBlank()
     }
 
     fun onServerStart(context: Context) {
@@ -47,6 +98,26 @@ internal object TunnelAuto {
         startedByServer = false
         try { TunnelService.stop(context) } catch (_: Exception) {}
     }
+}
+
+/** The port the Minecraft server really listens on (server.properties), for the instance in use. */
+internal fun currentServerPort(context: Context): Int? = runCatching {
+    val prefs = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+    val id = ServerRuntimeState.activeInstanceId ?: prefs.getString("selected_instance", null) ?: return null
+    val tree = prefs.getString("selected_tree_uri", null) ?: return null
+    val dir = resolveServerDirectory(context, Uri.parse(tree), prefs.getString("instance_folder_$id", id) ?: id)
+    val props = File(dir, "server.properties")
+    if (!props.isFile) 25565
+    else Regex("(?m)^[ \\t]*server-port[ \\t]*=[ \\t]*(\\d+)").find(props.readText())?.groupValues?.get(1)?.toIntOrNull() ?: 25565
+}.getOrNull()
+
+/** A warning when a chosen tunnel forwards to another local port than the server uses. */
+internal fun portMismatchWarning(serverPort: Int?, tunnels: List<TunnelInfo>, ids: List<String>): String? {
+    if (serverPort == null) return null
+    val bad = tunnels.filter { it.id.toString() in ids && it.localPort.toIntOrNull()?.let { p -> p != serverPort } == true }
+    if (bad.isEmpty()) return null
+    return "端口不一致：当前服务器端口是 $serverPort，但隧道 " + bad.joinToString("、") { "#${it.id}（指向 ${it.localPort}）" } +
+        " 转发到别的端口，连上后也进不了服务器。请到 SakuraFrp 官网把隧道的本地端口改成 $serverPort，或在服务器设置里把端口改成与隧道一致。"
 }
 
 internal data class TunnelInfo(val id: Int, val name: String, val type: String, val localPort: String, val address: String?)
@@ -87,15 +158,48 @@ internal fun fetchSakuraTunnels(key: String): List<TunnelInfo> {
 
 internal fun frpcFile(context: Context): File = File(File(context.filesDir, "frpc"), "frpc")
 
-/** Reads the e_machine field: 183 is AArch64. */
-internal fun isArm64Executable(file: File): Boolean = runCatching {
-    file.inputStream().use { s ->
-        val h = ByteArray(20)
-        if (s.read(h) < 20) return@use false
-        h[0] == 0x7f.toByte() && h[1] == 'E'.code.toByte() && h[2] == 'L'.code.toByte() && h[3] == 'F'.code.toByte() &&
-            ((h[18].toInt() and 0xff) or ((h[19].toInt() and 0xff) shl 8)) == 183
+/**
+ * Checks that the file is an AArch64 ELF a plain Android process can run. A glibc build (interpreter
+ * /lib/ld-linux-aarch64.so.1) cannot load on Bionic even though the CPU matches; a static build or one
+ * linked against Android's linker64 can. Returns an error text, or null when the file looks usable.
+ */
+internal fun checkFrpcElf(file: File): String? = runCatching {
+    java.io.RandomAccessFile(file, "r").use { f ->
+        val h = ByteArray(64)
+        if (f.read(h) < 64) return@use "文件太小，不是可执行文件"
+        val bb = java.nio.ByteBuffer.wrap(h).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        if (h[0] != 0x7f.toByte() || h[1] != 'E'.code.toByte() || h[2] != 'L'.code.toByte() || h[3] != 'F'.code.toByte())
+            return@use "不是可执行文件（压缩包请先解压）"
+        if (h[4].toInt() != 2) return@use "不是 64 位程序"
+        if ((bb.getShort(18).toInt() and 0xffff) != 183) return@use "不是 ARM64（AArch64）程序"
+        val phoff = bb.getLong(32); val phentsize = bb.getShort(54).toInt() and 0xffff; val phnum = bb.getShort(56).toInt() and 0xffff
+        for (i in 0 until phnum) {
+            val ph = ByteArray(phentsize)
+            f.seek(phoff + i.toLong() * phentsize); f.readFully(ph)
+            val pb = java.nio.ByteBuffer.wrap(ph).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            if (pb.getInt(0) == 3) { // PT_INTERP
+                val off = pb.getLong(8); val size = pb.getLong(32).toInt().coerceIn(1, 256)
+                val buf = ByteArray(size); f.seek(off); f.readFully(buf)
+                val interp = String(buf).trim('\u0000')
+                return@use if (interp.contains("linker")) null
+                else "这是 Linux（glibc）版本，依赖 $interp，无法在 Android 上运行。请下载 android_arm64 版本。"
+            }
+        }
+        null // statically linked
     }
-}.getOrDefault(false)
+}.getOrElse { "读取文件失败：${it.message}" }
+
+/** Runs "frpc -v" to prove the binary really starts on this phone. Returns the version line. */
+internal fun smokeTestFrpc(file: File): String {
+    val p = ProcessBuilder(file.absolutePath, "-v").redirectErrorStream(true).start()
+    val out = StringBuilder()
+    val reader = kotlin.concurrent.thread { runCatching { p.inputStream.bufferedReader().forEachLine { if (out.length < 400) out.appendLine(it) } } }
+    if (!p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); error("frpc 运行自检超时") }
+    reader.join(1000)
+    val text = out.toString().trim()
+    if (p.exitValue() != 0 && text.isBlank()) error("frpc 运行自检失败（退出代码 ${p.exitValue()}），这个版本可能不兼容 Android")
+    return text.lineSequence().firstOrNull().orEmpty()
+}
 
 internal object TunnelState {
     var running by mutableStateOf(false)
@@ -103,6 +207,8 @@ internal object TunnelState {
     val log = mutableStateListOf<String>()
     val addresses = mutableStateListOf<String>()
     var autoEnabled by mutableStateOf(false)
+    /** Config warnings that stay even while connected (for example a wrong local port). */
+    var warning by mutableStateOf<String?>(null)
     /** Human readable cause plus the suggested fix of the latest failure, or null when all is well. */
     var problem by mutableStateOf<String?>(null)
     @Volatile var fatal = false
@@ -132,7 +238,7 @@ internal object TunnelState {
 }
 
 /** Looks for a frpc download for this device in SakuraFrp's client list; the JSON layout is walked generically. */
-internal fun findSakuraFrpcUrl(): String? {
+internal fun findSakuraFrpcUrl(): Pair<String, Boolean>? {
     val conn = URL("https://api.natfrp.com/v4/system/clients").openConnection() as HttpURLConnection
     conn.connectTimeout = 10000; conn.readTimeout = 15000
     val text = conn.inputStream.bufferedReader().use { it.readText() }
@@ -145,10 +251,11 @@ internal fun findSakuraFrpcUrl(): String? {
         }
     }
     walk(runCatching { JSONObject(text) }.getOrNull() ?: JSONArray(text))
-    return urls.firstOrNull { it.contains("android_arm64", true) } ?: urls.firstOrNull { it.contains("linux_arm64", true) }
+    urls.firstOrNull { it.contains("android_arm64", true) }?.let { return it to true }
+    return urls.firstOrNull { it.contains("linux_arm64", true) }?.let { it to false }
 }
 
-internal fun installFrpc(context: Context, source: java.io.InputStream, total: Long, progress: (Float) -> Unit) {
+internal fun installFrpc(context: Context, source: java.io.InputStream, total: Long, progress: (Float) -> Unit): String {
     val target = frpcFile(context)
     target.parentFile?.mkdirs()
     val temp = File(target.parentFile, "frpc.download")
@@ -162,25 +269,27 @@ internal fun installFrpc(context: Context, source: java.io.InputStream, total: L
                 if (total > 0) progress((done.toFloat() / total).coerceIn(0f, 1f))
             }
         }
-        if (!isArm64Executable(temp)) error("这不是 ARM64 的 frpc 可执行文件（不支持压缩包，请解压后导入）")
+        checkFrpcElf(temp)?.let { error(it) }
         if (!temp.setExecutable(true, false)) error("无法赋予执行权限")
+        smokeTestFrpc(temp)
         if (target.exists()) target.delete()
         if (!temp.renameTo(target)) error("保存失败")
+        return smokeTestFrpc(target)
     } finally {
         temp.delete()
     }
 }
 
-internal fun downloadFrpc(context: Context, url: String, progress: (Float) -> Unit) {
+internal fun downloadFrpc(context: Context, url: String, progress: (Float) -> Unit): String {
     val conn = URL(url).openConnection() as HttpURLConnection
     conn.connectTimeout = 15000; conn.readTimeout = 30000; conn.instanceFollowRedirects = true
     if (conn.responseCode !in 200..299) error("下载失败：HTTP ${conn.responseCode}")
-    conn.inputStream.use { installFrpc(context, it, conn.contentLengthLong, progress) }
+    return conn.inputStream.use { installFrpc(context, it, conn.contentLengthLong, progress) }
 }
 
-internal fun importFrpc(context: Context, uri: Uri, progress: (Float) -> Unit) {
+internal fun importFrpc(context: Context, uri: Uri, progress: (Float) -> Unit): String {
     val input = context.contentResolver.openInputStream(uri) ?: error("无法读取文件")
-    input.use { installFrpc(context, it, 0, progress) }
+    return input.use { installFrpc(context, it, 0, progress) }
 }
 
 private class TunnelProblem(val message: String, val fatal: Boolean)
@@ -226,7 +335,7 @@ class TunnelService : Service() {
         startForeground(NOTIFICATION_ID, notification())
         if (TunnelState.process?.isAlive == true) return START_NOT_STICKY
         val prefs = getSharedPreferences("download_settings", MODE_PRIVATE)
-        val key = prefs.getString(TUNNEL_KEY_PREF, "").orEmpty().trim()
+        val key = loadTunnelKey(prefs).trim()
         val ids = prefs.getString(TUNNEL_IDS_PREF, "").orEmpty().replace(" ", "").replace("，", ",").trim(',')
         val bin = frpcFile(this)
         if (key.isBlank() || ids.isBlank() || !bin.canExecute()) {
@@ -247,6 +356,13 @@ class TunnelService : Service() {
         if (prefs.getBoolean(KeepAliveOverlay.PREF, false)) KeepAliveOverlay.show(this)
         TunnelState.stopRequested = false
         TunnelState.connected = false
+        TunnelState.warning = null
+        thread(name = "frpc-portcheck") {
+            runCatching {
+                val warn = portMismatchWarning(currentServerPort(this), fetchSakuraTunnels(key), ids.split(',').filter { it.isNotBlank() })
+                if (warn != null) { TunnelState.append("[内网穿透] $warn"); android.os.Handler(android.os.Looper.getMainLooper()).post { TunnelState.warning = warn } }
+            }
+        }
         TunnelState.setProblem(null)
         thread(name = "frpc") {
             try {

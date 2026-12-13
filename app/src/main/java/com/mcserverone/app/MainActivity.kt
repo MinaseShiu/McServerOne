@@ -1850,6 +1850,14 @@ private fun MCServerOneHome(
                                         horizontalArrangement = Arrangement.End
                                     ) {
                                         TextButton(
+                                            onClick = {
+                                                clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One logs", consoleLines.joinToString("\n")))
+                                                AppSnackbar.show("已复制全部日志")
+                                            },
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(30.dp)
+                                        ) { Text("复制全部", style = MaterialTheme.typography.labelLarge, color = Color(0xFFDDE6F0)) }
+                                        TextButton(
                                             onClick = { ServerRuntimeState.clearLogs() },
                                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                             modifier = Modifier.height(30.dp)
@@ -1923,7 +1931,7 @@ private fun MCServerOneHome(
                                         androidx.compose.material3.Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(18.dp), tint = if (tunnelProblem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                                         Text(
                                             when {
-                                                tunnelAddress != null -> "服务器地址 $tunnelAddress"
+                                                tunnelAddress != null -> "服务器地址 $tunnelAddress" + if (TunnelState.warning != null) "（⚠ 端口不一致）" else ""
                                                 tunnelProblem != null -> "内网穿透异常，点击底部“内网穿透”查看"
                                                 TunnelState.running -> "内网穿透：" + TunnelState.status
                                                 else -> "服务器地址：等待内网穿透启动"
