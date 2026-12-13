@@ -1,0 +1,439 @@
+package com.mcserverone.app
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.activity.compose.BackHandler
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+// ---------------------------------------------------------------------------------------------
+// CurseForge "Worlds" (Minecraft class 17)
+// ---------------------------------------------------------------------------------------------
+
+internal data class WorldProject(
+    val id: String,
+    val name: String,
+    val summary: String,
+    val downloads: Long,
+    val logo: String?,
+    val pageUrl: String?,
+    val author: String?
+)
+
+internal data class WorldFileVersion(
+    val id: String,
+    val displayName: String,
+    val fileName: String,
+    val gameVersions: List<String>,
+    val date: String,
+    val size: Long,
+    val downloadUrl: String?
+)
+
+internal class WorldRepository(private val key: String) {
+    val available: Boolean get() = key.isNotBlank()
+
+    private fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+
+    private fun cfGet(path: String): JSONObject {
+        if (!available) throw IOException("此版本没有内置 CurseForge API Key")
+        val c = (URL("https://api.curseforge.com/v1$path").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 25000
+            setRequestProperty("User-Agent", "MinaseShiu/McServerOne (https://github.com/MinaseShiu/McServerOne)")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("x-api-key", key)
+        }
+        try {
+            if (c.responseCode !in 200..299) throw IOException("接口返回 HTTP ${c.responseCode}")
+            return JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun search(query: String, mcVersion: String?, offset: Int, limit: Int = 20): List<WorldProject> {
+        val path = "/mods/search?gameId=432&classId=17&searchFilter=${enc(query)}&sortField=2&sortOrder=desc" +
+            "&index=$offset&pageSize=$limit" + (mcVersion?.let { "&gameVersion=${enc(it)}" } ?: "")
+        val data = cfGet(path).optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).map { i ->
+            val m = data.getJSONObject(i)
+            WorldProject(
+                id = m.get("id").toString(),
+                name = m.optString("name"),
+                summary = m.optString("summary"),
+                downloads = m.optLong("downloadCount"),
+                logo = m.optJSONObject("logo")?.optString("thumbnailUrl")?.takeIf { it.isNotEmpty() },
+                pageUrl = m.optJSONObject("links")?.optString("websiteUrl")?.takeIf { it.isNotEmpty() },
+                author = m.optJSONArray("authors")?.optJSONObject(0)?.optString("name")?.takeIf { it.isNotEmpty() }
+            )
+        }
+    }
+
+    fun files(projectId: String, mcVersion: String?): List<WorldFileVersion> {
+        val path = "/mods/${enc(projectId)}/files?pageSize=30" + (mcVersion?.let { "&gameVersion=${enc(it)}" } ?: "")
+        val data = cfGet(path).optJSONArray("data") ?: return emptyList()
+        return (0 until data.length()).mapNotNull { i ->
+            val f = data.getJSONObject(i)
+            val name = f.optString("fileName")
+            if (!name.endsWith(".zip", ignoreCase = true)) return@mapNotNull null
+            val versions = f.optJSONArray("gameVersions")
+            WorldFileVersion(
+                id = f.get("id").toString(),
+                displayName = f.optString("displayName").ifBlank { name },
+                fileName = name,
+                gameVersions = (0 until (versions?.length() ?: 0)).map { versions!!.optString(it) }.filter { it.firstOrNull()?.isDigit() == true },
+                date = f.optString("fileDate").take(10),
+                size = f.optLong("fileLength"),
+                downloadUrl = if (f.isNull("downloadUrl")) null else f.optString("downloadUrl").takeIf { it.isNotEmpty() }
+            )
+        }
+    }
+
+    private fun resolveUrl(projectId: String, file: WorldFileVersion): String? {
+        file.downloadUrl?.let { return it }
+        return try {
+            cfGet("/mods/${enc(projectId)}/files/${enc(file.id)}/download-url").let { if (it.isNull("data")) null else it.optString("data").takeIf { s -> s.isNotEmpty() } }
+        } catch (_: Exception) { null }
+    }
+
+    /** Downloads the file into [target]; throws a readable error when the author blocks third-party downloads. */
+    fun download(projectId: String, file: WorldFileVersion, target: File, onProgress: (Float) -> Unit, cancelled: () -> Boolean) {
+        val url = resolveUrl(projectId, file)
+            ?: throw IOException("作者禁止第三方下载这个世界，请到 CurseForge 网站手动下载，再用“导入世界”导入。")
+        target.parentFile?.mkdirs()
+        val part = File(target.path + ".part")
+        val c = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "MinaseShiu/McServerOne (https://github.com/MinaseShiu/McServerOne)")
+        }
+        try {
+            if (c.responseCode !in 200..299) throw IOException("下载失败：HTTP ${c.responseCode}")
+            val total = c.contentLengthLong.takeIf { it > 0 } ?: file.size
+            var done = 0L
+            c.inputStream.use { input ->
+                part.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        if (cancelled()) throw kotlinx.coroutines.CancellationException("已取消")
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        done += n
+                        if (total > 0) onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+                    }
+                }
+            }
+            if (target.exists()) target.delete()
+            if (!part.renameTo(target)) throw IOException("无法保存下载的文件")
+        } catch (e: Exception) {
+            part.delete()
+            throw e
+        } finally {
+            c.disconnect()
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shared import launcher (picker zips and downloaded zips go through the same task)
+// ---------------------------------------------------------------------------------------------
+
+internal class ImportSource(val open: () -> InputStream, val size: Long, val name: String, val cleanup: (() -> Unit)? = null)
+
+/** mode: "switch" (import and make it the current world), "replace" (overwrite the current world) or "only". */
+internal fun launchImportTask(
+    title: String,
+    instanceId: String,
+    rootProvider: () -> File,
+    mode: String,
+    prepare: suspend (report: (Float, String) -> Unit) -> ImportSource
+): Boolean = runWorldTask(title, instanceId) { report ->
+    val src = prepare(report)
+    try {
+        val r = rootProvider()
+        when (mode) {
+            "replace" -> {
+                val active = readActiveLevelName(r)
+                val written = extractWorlds(r, src.open, src.size, src.name, true, report, active) { WorldTaskState.cancelRequested }
+                "已替换当前世界“${written.first()}”（原世界已自动备份）"
+            }
+            "switch" -> {
+                val written = extractWorlds(r, src.open, src.size, src.name, false, report) { WorldTaskState.cancelRequested }
+                setActiveWorld(r, written.first())
+                "已导入并设为当前世界：${written.first()}，下次启动生效"
+            }
+            else -> {
+                val written = extractWorlds(r, src.open, src.size, src.name, false, report) { WorldTaskState.cancelRequested }
+                "已导入：" + written.joinToString("、")
+            }
+        }
+    } finally {
+        src.cleanup?.invoke()
+    }
+}
+
+@Composable
+internal fun WorldTaskCard(instanceId: String) {
+    if (WorldTaskState.instanceId != instanceId || !(WorldTaskState.running || WorldTaskState.result != null)) return
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (WorldTaskState.running) {
+                Text(WorldTaskState.title, fontWeight = FontWeight.SemiBold)
+                if (WorldTaskState.progress < 0f) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else LinearProgressIndicator(progress = { WorldTaskState.progress }, modifier = Modifier.fillMaxWidth())
+                Text(WorldTaskState.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                OutlinedButton(onClick = { WorldTaskState.cancelRequested = true }) { Text("取消") }
+            } else {
+                val failed = WorldTaskState.result?.startsWith("失败") == true
+                Text(WorldTaskState.result.orEmpty(), color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                TextButton(onClick = { WorldTaskState.result = null }) { Text("知道了") }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// UI
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+internal fun WorldDownloadScreen(
+    treeUri: Uri?,
+    folderName: String,
+    instanceId: String,
+    mcVersion: String?,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val appContext = context.applicationContext
+    val scope = rememberCoroutineScope()
+    val repo = remember { WorldRepository(BuildConfig.CURSEFORGE_API_KEY) }
+    var query by remember { mutableStateOf("") }
+    var submitted by remember { mutableStateOf("") }
+    var versionOnly by remember { mutableStateOf(mcVersion != null) }
+    var results by remember { mutableStateOf<List<WorldProject>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var endReached by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var opened by remember { mutableStateOf<WorldProject?>(null) }
+    var files by remember { mutableStateOf<List<WorldFileVersion>?>(null) }
+    var filesError by remember { mutableStateOf<String?>(null) }
+    var chosenFile by remember { mutableStateOf<WorldFileVersion?>(null) }
+    val locked = isServerInstanceLocked(instanceId)
+    val busy = WorldTaskState.running
+    val listState = rememberLazyListState()
+    val filter = if (versionOnly) mcVersion else null
+
+    BackHandler { if (opened != null) { opened = null; files = null } else onBack() }
+
+    suspend fun loadMore(reset: Boolean) {
+        if (loading) return
+        loading = true
+        try {
+            val offset = if (reset) 0 else results.size
+            val page = withContext(Dispatchers.IO) { repo.search(submitted, filter, offset) }
+            results = if (reset) page else results + page.filter { n -> results.none { it.id == n.id } }
+            endReached = page.size < 20
+            error = null
+        } catch (e: Exception) {
+            error = e.message ?: "搜索失败"
+        } finally { loading = false }
+    }
+
+    LaunchedEffect(submitted, filter) {
+        if (!repo.available) return@LaunchedEffect
+        results = emptyList(); endReached = false
+        loadMore(true)
+    }
+    // Auto-load the next page when the end of the list comes into view.
+    val nearEnd by remember { androidx.compose.runtime.derivedStateOf {
+        val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        results.isNotEmpty() && last >= results.size - 3
+    } }
+    LaunchedEffect(nearEnd, results.size) {
+        if (nearEnd && !loading && !endReached && error == null) loadMore(false)
+    }
+    LaunchedEffect(opened) {
+        val p = opened ?: return@LaunchedEffect
+        files = null; filesError = null
+        try { files = withContext(Dispatchers.IO) { repo.files(p.id, null) } }
+        catch (e: Exception) { filesError = e.message ?: "读取文件列表失败" }
+    }
+
+    fun startDownload(project: WorldProject, file: WorldFileVersion, mode: String) {
+        val uri = treeUri ?: return
+        val started = launchImportTask(
+            "下载并导入 ${project.name}", instanceId,
+            { resolveServerDirectory(appContext, uri, folderName) }, mode
+        ) { report ->
+            val tmp = File(appContext.cacheDir, "world-download/${System.currentTimeMillis()}.zip")
+            report(0f, "正在下载 ${file.fileName}…")
+            repo.download(project.id, file, tmp, { p -> report(p, "正在下载 ${file.fileName} ${(p * 100).toInt()}%") }) { WorldTaskState.cancelRequested }
+            ImportSource({ tmp.inputStream() }, tmp.length(), project.name.ifBlank { file.fileName.removeSuffix(".zip") }) { tmp.delete() }
+        }
+        if (!started) WorldTaskState.result = "已有任务正在进行"
+    }
+
+    val chosen = chosenFile
+    val project = opened
+    if (chosen != null && project != null) {
+        AlertDialog(
+            onDismissRequest = { chosenFile = null },
+            title = { Text("下载后怎么处理？") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(chosen.fileName, style = MaterialTheme.typography.bodySmall)
+                    Text("• 设为当前世界：与现有世界共存，服务器改用它。", style = MaterialTheme.typography.bodySmall)
+                    Text("• 替换当前世界：覆盖当前世界，覆盖前自动备份。", style = MaterialTheme.typography.bodySmall)
+                    Text("• 仅导入：只放进服务器，不切换。", style = MaterialTheme.typography.bodySmall)
+                    if (mcVersion != null && chosen.gameVersions.isNotEmpty() && mcVersion !in chosen.gameVersions) {
+                        Text("注意：这个世界标注的版本是 ${chosen.gameVersions.joinToString("、")}，与服务器的 $mcVersion 不一致。世界只能向新版本升级，不能在更旧的服务器上打开。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = { chosenFile = null; startDownload(project, chosen, "switch") }) { Text("设为当前世界") }
+                    TextButton(onClick = { chosenFile = null; startDownload(project, chosen, "replace") }) { Text("替换当前世界") }
+                    TextButton(onClick = { chosenFile = null; startDownload(project, chosen, "only") }) { Text("仅导入") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { chosenFile = null }) { Text("取消") } }
+        )
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(if (project == null) "下载世界" else project.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            TextButton(onClick = { if (project != null) { opened = null; files = null } else onBack() }) { Text("返回") }
+        }
+        WorldTaskCard(instanceId)
+        if (locked) Text("服务器正在运行：导入世界需要先停止服务器。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        if (!repo.available) {
+            Text("此版本没有内置 CurseForge API Key，无法搜索世界。", color = MaterialTheme.colorScheme.error)
+        } else if (project == null) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                label = { Text("搜索世界（CurseForge）") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submitted = query.trim() }),
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+            )
+            if (mcVersion != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = versionOnly, onClick = { versionOnly = !versionOnly }, label = { Text("只看适配 $mcVersion") })
+                }
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(results, key = { it.id }) { p ->
+                    Card(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { opened = p },
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    ) {
+                        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (p.logo != null) {
+                                AsyncImage(model = p.logo, contentDescription = null, contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(p.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(listOfNotNull(p.author, "${p.downloads} 次下载").joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(p.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                if (loading) item { Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) } }
+                if (!loading && results.isEmpty() && error == null) item { Text("没有找到世界，换个关键词试试。", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        } else {
+            Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(project.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                project.pageUrl?.let { url ->
+                    OutlinedButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }, modifier = Modifier.fillMaxWidth()) {
+                        Text("在 CurseForge 网站打开")
+                    }
+                }
+                when {
+                    filesError != null -> Text(filesError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    files == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    files!!.isEmpty() -> Text("没有可下载的 zip 文件。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(files!!, key = { it.id }) { f ->
+                            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(f.displayName, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    val meta = listOfNotNull(
+                                        f.gameVersions.takeIf { it.isNotEmpty() }?.joinToString("、"),
+                                        f.date.takeIf { it.isNotEmpty() },
+                                        formatBytes(f.size).takeIf { f.size > 0 }
+                                    )
+                                    Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Button(onClick = { chosenFile = f }, enabled = !busy && !locked, modifier = Modifier.fillMaxWidth()) { Text("下载并导入") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

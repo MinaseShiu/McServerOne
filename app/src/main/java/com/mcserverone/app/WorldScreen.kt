@@ -59,8 +59,14 @@ internal fun WorldManagerScreen(
     treeUri: Uri?,
     folderName: String,
     instanceId: String,
+    mcVersion: String? = null,
     onBack: () -> Unit
 ) {
+    var page by remember { mutableStateOf("main") }
+    if (page == "download") {
+        WorldDownloadScreen(treeUri, folderName, instanceId, mcVersion, onBack = { page = "main" })
+        return
+    }
     val context = LocalContext.current
     val appContext = context.applicationContext
     var tab by remember { mutableStateOf(0) }
@@ -80,8 +86,6 @@ internal fun WorldManagerScreen(
     val locked = isServerInstanceLocked(instanceId)
     val online = ServerRuntimeState.isOnline && ServerRuntimeState.activeInstanceId == instanceId
     val busy = WorldTaskState.running
-    // Another instance may own the running task; this page only shows the card for its own.
-    val taskHere = WorldTaskState.instanceId == instanceId
 
     fun rootOrThrow(): File {
         val uri = treeUri ?: throw IOException("请先选择服务器存储位置")
@@ -162,27 +166,11 @@ internal fun WorldManagerScreen(
     }
 
     fun startImport(uri: Uri, mode: String) {
-        val displayName = (DocumentFile.fromSingleUri(appContext, uri)?.name ?: "imported-world").removeSuffix(".zip").removeSuffix(".ZIP")
-        val openUri: () -> java.io.InputStream = { appContext.contentResolver.openInputStream(uri) ?: throw IOException("无法读取压缩包") }
-        val uriSize = DocumentFile.fromSingleUri(appContext, uri)?.length() ?: 1L
-        runWorldTask("导入世界", instanceId) { report ->
-            val r = rootOrThrow()
-            when (mode) {
-                "replace" -> {
-                    val active = readActiveLevelName(r)
-                    val written = extractWorlds(r, openUri, uriSize, displayName, true, report, active) { WorldTaskState.cancelRequested }
-                    "已替换当前世界“${written.first()}”（原世界已自动备份）"
-                }
-                "switch" -> {
-                    val written = extractWorlds(r, openUri, uriSize, displayName, false, report) { WorldTaskState.cancelRequested }
-                    setActiveWorld(r, written.first())
-                    "已导入并设为当前世界：${written.first()}，下次启动生效"
-                }
-                else -> {
-                    val written = extractWorlds(r, openUri, uriSize, displayName, false, report) { WorldTaskState.cancelRequested }
-                    "已导入：" + written.joinToString("、")
-                }
-            }
+        val doc = DocumentFile.fromSingleUri(appContext, uri)
+        val displayName = (doc?.name ?: "imported-world").removeSuffix(".zip").removeSuffix(".ZIP")
+        val size = doc?.length() ?: 1L
+        launchImportTask("导入世界", instanceId, { rootOrThrow() }, mode) { _ ->
+            ImportSource({ appContext.contentResolver.openInputStream(uri) ?: throw IOException("无法读取压缩包") }, size, displayName)
         }
     }
 
@@ -283,23 +271,7 @@ internal fun WorldManagerScreen(
             TextButton(onClick = onBack) { Text("返回") }
         }
 
-        if (taskHere && (WorldTaskState.running || WorldTaskState.result != null)) {
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (WorldTaskState.running) {
-                        Text(WorldTaskState.title, fontWeight = FontWeight.SemiBold)
-                        if (WorldTaskState.progress < 0f) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        else LinearProgressIndicator(progress = { WorldTaskState.progress }, modifier = Modifier.fillMaxWidth())
-                        Text(WorldTaskState.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                        OutlinedButton(onClick = { WorldTaskState.cancelRequested = true }) { Text("取消") }
-                    } else {
-                        val failed = WorldTaskState.result?.startsWith("失败") == true
-                        Text(WorldTaskState.result.orEmpty(), color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                        TextButton(onClick = { WorldTaskState.result = null }) { Text("知道了") }
-                    }
-                }
-            }
-        }
+        WorldTaskCard(instanceId)
         if (locked) Text("服务器正在运行：可以备份，但还原、导入和删除需要先停止服务器。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         TabRow(selectedTabIndex = tab) {
@@ -325,6 +297,9 @@ internal fun WorldManagerScreen(
            if (currentTab == 0) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { AutoBackupCard(instanceId) }
+                item {
+                    Button(onClick = { page = "download" }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("下载世界（CurseForge）") }
+                }
                 item {
                     OutlinedButton(
                         onClick = { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },

@@ -2144,6 +2144,7 @@ private fun MCServerOneHome(
                 treeUri = selectedTreeUri,
                 folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId,
                 instanceId = configInstanceId,
+                mcVersion = preferences.getString("mc_version_$configInstanceId", null)?.takeIf { it.isNotBlank() },
                 onBack = { selectedTab = "detail" }
             )
         }
