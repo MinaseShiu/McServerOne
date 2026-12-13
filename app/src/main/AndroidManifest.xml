@@ -26,6 +26,10 @@
             android:enabled="true"
             android:exported="false" />
         <service
+            android:name=".TunnelService"
+            android:enabled="true"
+            android:exported="false" />
+        <service
             android:name=".InstallKeepAliveService"
             android:enabled="true"
             android:exported="false" />

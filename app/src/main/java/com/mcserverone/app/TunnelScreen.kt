@@ -1,0 +1,173 @@
+package com.mcserverone.app
+
+import android.content.SharedPreferences
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var key by remember { mutableStateOf(prefs.getString(TUNNEL_KEY_PREF, "").orEmpty()) }
+    var ids by remember { mutableStateOf(prefs.getString(TUNNEL_IDS_PREF, "").orEmpty()) }
+    var url by remember { mutableStateOf(prefs.getString(TUNNEL_URL_PREF, "").orEmpty()) }
+    var showKey by remember { mutableStateOf(false) }
+    var installed by remember { mutableStateOf(frpcFile(context).let { it.isFile && it.canExecute() }) }
+    var working by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(-1f) }
+    val running = TunnelState.running
+
+    fun runInstall(block: suspend () -> Unit) {
+        if (working) return
+        working = true; progress = -1f
+        scope.launch {
+            val r = runCatching { withContext(Dispatchers.IO) { block() } }
+            working = false
+            installed = frpcFile(context).let { it.isFile && it.canExecute() }
+            AppSnackbar.show(if (r.isSuccess) "frpc 已就绪" else "失败：${r.exceptionOrNull()?.message}")
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runInstall { importFrpc(context, uri) { progress = it } }
+    }
+
+    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("内网穿透", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("通过 SakuraFrp 让朋友从外网连接你的服务器", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("客户端（frpc）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (installed) "已安装" else "未安装。可以自动下载，也可以导入你自己下载的 ARM64 frpc 文件。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = url, onValueChange = { url = it; prefs.edit().putString(TUNNEL_URL_PREF, it.trim()).apply() },
+                        singleLine = true, enabled = !working && !running,
+                        label = { Text("下载链接（留空则自动查找）") },
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    if (working) {
+                        if (progress in 0f..1f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = {
+                            runInstall {
+                                val link = url.trim().ifBlank { findSakuraFrpcUrl() ?: error("没有自动找到下载地址，请手动填写链接或导入文件") }
+                                downloadFrpc(context, link) { progress = it }
+                            }
+                        }, enabled = !working && !running, modifier = Modifier.weight(1f)) { Text(if (installed) "重新下载" else "下载") }
+                        OutlinedButton(
+                            onClick = { picker.launch(arrayOf("*/*")) },
+                            enabled = !working && !running, modifier = Modifier.weight(1f)
+                        ) { Text("导入文件") }
+                    }
+                }
+            }
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("账号与隧道", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = key, onValueChange = { key = it.trim(); prefs.edit().putString(TUNNEL_KEY_PREF, key).apply() },
+                        singleLine = true, enabled = !running,
+                        label = { Text("访问密钥") },
+                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "隐藏" else "显示") } },
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = ids, onValueChange = { ids = it.filter { c -> c.isDigit() || c == ',' || c == '，' || c == ' ' }; prefs.edit().putString(TUNNEL_IDS_PREF, ids).apply() },
+                        singleLine = true, enabled = !running,
+                        label = { Text("隧道 ID（多个用逗号隔开）") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "在 SakuraFrp 官网的用户信息里获取访问密钥，并创建一条指向 127.0.0.1:25565 的 TCP 隧道，再把隧道 ID 填到这里。访问密钥只保存在本机。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("连接状态", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(TunnelState.status, color = if (TunnelState.status == "已连接") Color(0xFF2E9E5B) else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Button(
+                            onClick = { if (running) TunnelService.stop(context) else TunnelService.start(context) },
+                            enabled = running || (installed && key.isNotBlank() && ids.isNotBlank() && !working),
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = if (running) MaterialTheme.colorScheme.error else Color(0xFF2E9E5B), contentColor = Color.White
+                            )
+                        ) { Text(if (running) "停止" else "启动") }
+                    }
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(TunnelState.log.size) { if (TunnelState.log.isNotEmpty()) listState.scrollToItem(TunnelState.log.lastIndex) }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxWidth().height(260.dp)
+                            .background(Color(0xFF121314), RoundedCornerShape(14.dp))
+                            .border(1.dp, Color(0xFF2E3033), RoundedCornerShape(14.dp)).padding(10.dp)
+                    ) {
+                        if (TunnelState.log.isEmpty()) item { Text("日志会显示在这里", color = Color(0xFF8A8D91), fontSize = 12.sp) }
+                        items(TunnelState.log.size) { i ->
+                            Text(TunnelState.log[i], color = Color(0xFFD7D9DC), fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

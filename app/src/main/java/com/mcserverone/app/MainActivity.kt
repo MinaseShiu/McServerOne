@@ -119,6 +119,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Send
@@ -1253,6 +1254,15 @@ private fun MCServerOneHome(
         settingsTapTrigger++
     }
     var homeTapTrigger by remember { mutableStateOf(0) }
+    var tunnelTapTrigger by remember { mutableStateOf(0) }
+    val tunnelRotation = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(tunnelTapTrigger) {
+        if (tunnelTapTrigger > 0) {
+            tunnelRotation.snapTo(0f)
+            tunnelRotation.animateTo(360f, tween(durationMillis = 700, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            tunnelRotation.snapTo(0f)
+        }
+    }
     var serverTapTrigger by remember { mutableStateOf(0) }
     // Keyboard handling lives in exactly one place: the Scaffold reports the bar's height as consumed
     // bottom inset and the page then applies imePadding(), which only adds what the keyboard needs
@@ -1299,6 +1309,20 @@ private fun MCServerOneHome(
                             )
                         },
                         label = { Text("服务器") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == "tunnel",
+                        onClick = { resetHiddenTerminalSequence(); selectedTab = "tunnel"; tunnelTapTrigger++ },
+                        colors = navItemColors,
+                        icon = {
+                            // The globe turns once around its vertical axis when tapped.
+                            androidx.compose.material3.Icon(
+                                Icons.Filled.Public,
+                                contentDescription = null,
+                                modifier = Modifier.graphicsLayer { rotationY = tunnelRotation.value; cameraDistance = 12f * density }
+                            )
+                        },
+                        label = { Text("内网穿透") }
                     )
                     NavigationBarItem(
                         selected = selectedTab == "settings",
@@ -1356,7 +1380,7 @@ private fun MCServerOneHome(
                 )
             ).consumeWindowInsets(PaddingValues(bottom = contentPadding.calculateBottomPadding()))
                 .imePadding()
-                .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "worlds" || tab == "home" || tab == "settings") Modifier else Modifier.verticalScroll(detailPageScrollState))
+                .then(if (tab == "instances" || tab == "serverSettings" || tab == "mods" || tab == "worlds" || tab == "home" || tab == "settings" || tab == "tunnel") Modifier else Modifier.verticalScroll(detailPageScrollState))
                 .then(if (tab == "home") Modifier.pointerInput(tab) {
                     detectTapGestures {
                         terminalFocusManager.clearFocus(force = true)
@@ -1364,13 +1388,13 @@ private fun MCServerOneHome(
                     }
                 } else Modifier)
                 // Swipe left/right between the three top-level pages (home, server list, settings).
-                .then(if (tab == "home" || tab == "instances" || tab == "settings") Modifier.pointerInput(tab) {
+                .then(if (tab == "home" || tab == "instances" || tab == "tunnel" || tab == "settings") Modifier.pointerInput(tab) {
                     var total = 0f
                     detectHorizontalDragGestures(
                         onDragStart = { total = 0f },
                         onDragCancel = { total = 0f },
                         onDragEnd = {
-                            val order = listOf("home", "instances", "settings")
+                            val order = listOf("home", "instances", "tunnel", "settings")
                             val index = order.indexOf(tab)
                             if (total < -140f && index < order.lastIndex) selectedTab = order[index + 1]
                             else if (total > 140f && index > 0) selectedTab = order[index - 1]
@@ -1381,7 +1405,7 @@ private fun MCServerOneHome(
                 // otherwise a 16dp strip of plain background shows above the bar.
                 .padding(
                     start = 18.dp, end = 18.dp, top = 16.dp,
-                    bottom = if (tab == "home" || tab == "settings" || tab == "instances") 0.dp else 16.dp
+                    bottom = if (tab == "home" || tab == "settings" || tab == "instances" || tab == "tunnel") 0.dp else 16.dp
                 ),
         verticalArrangement = Arrangement.spacedBy(if (tab == "terminal") 8.dp else 16.dp)
     ) {
@@ -1439,6 +1463,9 @@ private fun MCServerOneHome(
                     )
                 ) { Text(if (isTerminalRunning) "执行中…" else "执行", color = Color.White) }
             }
+        }
+        if (tab == "tunnel") {
+            TunnelScreen(preferences, Modifier.weight(1f).fillMaxWidth())
         }
         if (tab == "home") {
             Text("MC Server One", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
