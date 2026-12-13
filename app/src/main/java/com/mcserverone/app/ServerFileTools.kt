@@ -785,10 +785,10 @@ internal fun AdvancedServerSettingsScreen(
 
 
 internal fun readProperty(text: String, key: String): String? =
-    Regex("(?m)^\\s*" + Regex.escape(key) + "\\s*=\\s*(.*?)\\s*$").find(text)?.groupValues?.get(1)
+    Regex("(?m)^[ \\t]*" + Regex.escape(key) + "[ \\t]*=[ \\t]*(.*?)[ \\t]*\\r?$").find(text)?.groupValues?.get(1)
 
 internal fun setProperty(text: String, key: String, value: String): String {
-    val pattern = Regex("(?m)^\\s*" + Regex.escape(key) + "\\s*=.*$")
+    val pattern = Regex("(?m)^[ \\t]*" + Regex.escape(key) + "[ \\t]*=.*$")
     return if (pattern.containsMatchIn(text)) pattern.replace(text) { "$key=$value" }
     else text.trimEnd('\n') + "\n$key=$value\n"
 }

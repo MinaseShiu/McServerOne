@@ -121,6 +121,12 @@ internal fun listWorlds(root: File): List<WorldInfo> {
     }.sortedByDescending { it.lastPlayed ?: 0L }
 }
 
+internal fun readWorldSeed(root: File, level: String): String? {
+    val data = parseLevelDat(File(root, "$level/level.dat")) ?: return null
+    val gen = data["WorldGenSettings"] as? Map<*, *>
+    return ((data["RandomSeed"] ?: gen?.get("seed")) as? Number)?.toLong()?.toString()
+}
+
 internal fun readActiveLevelName(root: File): String {
     val props = File(root, "server.properties").takeIf { it.isFile } ?: return "world"
     return runCatching { readProperty(props.readText(), "level-name") }.getOrNull()?.ifBlank { null } ?: "world"
@@ -455,10 +461,17 @@ internal fun autoBackupSettings(prefs: SharedPreferences, instanceId: String) = 
  * world beyond [keep]. Manual and pre-restore backups are never pruned. Returns the file name, or null
  * when there is no world yet.
  */
+internal const val SKIPPED_UNCHANGED = "\u0000unchanged"
+
 internal fun runAutoBackup(root: File, keep: Int, report: (Float, String) -> Unit, cancelled: () -> Boolean): String? {
     val level = readActiveLevelName(root)
     if (!File(root, "$level/level.dat").isFile) return null
     val dirs = listOf(level, "${level}_nether", "${level}_the_end").filter { File(root, it).isDirectory }
+    val lastAuto = listBackups(root).filter { it.worldName == level }.maxOfOrNull { it.modified }
+    if (lastAuto != null) {
+        val newest = dirs.maxOf { d -> File(root, d).walkTopDown().filter { it.isFile }.maxOfOrNull { it.lastModified() } ?: 0L }
+        if (newest <= lastAuto) return SKIPPED_UNCHANGED
+    }
     val name = createBackup(root, level, dirs, "auto", report, cancelled)
     listBackups(root).filter { it.kind == "auto" && it.worldName == level }
         .sortedByDescending { it.modified }

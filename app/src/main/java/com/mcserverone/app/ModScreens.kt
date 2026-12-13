@@ -25,6 +25,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -555,7 +561,7 @@ private fun ModDetailPage(
     }
 }
 
-private data class InstalledRow(val fileName: String, val record: InstalledModRecord?)
+private data class InstalledRow(val fileName: String, val record: InstalledModRecord?, val enabled: Boolean = true)
 
 @Composable
 private fun InstalledModsPanel(
@@ -585,9 +591,15 @@ private fun InstalledModsPanel(
         val dir = serverDir ?: return@LaunchedEffect
         rows = withContext(Dispatchers.IO) {
             val records = readInstalledMods(dir).associateBy { it.fileName }
-            File(dir, "mods").listFiles { f -> f.isFile && f.name.endsWith(".jar", ignoreCase = true) }
+            File(dir, "mods").listFiles { f ->
+                f.isFile && (f.name.endsWith(".jar", ignoreCase = true) || f.name.endsWith(".jar$DISABLED_SUFFIX", ignoreCase = true))
+            }
                 .orEmpty().sortedBy { it.name.lowercase() }
-                .map { InstalledRow(it.name, records[it.name]) }
+                .map {
+                    val off = it.name.endsWith(DISABLED_SUFFIX, ignoreCase = true)
+                    val logical = if (off) it.name.dropLast(DISABLED_SUFFIX.length) else it.name
+                    InstalledRow(logical, records[logical], !off)
+                }
         }
         selected.removeAll { name -> rows.none { it.fileName == name } }
         updates.keys.toList().forEach { key -> if (rows.none { it.fileName == key }) updates.remove(key) }
@@ -640,34 +652,40 @@ private fun InstalledModsPanel(
         }
     }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (selectMode) {
-            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("已选 ${selected.size} 项", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = { if (selected.size == rows.size) selected.clear() else { selected.clear(); selected.addAll(rows.map { it.fileName }) } }, enabled = !busy) { Text("全选") }
-                    TextButton(onClick = { runUpdates(selected.mapNotNull { updates[it] }) }, enabled = !busy && selected.any { it in updates }) { Text("更新") }
-                    // Delete sits left of Cancel, same as the server list's delete mode.
-                    TextButton(onClick = { confirmDelete = true }, enabled = !busy && selected.isNotEmpty()) { Text("删除", color = MaterialTheme.colorScheme.error) }
-                    TextButton(onClick = { selectMode = false; selected.clear() }, enabled = !busy) { Text("取消") }
+    Column(modifier.fillMaxWidth()) {
+        androidx.compose.animation.AnimatedVisibility(visible = selectMode) {
+            Column {
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { selectMode = false; selected.clear() }, enabled = !busy) {
+                            Icon(Icons.Filled.Close, contentDescription = "退出")
+                        }
+                        Text("已选择 ${selected.size} 项", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = { if (selected.size == rows.size) selected.clear() else { selected.clear(); selected.addAll(rows.map { it.fileName }) } }, enabled = !busy) { Text("全选") }
+                        TextButton(onClick = { runUpdates(selected.mapNotNull { updates[it] }) }, enabled = !busy && selected.any { it in updates }) { Text("更新") }
+                        IconButton(onClick = { confirmDelete = true }, enabled = !busy && selected.isNotEmpty()) {
+                            Icon(Icons.Filled.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { scope.launch { checkUpdates() } }, enabled = !checking && !busy, modifier = Modifier.weight(1f)) {
-                    Text(if (checking) "检查中…" else "检查更新")
-                }
-                Button(onClick = { runUpdates(updates.values.toList()) }, enabled = updates.isNotEmpty() && !busy, modifier = Modifier.weight(1f)) {
-                    Text("更新全部（${updates.size}）")
-                }
-                OutlinedButton(onClick = { selectMode = true }, enabled = rows.isNotEmpty() && !busy) { Text("多选") }
+                Spacer(Modifier.height(8.dp))
             }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { scope.launch { checkUpdates() } }, enabled = !checking && !busy, modifier = Modifier.weight(1f)) {
+                Text(if (checking) "检查中…" else "检查更新")
+            }
+            Button(onClick = { runUpdates(updates.values.toList()) }, enabled = updates.isNotEmpty() && !busy, modifier = Modifier.weight(1f)) {
+                Text("更新全部（${updates.size}）")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         if (busy) {
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
         }
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.height(8.dp)) }
 
         if (rows.isEmpty()) {
             Text("mods 目录里还没有模组。", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
@@ -686,15 +704,26 @@ private fun InstalledModsPanel(
                         }
                     ),
                     shape = MaterialTheme.shapes.medium,
-                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                    color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surfaceVariant) else MaterialTheme.colorScheme.surfaceVariant
                 ) {
-                    Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (selectMode) Checkbox(checked = isSelected, onCheckedChange = { if (it) selected.add(row.fileName) else selected.remove(row.fileName) })
-                        else Spacer(Modifier.width(4.dp))
+                    Row(Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = row.enabled,
+                            enabled = !busy,
+                            onCheckedChange = { on ->
+                                serverDir?.let { dir ->
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { setModEnabled(dir, row.fileName, on) }
+                                        onChanged()
+                                    }
+                                }
+                            }
+                        )
                         Column(Modifier.weight(1f)) {
-                            Text(row.record?.title ?: row.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                            Text(row.record?.title ?: row.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold,
+                                color = if (row.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f))
                             Text(
-                                if (row.record != null) row.fileName else "手动添加，无法检查更新",
+                                (if (row.record != null) row.fileName else "手动添加，无法检查更新") + if (row.enabled) "" else " · 已停用",
                                 style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

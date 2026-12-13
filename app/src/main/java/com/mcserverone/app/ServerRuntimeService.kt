@@ -295,7 +295,7 @@ class ServerRuntimeService : Service() {
                     Thread.sleep(5000)
                     try {
                         val name = runAutoBackup(working, cfg.keep, { _, _ -> }, { stopping || forceStopRequested || !child.isAlive })
-                        ServerRuntimeState.append(if (name != null) "[MC Server One] 已备份：backups/$name" else "[MC Server One] 还没有世界，跳过备份")
+                        ServerRuntimeState.append(when (name) { null -> "[MC Server One] 还没有世界，跳过备份"; SKIPPED_UNCHANGED -> "[MC Server One] 世界自上次备份后没有变化，跳过"; else -> "[MC Server One] 已备份：backups/$name" })
                     } catch (error: Exception) {
                         ServerRuntimeState.append("[MC Server One] 自动备份失败：${error.message ?: error.javaClass.simpleName}")
                     } finally {
@@ -408,10 +408,10 @@ class ServerRuntimeService : Service() {
         val startCfg = backupInstance?.let { autoBackupSettings(backupPrefs, it) }
         if (startCfg != null && startCfg.enabled && startCfg.onStart) {
             ServerRuntimeState.append("[MC Server One] 启动前自动备份世界…")
-            updateStatus("正在备份世界…")
+            updateStatus("正在备份世界…", starting = true)
             try {
                 val name = runAutoBackup(working, startCfg.keep, { _, _ -> }, { forceStopRequested })
-                ServerRuntimeState.append(if (name != null) "[MC Server One] 已备份：backups/$name" else "[MC Server One] 还没有世界，跳过备份")
+                ServerRuntimeState.append(when (name) { null -> "[MC Server One] 还没有世界，跳过备份"; SKIPPED_UNCHANGED -> "[MC Server One] 世界自上次备份后没有变化，跳过"; else -> "[MC Server One] 已备份：backups/$name" })
             } catch (error: Exception) {
                 ServerRuntimeState.append("[MC Server One] 自动备份失败：${error.message ?: error.javaClass.simpleName}（继续启动）")
             }
@@ -524,7 +524,7 @@ class ServerRuntimeService : Service() {
                 ServerRuntimeState.append("[MC Server One] 关服后自动备份世界…")
                 try {
                     val name = runAutoBackup(working, stopCfg.keep, { _, _ -> }, { forceStopRequested })
-                    ServerRuntimeState.append(if (name != null) "[MC Server One] 已备份：backups/$name" else "[MC Server One] 还没有世界，跳过备份")
+                    ServerRuntimeState.append(when (name) { null -> "[MC Server One] 还没有世界，跳过备份"; SKIPPED_UNCHANGED -> "[MC Server One] 世界自上次备份后没有变化，跳过"; else -> "[MC Server One] 已备份：backups/$name" })
                 } catch (error: Exception) {
                     ServerRuntimeState.append("[MC Server One] 自动备份失败：${error.message ?: error.javaClass.simpleName}")
                 }

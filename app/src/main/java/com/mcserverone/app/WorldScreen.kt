@@ -1,8 +1,18 @@
 package com.mcserverone.app
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -54,6 +64,7 @@ import java.io.IOException
 
 private enum class WorldConfirm { DELETE_WORLD, RESTORE, DELETE_BACKUP, IMPORT_CHOICE }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun WorldManagerScreen(
     treeUri: Uri?,
@@ -63,8 +74,13 @@ internal fun WorldManagerScreen(
     onBack: () -> Unit
 ) {
     var page by remember { mutableStateOf("main") }
+    var openedWorld by remember { mutableStateOf<WorldProject?>(null) }
+    // One handler for the whole download flow: detail -> list -> main.
+    BackHandler(enabled = page == "download") {
+        if (openedWorld != null) openedWorld = null else page = "main"
+    }
     if (page == "download") {
-        WorldDownloadScreen(treeUri, folderName, instanceId, mcVersion, onBack = { page = "main" })
+        WorldDownloadScreen(treeUri, folderName, instanceId, mcVersion, openedWorld, { openedWorld = it }, onBack = { page = "main" })
         return
     }
     val context = LocalContext.current
@@ -82,6 +98,9 @@ internal fun WorldManagerScreen(
     var pendingExportWorld by remember { mutableStateOf<WorldInfo?>(null) }
     var pendingExportBackup by remember { mutableStateOf<BackupInfo?>(null) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
+    val selectedBackups = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
+    BackHandler(enabled = selectedBackups.isNotEmpty() && page != "download") { selectedBackups.clear() }
 
     val locked = isServerInstanceLocked(instanceId)
     val online = ServerRuntimeState.isOnline && ServerRuntimeState.activeInstanceId == instanceId
@@ -236,6 +255,27 @@ internal fun WorldManagerScreen(
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } }
         )
     }
+    if (confirmBatchDelete) {
+        val names = selectedBackups.toList()
+        AlertDialog(
+            onDismissRequest = { confirmBatchDelete = false },
+            title = { Text("删除备份") },
+            text = { Text("确定删除选中的 ${names.size} 个备份吗？此操作无法撤销。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBatchDelete = false
+                    selectedBackups.clear()
+                    runWorldTask("删除备份", instanceId) { _ ->
+                        val dir = backupsDirectory(rootOrThrow())
+                        var n = 0
+                        names.forEach { if (File(dir, it).delete()) n++ }
+                        "已删除 $n 个备份"
+                    }
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmBatchDelete = false }) { Text("取消") } }
+        )
+    }
     if (confirm == WorldConfirm.DELETE_BACKUP && cb != null) {
         AlertDialog(
             onDismissRequest = { confirm = null },
@@ -272,10 +312,9 @@ internal fun WorldManagerScreen(
         }
 
         WorldTaskCard(instanceId)
-        if (locked) Text("服务器正在运行：可以备份，但还原、导入和删除需要先停止服务器。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("世界 ${worlds.size}") })
+            Tab(selected = tab == 0, onClick = { tab = 0; selectedBackups.clear() }, text = { Text("世界 ${worlds.size}") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("备份 ${backups.size}") })
         }
 
@@ -296,7 +335,6 @@ internal fun WorldManagerScreen(
           ) { currentTab ->
            if (currentTab == 0) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item { AutoBackupCard(instanceId) }
                 item {
                     Button(onClick = { page = "download" }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("下载世界（CurseForge）") }
                 }
@@ -347,19 +385,52 @@ internal fun WorldManagerScreen(
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxSize()) {
+            androidx.compose.animation.AnimatedVisibility(visible = selectedBackups.isNotEmpty()) {
+                Column {
+                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.IconButton(onClick = { selectedBackups.clear() }) {
+                                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, contentDescription = "退出")
+                            }
+                            Text("已选择 ${selectedBackups.size} 项", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            TextButton(onClick = {
+                                if (selectedBackups.size == backups.size) selectedBackups.clear()
+                                else { selectedBackups.clear(); selectedBackups.addAll(backups.map { it.name }) }
+                            }) { Text("全选") }
+                            androidx.compose.material3.IconButton(onClick = { confirmBatchDelete = true }, enabled = !busy) {
+                                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+                }
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item { AutoBackupCard(instanceId) }
                 if (backups.isEmpty()) item {
                     Text("还没有备份。在“世界”里点备份即可，备份文件保存在实例目录的 backups 文件夹。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 items(backups, key = { it.name }) { b ->
-                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    val picked = b.name in selectedBackups
+                    val inSelect = selectedBackups.isNotEmpty()
+                    Card(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).combinedClickable(
+                            onClick = { if (inSelect) { if (picked) selectedBackups.remove(b.name) else selectedBackups.add(b.name) } },
+                            onLongClick = { if (!busy && !picked) selectedBackups.add(b.name) }
+                        ),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = if (picked)
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
+                            else MaterialTheme.colorScheme.surfaceContainerLow)
+                    ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(b.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
                             Text(
                                 formatDateTime(b.modified) + " · " + formatBytes(b.size) +
                                     when (b.kind) { "auto" -> " · 自动备份"; "prerestore" -> " · 还原前备份"; else -> "" },
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            if (!inSelect) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(onClick = { targetBackup = b; confirm = WorldConfirm.RESTORE }, enabled = !busy && !locked, modifier = Modifier.weight(1f)) { Text("还原") }
                                 OutlinedButton(onClick = { pendingExportBackup = b; exportBackupLauncher.launch(b.name) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("导出") }
                                 OutlinedButton(onClick = { targetBackup = b; confirm = WorldConfirm.DELETE_BACKUP }, enabled = !busy, modifier = Modifier.weight(1f)) {
@@ -369,6 +440,7 @@ internal fun WorldManagerScreen(
                         }
                     }
                 }
+            }
             }
         }
           }

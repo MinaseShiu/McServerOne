@@ -107,7 +107,8 @@ private data class CommonData(
     val spigot: DocumentFile?,
     val values: Map<String, String>,
     val counts: Map<String, Int>,
-    val hasWorld: Boolean
+    val hasWorld: Boolean,
+    val worldSeed: String? = null
 )
 
 private val commonCache = java.util.concurrent.ConcurrentHashMap<String, CommonData>()
@@ -127,7 +128,10 @@ private fun loadCommonData(context: android.content.Context, treeUri: Uri, folde
             "ops" to countEntries(context, root, "ops"),
             "bans" to countEntries(context, root, "bans")
         ),
-        hasWorld = root.findFile(levelName)?.let { it.isDirectory && it.findFile("level.dat") != null } == true
+        hasWorld = root.findFile(levelName)?.let { it.isDirectory && it.findFile("level.dat") != null } == true,
+        worldSeed = runCatching {
+            readWorldSeed(resolveServerDirectory(context, treeUri, folderName), levelName)
+        }.getOrNull()
     )
     commonCache["$treeUri|$folderName"] = data
     return data
@@ -281,7 +285,7 @@ private fun CommonSettingsPage(
                     }
                     SectionCard("世界") {
                         OutlinedTextField(
-                            value = cur("level-seed"), onValueChange = { set("level-seed", it.replace("\n", "")) },
+                            value = if (d.hasWorld) (d.worldSeed ?: "（无法读取）") else cur("level-seed"), onValueChange = { set("level-seed", it.replace("\n", "")) },
                             enabled = !locked && !d.hasWorld, singleLine = true, label = { Text("世界种子（留空为随机）") },
                             supportingText = { Text(if (d.hasWorld) "已存在世界，种子无法修改（删除世界后才可重新设置）" else "只对新生成的世界有效") },
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()

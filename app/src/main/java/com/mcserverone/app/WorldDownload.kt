@@ -257,6 +257,8 @@ internal fun WorldDownloadScreen(
     folderName: String,
     instanceId: String,
     mcVersion: String?,
+    opened: WorldProject?,
+    onOpenedChange: (WorldProject?) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -270,7 +272,6 @@ internal fun WorldDownloadScreen(
     var loading by remember { mutableStateOf(false) }
     var endReached by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var opened by remember { mutableStateOf<WorldProject?>(null) }
     var files by remember { mutableStateOf<List<WorldFileVersion>?>(null) }
     var filesError by remember { mutableStateOf<String?>(null) }
     var chosenFile by remember { mutableStateOf<WorldFileVersion?>(null) }
@@ -278,8 +279,6 @@ internal fun WorldDownloadScreen(
     val busy = WorldTaskState.running
     val listState = rememberLazyListState()
     val filter = if (versionOnly) mcVersion else null
-
-    BackHandler { if (opened != null) { opened = null; files = null } else onBack() }
 
     suspend fun loadMore(reset: Boolean) {
         if (loading) return
@@ -360,7 +359,7 @@ internal fun WorldDownloadScreen(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(if (project == null) "下载世界" else project.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            TextButton(onClick = { if (project != null) { opened = null; files = null } else onBack() }) { Text("返回") }
+            TextButton(onClick = { if (project != null) { onOpenedChange(null); files = null } else onBack() }) { Text("返回") }
         }
         WorldTaskCard(instanceId)
         if (locked) Text("服务器正在运行：导入世界需要先停止服务器。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -384,7 +383,7 @@ internal fun WorldDownloadScreen(
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(results, key = { it.id }) { p ->
                     Card(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { opened = p },
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { onOpenedChange(p) },
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {

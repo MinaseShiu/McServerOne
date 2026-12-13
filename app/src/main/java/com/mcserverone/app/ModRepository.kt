@@ -373,7 +373,10 @@ internal class ModRepository(private val curseForgeKey: String) {
             val title = if (index == 0) update.record.title else (entry.project?.title ?: entry.version.fileName)
             recordInstalledMod(serverDir, InstalledModRecord(entry.version.source.name, entry.version.projectId, entry.version.versionId, title, entry.version.fileName))
         }
-        if (update.record.fileName != update.latest.fileName) File(modsDir, File(update.record.fileName).name).delete()
+        if (update.record.fileName != update.latest.fileName) {
+            File(modsDir, File(update.record.fileName).name).delete()
+            File(modsDir, File(update.record.fileName).name + DISABLED_SUFFIX).delete()
+        }
     }
 
     // ---------- download ----------
@@ -466,8 +469,19 @@ internal fun recordInstalledMod(serverDir: File, record: InstalledModRecord) {
     writeInstalledMods(serverDir, kept + record)
 }
 
+internal const val DISABLED_SUFFIX = ".disabled"
+
+/** Disabled mods keep their file but with ".disabled" appended, so loaders skip them. */
+internal fun setModEnabled(serverDir: File, fileName: String, enabled: Boolean): Boolean {
+    val dir = File(serverDir, "mods")
+    val on = File(dir, File(fileName).name)
+    val off = File(dir, on.name + DISABLED_SUFFIX)
+    return if (enabled) (!off.exists() || off.renameTo(on)) else (!on.exists() || on.renameTo(off))
+}
+
 internal fun removeInstalledMod(serverDir: File, fileName: String) {
     File(File(serverDir, "mods"), File(fileName).name).delete()
+    File(File(serverDir, "mods"), File(fileName).name + DISABLED_SUFFIX).delete()
     writeInstalledMods(serverDir, readInstalledMods(serverDir).filterNot { it.fileName == fileName })
 }
 
