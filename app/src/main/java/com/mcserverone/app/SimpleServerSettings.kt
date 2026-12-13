@@ -52,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -222,9 +223,10 @@ private fun CommonSettingsPage(
                     }
                 } else {
                     SectionCard("基本信息") {
+                        ServerIconRow(treeUri, folderName)
                         OutlinedTextField(
                             value = cur("motd"), onValueChange = { set("motd", it.replace("\n", " ")) },
-                            enabled = !locked, singleLine = true, label = { Text("服务器名称（显示在多人游戏列表）") },
+                            enabled = !locked, singleLine = true, label = { Text("服务器标语（显示在多人游戏列表）") },
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                         )
                         val max = cur("max-players").toIntOrNull() ?: 20
@@ -661,5 +663,58 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
                 }
             }
         }
+    }
+}
+
+/** server-icon.png in the instance folder; Minecraft needs exactly 64x64 PNG, so picked images are scaled to that. */
+@Composable
+private fun ServerIconRow(treeUri: Uri?, folderName: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var version by remember { mutableStateOf(0) }
+    val iconFile = remember(treeUri, folderName) {
+        treeUri?.let { runCatching { java.io.File(resolveServerDirectory(context, it, folderName), "server-icon.png") }.getOrNull() }
+    }
+    var bitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(iconFile, version) {
+        bitmap = withContext(kotlinx.coroutines.Dispatchers.IO) {
+            iconFile?.takeIf { it.isFile }?.let { runCatching { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() }
+        }
+    }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null || iconFile == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val type = context.contentResolver.getType(uri)
+                    if (type != "image/png") error("只支持 PNG 图片")
+                    val src = context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: error("无法读取图片")
+                    val scaled = android.graphics.Bitmap.createScaledBitmap(src, 64, 64, true)
+                    iconFile.parentFile?.mkdirs()
+                    iconFile.outputStream().use { scaled.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    "已设置服务器图标，下次启动生效"
+                }.getOrElse { it.message ?: "设置失败" }
+            }
+            AppSnackbar.show(result)
+            version++
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(
+            Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            val bmp = bitmap
+            if (bmp != null) androidx.compose.foundation.Image(bmp.asImageBitmap(), contentDescription = "服务器图标", modifier = Modifier.fillMaxSize())
+            else Text("无", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(Modifier.weight(1f)) {
+            Text("服务器图标", fontWeight = FontWeight.SemiBold)
+            Text("仅支持 PNG，会自动缩放为 64×64，显示在多人游戏列表", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        OutlinedButton(onClick = { picker.launch(arrayOf("image/png")) }, enabled = iconFile != null) { Text("选择") }
+        if (bitmap != null) TextButton(onClick = {
+            iconFile?.delete(); version++; AppSnackbar.show("已移除服务器图标")
+        }) { Text("移除") }
     }
 }

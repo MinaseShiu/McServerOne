@@ -680,6 +680,9 @@ private fun InstalledModsPanel(
             OutlinedButton(onClick = { scope.launch { checkUpdates() } }, enabled = !checking && !busy) {
                 Text(if (checking) "检查中…" else if (updates.isNotEmpty()) "可更新 ${updates.size}" else "检查更新")
             }
+            IconButton(onClick = { selected.clear(); selectMode = true }, enabled = rows.isNotEmpty() && !busy && !selectMode) {
+                Icon(Icons.Filled.Delete, contentDescription = "删除模式", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         Spacer(Modifier.height(8.dp))
         if (busy) {

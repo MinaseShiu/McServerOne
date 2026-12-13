@@ -137,3 +137,55 @@ class InstallKeepAliveService : Service() {
         }
     }
 }
+
+/**
+ * A 1x1 fully transparent overlay window. Some ROMs freeze network and CPU for background apps in power-saving
+ * mode, but keep an app that owns a visible window (a floating window) running normally.
+ */
+internal object KeepAliveOverlay {
+    private var view: android.view.View? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    const val PREF = "keepalive_overlay"
+
+    fun canDraw(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    fun openPermissionSettings(context: Context) {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+            BackgroundAccess.openAppDetails(context)
+        }
+    }
+
+    fun show(context: Context) {
+        val app = context.applicationContext
+        handler.post {
+            if (view != null || !canDraw(app)) return@post
+            try {
+                val v = android.view.View(app)
+                val params = android.view.WindowManager.LayoutParams(
+                    1, 1,
+                    android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    android.graphics.PixelFormat.TRANSLUCENT
+                ).apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START; alpha = 0f }
+                app.getSystemService(android.view.WindowManager::class.java).addView(v, params)
+                view = v
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun hide(context: Context) {
+        val app = context.applicationContext
+        handler.post {
+            val v = view ?: return@post
+            view = null
+            try { app.getSystemService(android.view.WindowManager::class.java).removeView(v) } catch (_: Exception) {}
+        }
+    }
+}

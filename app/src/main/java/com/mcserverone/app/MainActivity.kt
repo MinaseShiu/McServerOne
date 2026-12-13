@@ -2168,30 +2168,18 @@ private fun MCServerOneHome(
                     Text("服务器", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text("管理你的 Minecraft 实例", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Box {
-                    IconButton(onClick = { showServerActionsMenu = true }, enabled = isReady && !isCheckingDirectory && !homeDownloadBusy) {
-                        androidx.compose.material3.Icon(Icons.Filled.Add, contentDescription = "创建或删除实例")
-                    }
-                    DropdownMenu(
-                        expanded = showServerActionsMenu,
-                        onDismissRequest = { showServerActionsMenu = false },
-                        modifier = Modifier.width(160.dp),
-                        offset = androidx.compose.ui.unit.DpOffset(x = (-160).dp, y = 0.dp)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { newInstanceName = ""; createInstanceDialog = true },
+                        enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && instanceIds.size < MAX_SERVER_INSTANCES
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("创建实例") },
-                            onClick = { showServerActionsMenu = false; newInstanceName = ""; createInstanceDialog = true },
-                            enabled = instanceIds.size < MAX_SERVER_INSTANCES
-                        )
-                        DropdownMenuItem(
-                            text = { Text("删除实例") },
-                            onClick = {
-                                showServerActionsMenu = false
-                                isDeleteSelectionMode = true
-                                selectedDeleteIds = emptySet()
-                            },
-                            enabled = instanceIds.isNotEmpty()
-                        )
+                        androidx.compose.material3.Icon(Icons.Filled.Add, contentDescription = "创建实例")
+                    }
+                    IconButton(
+                        onClick = { isDeleteSelectionMode = true; selectedDeleteIds = emptySet() },
+                        enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && instanceIds.isNotEmpty() && !isDeleteSelectionMode
+                    ) {
+                        androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = "删除实例", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -2691,6 +2679,37 @@ private fun MCServerOneHome(
                     Text("存储位置", style = MaterialTheme.typography.titleSmall)
                     Text(if (isReady) "已选择服务器数据目录" else "尚未选择服务器数据目录", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
+                    androidx.compose.material3.HorizontalDivider()
+                    Text("后台保活", style = MaterialTheme.typography.titleSmall)
+                    val powerManager = remember { context.getSystemService(android.os.PowerManager::class.java) }
+                    var overlayOn by remember { mutableStateOf(preferences.getBoolean(KeepAliveOverlay.PREF, false)) }
+                    var overlayGranted by remember { mutableStateOf(KeepAliveOverlay.canDraw(context)) }
+                    // The permission is granted on another screen; poll while this page is showing.
+                    LaunchedEffect(Unit) { while (true) { overlayGranted = KeepAliveOverlay.canDraw(context); if (overlayOn && overlayGranted && ServerRuntimeState.isOnline) KeepAliveOverlay.show(context); kotlinx.coroutines.delay(1000) } }
+                    val unrestricted = BackgroundAccess.isUnrestricted(context)
+                    Text(
+                        "电池优化：" + (if (unrestricted) "已允许后台无限制运行" else "未设置（后台可能被冻结）") +
+                            if (powerManager?.isPowerSaveMode == true) "\n当前处于省电模式：后台网络可能被系统限制。" else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!unrestricted) OutlinedButton(onClick = { BackgroundAccess.requestUnrestricted(context) }, modifier = Modifier.fillMaxWidth()) { Text("允许后台无限制运行") }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("悬浮窗保活", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "服务器运行时放一个看不见的 1 像素悬浮窗，防止省电模式下后台玩家连不上或超时。" +
+                                    if (overlayOn && !overlayGranted) "\n还需要授予“显示在其他应用上层”权限。" else "",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        androidx.compose.material3.Switch(checked = overlayOn, onCheckedChange = {
+                            overlayOn = it
+                            preferences.edit().putBoolean(KeepAliveOverlay.PREF, it).apply()
+                            if (it && !KeepAliveOverlay.canDraw(context)) KeepAliveOverlay.openPermissionSettings(context)
+                            if (it && KeepAliveOverlay.canDraw(context) && ServerRuntimeState.isOnline) KeepAliveOverlay.show(context)
+                            if (!it) KeepAliveOverlay.hide(context)
+                        })
+                    }
                     androidx.compose.material3.HorizontalDivider()
                     Text("Java 运行环境（Android ARM64）", style = MaterialTheme.typography.titleSmall)
                     Text("Java 下载来源", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)

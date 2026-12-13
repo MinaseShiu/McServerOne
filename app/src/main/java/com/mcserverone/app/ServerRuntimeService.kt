@@ -669,6 +669,7 @@ class ServerRuntimeService : Service() {
 
     @Suppress("DEPRECATION")
     private fun acquireLocks() {
+        if (getSharedPreferences("download_settings", MODE_PRIVATE).getBoolean(KeepAliveOverlay.PREF, false)) KeepAliveOverlay.show(this)
         try {
             wakeLock = getSystemService(PowerManager::class.java)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "McServerOne:server")
@@ -692,6 +693,7 @@ class ServerRuntimeService : Service() {
     }
 
     private fun releaseLocks() {
+        KeepAliveOverlay.hide(this)
         try {
             wakeLock?.takeIf { it.isHeld }?.release()
         } catch (error: Exception) {
