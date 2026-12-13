@@ -1906,6 +1906,23 @@ private fun MCServerOneHome(
                                 val playerNames = if (playersHere) ServerRuntimeState.players else emptyList()
                                 val playerCountText = if (!playersHere) "-/-" else
                                     "${playerNames.size}/" + (ServerRuntimeState.maxPlayers.takeIf { it > 0 }?.toString() ?: "?")
+                                if (TunnelState.running && TunnelState.addresses.isNotEmpty()) {
+                                    androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                    val tunnelAddress = TunnelState.addresses.first()
+                                    Row(
+                                        Modifier.fillMaxWidth().clickable {
+                                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("address", tunnelAddress))
+                                            AppSnackbar.show("已复制外网地址")
+                                        }.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        androidx.compose.material3.Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Text("外网地址 $tunnelAddress", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        Text("点击复制", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                                 androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                 Row(
                                     Modifier.fillMaxWidth().clickable(enabled = playerNames.isNotEmpty()) { playersExpanded = !playersExpanded }

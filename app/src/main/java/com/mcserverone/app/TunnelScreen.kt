@@ -132,6 +132,45 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                     )
+                    var tunnels by remember { mutableStateOf<List<TunnelInfo>?>(null) }
+                    var loadingTunnels by remember { mutableStateOf(false) }
+                    OutlinedButton(
+                        onClick = {
+                            loadingTunnels = true
+                            scope.launch {
+                                val r = runCatching { withContext(Dispatchers.IO) { fetchSakuraTunnels(key) } }
+                                loadingTunnels = false
+                                r.onSuccess { tunnels = it; if (it.isEmpty()) AppSnackbar.show("账号下还没有隧道") }
+                                    .onFailure { AppSnackbar.show("获取失败：${it.message}") }
+                            }
+                        },
+                        enabled = key.isNotBlank() && !loadingTunnels && !running, modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (loadingTunnels) "获取中…" else "从账号获取隧道列表") }
+                    tunnels?.forEach { t ->
+                        val picked = t.id.toString() in ids.split(',', '，', ' ').filter { it.isNotBlank() }
+                        androidx.compose.material3.Surface(
+                            onClick = {
+                                val set = ids.split(',', '，', ' ').filter { it.isNotBlank() }.toMutableList()
+                                if (picked) set.remove(t.id.toString()) else set.add(t.id.toString())
+                                ids = set.joinToString(","); prefs.edit().putString(TUNNEL_IDS_PREF, ids).apply()
+                            },
+                            enabled = !running,
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (picked) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${t.name.ifBlank { "隧道" }}  #${t.id}", fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        listOfNotNull(t.type.takeIf { it.isNotBlank() }, t.localPort.takeIf { it.isNotBlank() }?.let { "本地端口 $it" }, t.address).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                androidx.compose.material3.Checkbox(checked = picked, onCheckedChange = null)
+                            }
+                        }
+                    }
                     Text(
                         "在 SakuraFrp 官网的用户信息里获取访问密钥，并创建一条指向 127.0.0.1:25565 的 TCP 隧道，再把隧道 ID 填到这里。访问密钥只保存在本机。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -140,6 +179,27 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
             }
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    var auto by remember { mutableStateOf(prefs.getBoolean(TUNNEL_AUTO_PREF, false)) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("随服务器自动启停", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text("服务器启动时自动连接内网穿透，服务器停止后自动断开", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        androidx.compose.material3.Switch(checked = auto, onCheckedChange = { auto = it; prefs.edit().putBoolean(TUNNEL_AUTO_PREF, it).apply() })
+                    }
+                    androidx.compose.material3.HorizontalDivider()
+                    if (TunnelState.addresses.isNotEmpty()) {
+                        TunnelState.addresses.forEach { addr ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text(addr, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                TextButton(onClick = {
+                                    context.getSystemService(android.content.ClipboardManager::class.java)
+                                        ?.setPrimaryClip(android.content.ClipData.newPlainText("address", addr))
+                                    AppSnackbar.show("已复制")
+                                }) { Text("复制") }
+                            }
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("连接状态", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

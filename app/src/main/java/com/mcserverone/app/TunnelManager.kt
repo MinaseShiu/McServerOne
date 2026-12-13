@@ -24,6 +24,66 @@ import kotlin.concurrent.thread
 internal const val TUNNEL_KEY_PREF = "tunnel_access_key"
 internal const val TUNNEL_IDS_PREF = "tunnel_ids"
 internal const val TUNNEL_URL_PREF = "tunnel_frpc_url"
+internal const val TUNNEL_AUTO_PREF = "tunnel_auto"
+
+/** Starts and stops frpc together with the Minecraft server when the user switched that on. */
+internal object TunnelAuto {
+    @Volatile private var startedByServer = false
+
+    fun canRun(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+        return prefs.getBoolean(TUNNEL_AUTO_PREF, false) && frpcFile(context).canExecute() &&
+            prefs.getString(TUNNEL_KEY_PREF, "").orEmpty().isNotBlank() && prefs.getString(TUNNEL_IDS_PREF, "").orEmpty().isNotBlank()
+    }
+
+    fun onServerStart(context: Context) {
+        if (!canRun(context) || TunnelState.running) return
+        startedByServer = true
+        try { TunnelService.start(context) } catch (e: Exception) { startedByServer = false }
+    }
+
+    fun onServerStop(context: Context) {
+        if (!startedByServer) return
+        startedByServer = false
+        try { TunnelService.stop(context) } catch (_: Exception) {}
+    }
+}
+
+internal data class TunnelInfo(val id: Int, val name: String, val type: String, val localPort: String, val address: String?)
+
+private fun apiGet(path: String, key: String): String {
+    val conn = URL("https://api.natfrp.com/v4$path").openConnection() as HttpURLConnection
+    conn.connectTimeout = 10000; conn.readTimeout = 15000
+    conn.setRequestProperty("Authorization", "Bearer $key")
+    if (conn.responseCode !in 200..299) {
+        val body = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty().take(120)
+        error("HTTP ${conn.responseCode} $body")
+    }
+    return conn.inputStream.bufferedReader().use { it.readText() }
+}
+
+private fun jsonItems(text: String): List<JSONObject> {
+    val root: Any = runCatching { JSONArray(text) }.getOrNull() ?: JSONObject(text)
+    return when (root) {
+        is JSONArray -> (0 until root.length()).mapNotNull { root.optJSONObject(it) }
+        is JSONObject -> root.keys().asSequence().mapNotNull { k -> root.optJSONObject(k)?.also { if (!it.has("id")) it.put("id", k) } }.toList()
+        else -> emptyList()
+    }
+}
+
+/** Best effort: field names follow SakuraFrp's v4 API as far as known; missing fields are simply left blank. */
+internal fun fetchSakuraTunnels(key: String): List<TunnelInfo> {
+    val nodes = runCatching { jsonItems(apiGet("/nodes", key)).associateBy { it.opt("id").toString() } }.getOrDefault(emptyMap())
+    return jsonItems(apiGet("/tunnels", key)).map { t ->
+        val host = nodes[t.opt("node").toString()]?.optString("host").orEmpty()
+        val remote = t.opt("remote")?.toString().orEmpty()
+        TunnelInfo(
+            id = t.optInt("id"), name = t.optString("name"), type = t.optString("type").uppercase(),
+            localPort = t.optString("local_port"),
+            address = if (host.isNotBlank() && remote.matches(Regex("\\d{2,5}"))) "$host:$remote" else null
+        )
+    }
+}
 
 internal fun frpcFile(context: Context): File = File(File(context.filesDir, "frpc"), "frpc")
 
@@ -41,12 +101,16 @@ internal object TunnelState {
     var running by mutableStateOf(false)
     var status by mutableStateOf("未启动")
     val log = mutableStateListOf<String>()
+    val addresses = mutableStateListOf<String>()
     @Volatile var process: Process? = null
     @Volatile var secret: String = ""
 
     fun append(line: String) {
         val clean = if (secret.isNotBlank()) line.replace(secret, "****") else line
+        val found = Regex("([A-Za-z0-9][A-Za-z0-9.-]*\\.[A-Za-z]{2,}:\\d{2,5})").find(clean)?.value
+            ?.takeIf { (clean.contains("成功") || clean.contains("success", true)) && !it.startsWith("127.") }
         android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (found != null && found !in addresses) addresses.add(found)
             log.add(clean)
             while (log.size > 500) log.removeAt(0)
         }
@@ -127,6 +191,7 @@ class TunnelService : Service() {
             return START_NOT_STICKY
         }
         TunnelState.secret = key
+        android.os.Handler(android.os.Looper.getMainLooper()).post { TunnelState.addresses.clear() }
         TunnelState.running = true
         TunnelState.status = "启动中"
         try {
@@ -157,6 +222,7 @@ class TunnelService : Service() {
                 TunnelState.running = false
                 TunnelState.status = "未启动"
                 TunnelState.secret = ""
+                android.os.Handler(android.os.Looper.getMainLooper()).post { TunnelState.addresses.clear() }
                 try { wakeLock?.takeIf { it.isHeld }?.release() } catch (_: Exception) {}
                 wakeLock = null
                 if (!ServerRuntimeState.running) KeepAliveOverlay.hide(this)

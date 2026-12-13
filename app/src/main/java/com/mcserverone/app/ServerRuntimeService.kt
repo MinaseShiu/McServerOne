@@ -459,6 +459,7 @@ class ServerRuntimeService : Service() {
         }
         updateStatus("正在启动 Java 运行环境…", starting = true)
             acquireLocks()
+            TunnelAuto.onServerStart(this)
             // The aarch64 OpenJDK 8 interpreter crashes on Android ("Field too big for insn") when the
             // Parallel/Serial collector is used. G1 avoids that code path, so use it unless the user chose a GC.
             val isJava8 = runtime.name == "jre-8" ||
@@ -567,6 +568,7 @@ class ServerRuntimeService : Service() {
             }
             val wasForced = forceStopRequested
             stopping = false
+            TunnelAuto.onServerStop(this)
             releaseLocks()
             ServerRuntimeState.process = null
             ServerRuntimeState.input = null
