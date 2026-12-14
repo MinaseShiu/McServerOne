@@ -157,6 +157,20 @@ internal fun fetchSakuraTunnels(key: String): List<TunnelInfo> {
     }
 }
 
+/** Result of asking SakuraFrp whether an access key works (it is verified by listing the account's tunnels). */
+internal sealed class KeyCheck {
+    data class Valid(val tunnels: List<TunnelInfo>) : KeyCheck()
+    object Invalid : KeyCheck()
+    data class Failed(val message: String) : KeyCheck()
+}
+
+internal fun checkSakuraKey(key: String): KeyCheck = try {
+    KeyCheck.Valid(fetchSakuraTunnels(key))
+} catch (e: Exception) {
+    val message = (e.message ?: e.javaClass.simpleName).replace(key, "****")
+    if (message.startsWith("HTTP 401") || message.startsWith("HTTP 403")) KeyCheck.Invalid else KeyCheck.Failed(message)
+}
+
 internal fun frpcFile(context: Context): File = File(File(context.filesDir, "frpc"), "frpc")
 
 /**
@@ -368,7 +382,12 @@ class TunnelService : Service() {
         thread(name = "frpc") {
             try {
                 var attempt = 0
-                while (!TunnelState.stopRequested) {
+                // A rejected key can never connect; stop here with a clear message instead of retrying.
+                if (checkSakuraKey(key) === KeyCheck.Invalid) {
+                    TunnelState.append("[内网穿透] SakuraFrp 拒绝了访问密钥（无效或已重置）")
+                    TunnelState.setProblem("访问密钥无效或已被重置，请在内网穿透页重新设置访问密钥。", true)
+                }
+                while (!TunnelState.stopRequested && !TunnelState.fatal) {
                     val startedAt = System.currentTimeMillis()
                     val code = runFrpcOnce(bin, key, ids)
                     if (TunnelState.stopRequested) break

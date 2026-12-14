@@ -76,6 +76,9 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
     var tunnels by remember { mutableStateOf<List<TunnelInfo>?>(null) }
     var loadingTunnels by remember { mutableStateOf(false) }
     var tunnelError by remember { mutableStateOf<String?>(null) }
+    // null = not verified yet, true = SakuraFrp accepted the key, false = rejected
+    var keyValid by remember { mutableStateOf<Boolean?>(null) }
+    var checkId by remember { mutableStateOf(0) }
     var keyDialog by remember { mutableStateOf(false) }
     var auto by remember { mutableStateOf(prefs.getBoolean(TUNNEL_AUTO_PREF, false)) }
     var logFullscreen by remember { mutableStateOf(false) }
@@ -84,7 +87,7 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
     var accountOpen by remember { mutableStateOf(true) }
     val running = TunnelState.running
     val idList = ids.split(',', '，', ' ').filter { it.isNotBlank() }
-    val ready = installed && key.isNotBlank() && idList.isNotEmpty()
+    val ready = installed && key.isNotBlank() && keyValid == true && idList.isNotEmpty()
     // Until everything is configured the page is a checklist; afterwards it becomes the console.
     val consoleMode = ready || running
 
@@ -101,19 +104,30 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
 
     fun refreshTunnels() {
         val k = key
-        if (k.isBlank() || loadingTunnels) return
+        if (k.isBlank()) return
+        val myCheck = ++checkId
         loadingTunnels = true; tunnelError = null
         scope.launch {
-            val r = runCatching { withContext(Dispatchers.IO) { fetchSakuraTunnels(k) } }
+            val result = withContext(Dispatchers.IO) { checkSakuraKey(k) }
+            // A newer check (for example after the key was changed) supersedes this one.
+            if (myCheck != checkId) return@launch
             loadingTunnels = false
-            r.onSuccess { list ->
-                tunnels = list
-                TunnelState.warning = portMismatchWarning(serverPort, list, ids.split(',', '，', ' ').filter { x -> x.isNotBlank() })
-            }.onFailure { e -> tunnelError = (e.message ?: "网络错误").replace(k, "****") }
+            when (result) {
+                is KeyCheck.Valid -> {
+                    keyValid = true
+                    tunnels = result.tunnels
+                    TunnelState.warning = portMismatchWarning(serverPort, result.tunnels, ids.split(',', '，', ' ').filter { x -> x.isNotBlank() })
+                }
+                KeyCheck.Invalid -> { keyValid = false; tunnels = null; tunnelError = "访问密钥无效，请重新设置" }
+                is KeyCheck.Failed -> tunnelError = result.message
+            }
         }
     }
-    // Tunnels are read from the account automatically whenever a key is present.
-    LaunchedEffect(key) { if (key.isNotBlank()) refreshTunnels() else tunnels = null }
+    // Whenever the key changes, forget everything that belonged to the old one, then verify the new key.
+    LaunchedEffect(key) {
+        tunnels = null; tunnelError = null; keyValid = null
+        if (key.isNotBlank()) refreshTunnels() else { checkId++; loadingTunnels = false }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runInstall { importFrpc(context, uri) { progress = it } }
@@ -142,6 +156,7 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                 OutlinedButton(onClick = { openSakuraSite() }) { Text("打开 SakuraFrp 官网") }
             }
             loadingTunnels && list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            keyValid == false -> Text("访问密钥无效，已无法使用。请点右上角“修改”重新输入正确的密钥。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             tunnelError != null && list == null -> Text("读取失败：$tunnelError，点右上角“刷新”重试。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             list != null && list.isEmpty() -> {
                 Text("账号下还没有隧道，先去官网创建一条", fontWeight = FontWeight.SemiBold)
@@ -227,7 +242,7 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
     @Composable
     fun KeySection(step: Int?) {
         SectionCard(
-            title = "访问密钥", summary = if (key.isBlank()) "未设置" else "已设置（已加密保存）", step = step, done = key.isNotBlank(),
+            title = "访问密钥", summary = when { key.isBlank() -> "未设置"; keyValid == false -> "无效，请重新设置"; keyValid == true -> "有效（已加密保存）"; else -> "正在验证…" }, step = step, done = keyValid == true,
             expanded = false, onToggle = {}, expandable = false,
             trailing = { OutlinedButton(onClick = { keyDialog = true }, enabled = !running) { Text(if (key.isBlank()) "设置" else "修改") } }
         ) {}
@@ -241,11 +256,12 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
             badge = if (picked > 0 || tunnels != null) "已选 $picked" + (tunnels?.let { " / 共 ${it.size}" } ?: "") else null,
             summary = when {
                 key.isBlank() -> "设置访问密钥后自动读取"
-                loadingTunnels -> "正在从账号读取…"
+                keyValid == false -> "访问密钥无效"
+                loadingTunnels -> "正在验证并读取…"
                 running -> "运行中不可更改"
                 else -> "勾选要使用的隧道"
             },
-            step = step, done = idList.isNotEmpty(),
+            step = step, done = keyValid == true && idList.isNotEmpty(),
             expanded = tunnelsOpen, onToggle = { tunnelsOpen = !tunnelsOpen },
             contentKey = tunnels?.size,
             trailing = { TextButton(onClick = { refreshTunnels() }, enabled = key.isNotBlank() && !loadingTunnels) { Text("刷新") } }
@@ -262,11 +278,12 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
             badge = if (idList.isNotEmpty() || tunnels != null) "已选 ${idList.size}" + (tunnels?.let { " / 共 ${it.size}" } ?: "") else null,
             summary = when {
                 key.isBlank() -> "先设置访问密钥"
-                loadingTunnels -> "正在从账号读取隧道…"
+                keyValid == false -> "访问密钥无效，请重新设置"
+                loadingTunnels -> "正在验证访问密钥…"
                 idList.isEmpty() -> "勾选要使用的隧道"
-                else -> "已设置访问密钥"
+                else -> "访问密钥有效"
             },
-            step = step, done = key.isNotBlank() && idList.isNotEmpty(),
+            step = step, done = key.isNotBlank() && keyValid == true && idList.isNotEmpty(),
             expanded = accountOpen, onToggle = { accountOpen = !accountOpen },
             contentKey = tunnels?.size,
             trailing = {
@@ -358,27 +375,50 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
 
     if (keyDialog) {
         var draft by remember { mutableStateOf(key) }
+        var verifying by remember { mutableStateOf(false) }
+        var dialogError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
-            onDismissRequest = { keyDialog = false },
+            onDismissRequest = { if (!verifying) keyDialog = false },
             title = { Text("访问密钥") },
             text = {
-                OutlinedTextField(
-                    value = draft, onValueChange = { draft = it.trim() },
-                    singleLine = true,
-                    label = { Text("SakuraFrp 访问密钥") },
-                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "隐藏" else "显示") } },
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = draft, onValueChange = { draft = it.trim(); dialogError = null },
+                        singleLine = true, enabled = !verifying,
+                        label = { Text("SakuraFrp 访问密钥") },
+                        isError = dialogError != null,
+                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "隐藏" else "显示") } },
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    if (verifying) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    dialogError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (saveTunnelKey(prefs, draft)) key = draft
-                    else AppSnackbar.show("无法用系统密钥库加密保存访问密钥，本次不会保存")
-                    keyDialog = false
-                }) { Text("保存") }
+                TextButton(enabled = !verifying, onClick = {
+                    if (draft.isBlank()) {
+                        saveTunnelKey(prefs, "")
+                        key = ""
+                        keyDialog = false
+                    } else {
+                        verifying = true; dialogError = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { checkSakuraKey(draft) }
+                            verifying = false
+                            when (result) {
+                                is KeyCheck.Valid -> {
+                                    if (saveTunnelKey(prefs, draft)) { key = draft; keyDialog = false }
+                                    else dialogError = "无法用系统密钥库加密保存访问密钥，本次不会保存"
+                                }
+                                KeyCheck.Invalid -> dialogError = "访问密钥无效，请检查后重新输入"
+                                is KeyCheck.Failed -> dialogError = "暂时无法验证（${result.message}），请检查网络后重试"
+                            }
+                        }
+                    }
+                }) { Text(if (verifying) "验证中…" else "保存") }
             },
-            dismissButton = { TextButton(onClick = { keyDialog = false }) { Text("取消") } }
+            dismissButton = { TextButton(enabled = !verifying, onClick = { keyDialog = false }) { Text("取消") } }
         )
     }
 
