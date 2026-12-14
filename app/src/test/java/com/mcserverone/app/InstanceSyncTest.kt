@@ -68,7 +68,7 @@ class InstanceSyncTest {
     }
 
     @Test
-    fun respectsFiveInstanceLimitForExternalFolders() {
+    fun importsAllExternalFoldersWithoutInstanceLimit() {
         val folders = (1..7).map { "folder-$it" }.toSet()
         val result = reconcileInstances(
             currentIds = emptyList(),
@@ -77,8 +77,14 @@ class InstanceSyncTest {
             folderForId = { it }
         )
 
-        assertEquals(MAX_SERVER_INSTANCES, result.instances.size)
-        assertEquals(2, result.ignoredFolderCount)
+        assertEquals(7, result.instances.size)
         assertEquals("server-001", result.selectedId)
+        assertEquals("folder-7", result.instances.first { it.id == "server-007" }.folderName)
+    }
+
+    @Test
+    fun allocatesIdsBeyondThreeDigits() {
+        val allocated = (1..999).map { "server-" + it.toString().padStart(3, '0') }.toSet()
+        assertEquals("server-1000", nextAvailableServerInstanceId(allocated))
     }
 }

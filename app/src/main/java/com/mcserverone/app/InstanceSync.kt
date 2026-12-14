@@ -1,7 +1,5 @@
 package com.mcserverone.app
 
-internal const val MAX_SERVER_INSTANCES = 5
-
 internal data class SyncedInstance(
     val id: String,
     val folderName: String
@@ -11,9 +9,17 @@ internal data class InstanceSyncResult(
     val instances: List<SyncedInstance>,
     val selectedId: String?,
     val removedIds: Set<String>,
-    val addedIds: Set<String>,
-    val ignoredFolderCount: Int
+    val addedIds: Set<String>
 )
+
+internal fun nextAvailableServerInstanceId(allocatedIds: Set<String>): String {
+    var number = 1L
+    while (true) {
+        val candidate = "server-" + number.toString().padStart(3, '0')
+        if (candidate !in allocatedIds) return candidate
+        number++
+    }
+}
 
 /**
  * Reconciles the app's saved instance IDs with the folders that really exist in SAF storage.
@@ -41,20 +47,8 @@ internal fun reconcileInstances(
         .filter { it !in survivingFolders }
         .sorted()
 
-    var ignored = 0
     for (folder in newFolders) {
-        if (result.size >= MAX_SERVER_INSTANCES) {
-            ignored++
-            continue
-        }
-        val nextNumber = (1..999).firstOrNull { number ->
-            ("server-" + number.toString().padStart(3, '0')) !in allocatedIds
-        }
-        if (nextNumber == null) {
-            ignored++
-            continue
-        }
-        val newId = "server-" + nextNumber.toString().padStart(3, '0')
+        val newId = nextAvailableServerInstanceId(allocatedIds)
         allocatedIds.add(newId)
         result.add(SyncedInstance(newId, folder))
     }
@@ -80,7 +74,6 @@ internal fun reconcileInstances(
         instances = ordered,
         selectedId = activeId,
         removedIds = removed,
-        addedIds = added,
-        ignoredFolderCount = ignored
+        addedIds = added
     )
 }

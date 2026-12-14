@@ -399,7 +399,7 @@ private fun MCServerOneHome(
     val javaInstallMessages = remember { androidx.compose.runtime.mutableStateMapOf<Int, String>() }
     var selectedJavaSource by remember { mutableStateOf(preferences.getString("java_download_source", "auto") ?: "auto") }
     var instanceIds by remember {
-        mutableStateOf((preferences.getStringSet("instance_ids", emptySet()) ?: emptySet()).toList().sorted().take(MAX_SERVER_INSTANCES).also {
+        mutableStateOf((preferences.getStringSet("instance_ids", emptySet()) ?: emptySet()).toList().sorted().also {
             preferences.edit().putStringSet("instance_ids", it.toSet()).apply()
         })
     }
@@ -426,9 +426,18 @@ private fun MCServerOneHome(
     var showServerActionsMenu by remember { mutableStateOf(false) }
     var isDeleteSelectionMode by remember { mutableStateOf(false) }
     var favoriteIds by remember { mutableStateOf(preferences.getStringSet("favorite_instances", emptySet()).orEmpty().toSet()) }
+    fun clearFavoriteInstances(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val updatedFavorites = favoriteIds - ids.toSet()
+        if (updatedFavorites != favoriteIds) {
+            favoriteIds = updatedFavorites
+            preferences.edit().putStringSet("favorite_instances", updatedFavorites).apply()
+        }
+    }
     var selectedDeleteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var isCheckingDirectory by remember { mutableStateOf(false) }
+    var isDeletingInstances by remember { mutableStateOf(false) }
     var createInstanceDialog by remember { mutableStateOf(false) }
     var deleteInstanceDialog by remember { mutableStateOf(false) }
     var newInstanceName by remember { mutableStateOf("") }
@@ -696,6 +705,7 @@ private fun MCServerOneHome(
                                 actualFolders = actualFolders
                             ) { id -> preferences.getString("instance_folder_$id", id) ?: id }
 
+                            clearFavoriteInstances(sync.removedIds)
                             sync.removedIds.forEach { id ->
                                 ServerRuntimeState.clearInstanceState(id)
                                 preferences.edit().remove("instance_name_$id")
@@ -735,7 +745,7 @@ private fun MCServerOneHome(
                                     append("已同步外部实例文件夹")
                                     if (sync.removedIds.isNotEmpty()) append("：移除 ${sync.removedIds.size} 个")
                                     if (sync.addedIds.isNotEmpty()) append("，发现 ${sync.addedIds.size} 个新实例")
-                                    if (sync.ignoredFolderCount > 0) append("；超出 5 个上限的文件夹未导入")
+
                                 }
                             }
                             if (isRestoringStorage) {
@@ -1001,7 +1011,6 @@ private fun MCServerOneHome(
                                 ?.filter { it.isDirectory }
                                 ?.mapNotNull { it.name }
                                 ?.sorted()
-                                ?.take(MAX_SERVER_INSTANCES)
                                 .orEmpty()
                         }
                         val previousIds = preferences.getStringSet("instance_ids", emptySet()).orEmpty().toList()
@@ -1013,6 +1022,7 @@ private fun MCServerOneHome(
                         ) { id ->
                             preferences.getString("instance_folder_$id", id) ?: id
                         }
+                        clearFavoriteInstances(sync.removedIds)
                         sync.removedIds.forEach { id ->
                             preferences.edit().remove("instance_name_$id")
                                 .remove("instance_folder_$id").apply()
@@ -2266,7 +2276,7 @@ private fun MCServerOneHome(
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     IconButton(
                         onClick = { newInstanceName = ""; createInstanceDialog = true },
-                        enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && instanceIds.size < MAX_SERVER_INSTANCES
+                        enabled = isReady && !isCheckingDirectory && !homeDownloadBusy
                     ) {
                         androidx.compose.material3.Icon(Icons.Filled.Add, contentDescription = "创建实例")
                     }
@@ -2926,19 +2936,18 @@ private fun MCServerOneHome(
                     val cleanName = newInstanceName.trim()
                     if (cleanName.isBlank() || cleanName == "." || cleanName == ".." || cleanName.contains("/") || cleanName.contains("\\\\")) Toast.makeText(context, "名称不能为空，也不能包含 / 或 \\", Toast.LENGTH_LONG).show()
                     else if (instanceIds.any { (preferences.getString("instance_name_$it", it) ?: it).equals(cleanName, true) }) Toast.makeText(context, "实例名称不能与其他实例重复", Toast.LENGTH_SHORT).show()
-                    else if (instanceIds.size >= 5) { Toast.makeText(context, "最多只能创建 5 个实例", Toast.LENGTH_SHORT).show(); createInstanceDialog = false }
                     else if (selectedTreeUri == null) { Toast.makeText(context, "请先选择服务器保存位置", Toast.LENGTH_SHORT).show(); createInstanceDialog = false }
                     else {
-                        val nextNumber = (1..999).firstOrNull { n -> ("server-" + n.toString().padStart(3, '0')) !in instanceIds }
-                        if (nextNumber == null) Toast.makeText(context, "无法分配实例编号", Toast.LENGTH_SHORT).show() else {
-                            val newId = "server-" + nextNumber.toString().padStart(3, '0')
-                            createInstanceDialog = false
-                            scope.launch {
+                        val newId = nextAvailableServerInstanceId(instanceIds.toSet())
+                        createInstanceDialog = false
+                        scope.launch {
                                 isCheckingDirectory = true
                                 try {
                                     withContext(Dispatchers.IO) { createServerSkeleton(context, selectedTreeUri!!, newId, cleanName, newId) }
                                     val updated = (instanceIds + newId).sorted()
                                     instanceIds = updated
+                                    // Instance numbers may be reused after deletion; do not inherit stale favorites.
+                                    clearFavoriteInstances(listOf(newId))
                                     // A running/starting server keeps the home selection; the new instance is
                                     // only the target of the downloads page.
                                     val serverBusy = ServerRuntimeState.running || ServerRuntimeState.starting
@@ -2961,9 +2970,8 @@ private fun MCServerOneHome(
                                     selectedTab = "downloads"
                                     hasServerJar = false
                                     Toast.makeText(context, "已创建实例：" + cleanName, Toast.LENGTH_SHORT).show()
-                                } catch (error: Exception) { status = "创建实例失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
-                                finally { isCheckingDirectory = false }
-                            }
+                            } catch (error: Exception) { status = "创建实例失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
+                            finally { isCheckingDirectory = false }
                         }
                     }
                 }) { Text("创建") } },
@@ -3092,10 +3100,12 @@ private fun MCServerOneHome(
                             } else if ((ServerRuntimeState.activeInstanceId ?: selectedInstanceId) in selectedDeleteIds && (ServerRuntimeState.running || ServerRuntimeState.starting)) {
                                 Toast.makeText(context, "请先停止当前运行中的服务器，再删除实例", Toast.LENGTH_LONG).show()
                             } else {
+                                isDeletingInstances = true
                                 scope.launch {
                                     isCheckingDirectory = true
                                     try {
                                         withContext(Dispatchers.IO) { targets.forEach { id -> deleteServerInstance(context, tree, id) } }
+                                        clearFavoriteInstances(targets)
                                         val remaining = instanceIds.filterNot { it in targets }
                                         val nextId = if (selectedInstanceId in targets) remaining.firstOrNull().orEmpty() else selectedInstanceId
                                         targets.forEach { id ->
@@ -3117,7 +3127,10 @@ private fun MCServerOneHome(
                                     } catch (error: Exception) {
                                         status = "批量删除失败：${error.message ?: "存储错误"}"
                                         Toast.makeText(context, status, Toast.LENGTH_LONG).show()
-                                    } finally { isCheckingDirectory = false }
+                                    } finally {
+                                        isCheckingDirectory = false
+                                        isDeletingInstances = false
+                                    }
                                 }
                             }
                         },
@@ -3135,11 +3148,14 @@ private fun MCServerOneHome(
                 confirmButton = { Button(onClick = {
                     deleteInstanceDialog = false
                     val tree = selectedTreeUri
-                    if (tree == null) Toast.makeText(context, "请先选择保存位置", Toast.LENGTH_SHORT).show() else scope.launch {
-                        isCheckingDirectory = true
+                    if (tree == null) Toast.makeText(context, "请先选择保存位置", Toast.LENGTH_SHORT).show() else {
+                        isDeletingInstances = true
+                        scope.launch {
+                            isCheckingDirectory = true
                         try {
                             withContext(Dispatchers.IO) { deleteServerInstance(context, tree, selectedInstanceId) }
                             val removedId = selectedInstanceId
+                            clearFavoriteInstances(listOf(removedId))
                             ServerRuntimeState.clearInstanceState(removedId)
                             val oldIndex = instanceIds.indexOf(removedId)
                             val remaining = instanceIds.filterNot { it == removedId }
@@ -3157,12 +3173,50 @@ private fun MCServerOneHome(
                             status = "实例 " + removedId + " 已删除。"
                             Toast.makeText(context, "实例已删除", Toast.LENGTH_SHORT).show()
                         } catch (error: Exception) { status = "删除失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
-                        finally { isCheckingDirectory = false }
+                            finally {
+                                isCheckingDirectory = false
+                                isDeletingInstances = false
+                            }
+                        }
                     }
                 }) { Text("确认删除") } },
                 dismissButton = { OutlinedButton(onClick = { deleteInstanceDialog = false }) { Text("取消") } }
             )
         }
+        if (isDeletingInstances) {
+            Dialog(
+                onDismissRequest = {},
+                properties = DialogProperties(
+                    dismissOnBackPress = false,
+                    dismissOnClickOutside = false
+                )
+            ) {
+                Surface(
+                    modifier = Modifier.width(280.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp),
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(32.dp),
+                            strokeWidth = 3.dp
+                        )
+                        Text("正在删除服务器实例…", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "请勿关闭应用或进行其他操作",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
 
     }
     }
