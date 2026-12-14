@@ -21,6 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.layout.Spacer
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -77,6 +81,7 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
     var logFullscreen by remember { mutableStateOf(false) }
     var frpcOpen by remember { mutableStateOf(!installed) }
     var tunnelsOpen by remember { mutableStateOf(ids.isBlank()) }
+    var accountOpen by remember { mutableStateOf(true) }
     val running = TunnelState.running
     val idList = ids.split(',', '，', ' ').filter { it.isNotBlank() }
     val ready = installed && key.isNotBlank() && idList.isNotEmpty()
@@ -112,6 +117,73 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runInstall { importFrpc(context, uri) { progress = it } }
+    }
+
+    fun openSakuraSite() {
+        runCatching {
+            context.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.natfrp.com/"))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure { AppSnackbar.show("无法打开浏览器，请手动访问 www.natfrp.com") }
+    }
+
+    // Shared by the console-mode tunnel card and the setup-mode account card.
+    @Composable
+    fun TunnelListBody() {
+        val list = tunnels
+        when {
+            key.isBlank() -> {
+                Text("如何获取访问密钥", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "1. 点下面的按钮打开 SakuraFrp 官网并登录\n2. 在“用户信息”里找到“访问密钥”并复制\n3. 回到这里，点右上角“设置”粘贴。保存后隧道会自动读取，密钥经系统密钥库加密，只保存在本机。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = { openSakuraSite() }) { Text("打开 SakuraFrp 官网") }
+            }
+            loadingTunnels && list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            tunnelError != null && list == null -> Text("读取失败：$tunnelError，点右上角“刷新”重试。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            list != null && list.isEmpty() -> {
+                Text("账号下还没有隧道，先去官网创建一条", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "在官网的隧道页面新建隧道：类型选 TCP，本地地址填 127.0.0.1，本地端口填 ${serverPort ?: 25565}（当前服务器的 server-port），节点任选一个可用的。创建后回到这里点“刷新”，再勾选它。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = { openSakuraSite() }) { Text("打开 SakuraFrp 官网") }
+            }
+        }
+        list?.forEach { t ->
+            val isPicked = t.id.toString() in idList
+            val mismatch = serverPort != null && t.localPort.toIntOrNull()?.let { it != serverPort } == true
+            androidx.compose.material3.Surface(
+                onClick = {
+                    val set = idList.toMutableList()
+                    if (isPicked) set.remove(t.id.toString()) else set.add(t.id.toString())
+                    ids = set.joinToString(","); prefs.edit().putString(TUNNEL_IDS_PREF, ids).apply()
+                    TunnelState.warning = portMismatchWarning(serverPort, tunnels.orEmpty(), set)
+                },
+                enabled = !running,
+                shape = RoundedCornerShape(14.dp),
+                color = if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${t.name.ifBlank { "隧道" }}  #${t.id}", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            listOfNotNull(
+                                t.type.takeIf { it.isNotBlank() },
+                                t.localPort.takeIf { it.isNotBlank() }?.let { "本地端口 $it" },
+                                t.address
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (mismatch) Text("本地端口与服务器端口 $serverPort 不一致", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    androidx.compose.material3.Checkbox(checked = isPicked, onCheckedChange = null)
+                }
+            }
+        }
     }
 
     @Composable
@@ -175,50 +247,34 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
             },
             step = step, done = idList.isNotEmpty(),
             expanded = tunnelsOpen, onToggle = { tunnelsOpen = !tunnelsOpen },
+            contentKey = tunnels?.size,
             trailing = { TextButton(onClick = { refreshTunnels() }, enabled = key.isNotBlank() && !loadingTunnels) { Text("刷新") } }
         ) {
-            val list = tunnels
-            when {
-                key.isBlank() -> Text("请先设置访问密钥。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                loadingTunnels && list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                tunnelError != null && list == null -> Text("读取失败：$tunnelError，点右上角“刷新”重试。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                list != null && list.isEmpty() -> Text(
-                    "账号下还没有隧道。请到 SakuraFrp 官网创建一条指向 127.0.0.1:${serverPort ?: 25565} 的 TCP 隧道（本地端口要和服务器的 server-port 一致），再回来刷新。",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            TunnelListBody()
+        }
+    }
+
+    // Setup mode: key and tunnels are one step, because tunnels can only be read once a key exists.
+    @Composable
+    fun AccountSection(step: Int) {
+        SectionCard(
+            title = "账号与隧道",
+            badge = if (idList.isNotEmpty() || tunnels != null) "已选 ${idList.size}" + (tunnels?.let { " / 共 ${it.size}" } ?: "") else null,
+            summary = when {
+                key.isBlank() -> "先设置访问密钥"
+                loadingTunnels -> "正在从账号读取隧道…"
+                idList.isEmpty() -> "勾选要使用的隧道"
+                else -> "已设置访问密钥"
+            },
+            step = step, done = key.isNotBlank() && idList.isNotEmpty(),
+            expanded = accountOpen, onToggle = { accountOpen = !accountOpen },
+            contentKey = tunnels?.size,
+            trailing = {
+                if (key.isNotBlank()) TextButton(onClick = { refreshTunnels() }, enabled = !loadingTunnels) { Text("刷新") }
+                OutlinedButton(onClick = { keyDialog = true }, enabled = !running) { Text(if (key.isBlank()) "设置" else "修改") }
             }
-            list?.forEach { t ->
-                val isPicked = t.id.toString() in idList
-                val mismatch = serverPort != null && t.localPort.toIntOrNull()?.let { it != serverPort } == true
-                androidx.compose.material3.Surface(
-                    onClick = {
-                        val set = idList.toMutableList()
-                        if (isPicked) set.remove(t.id.toString()) else set.add(t.id.toString())
-                        ids = set.joinToString(","); prefs.edit().putString(TUNNEL_IDS_PREF, ids).apply()
-                        TunnelState.warning = portMismatchWarning(serverPort, tunnels.orEmpty(), set)
-                    },
-                    enabled = !running,
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${t.name.ifBlank { "隧道" }}  #${t.id}", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                listOfNotNull(
-                                    t.type.takeIf { it.isNotBlank() },
-                                    t.localPort.takeIf { it.isNotBlank() }?.let { "本地端口 $it" },
-                                    t.address
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (mismatch) Text("本地端口与服务器端口 $serverPort 不一致", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        }
-                        androidx.compose.material3.Checkbox(checked = isPicked, onCheckedChange = null)
-                    }
-                }
-            }
+        ) {
+            TunnelListBody()
         }
     }
 
@@ -227,17 +283,10 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
             Text("内网穿透", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (consoleMode) "通过 SakuraFrp 让朋友从外网连接你的服务器" else "完成下面 3 步就能使用",
+                    if (consoleMode) "通过 SakuraFrp 让朋友从外网连接你的服务器" else "完成下面 2 步就能使用",
                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                TextButton(onClick = {
-                    runCatching {
-                        context.startActivity(
-                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.natfrp.com/"))
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }.onFailure { AppSnackbar.show("无法打开浏览器，请手动访问 www.natfrp.com") }
-                }) { Text("SakuraFrp 官网") }
+                TextButton(onClick = { openSakuraSite() }) { Text("SakuraFrp 官网") }
             }
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -301,9 +350,9 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                 FrpcSection(null)
             } else {
                 FrpcSection(1)
-                KeySection(2)
-                TunnelSection(3)
+                AccountSection(2)
             }
+            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -355,6 +404,7 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
 }
 
 /** A card with a numbered/checked header that can fold its content away. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SectionCard(
     title: String,
@@ -365,10 +415,18 @@ private fun SectionCard(
     onToggle: () -> Unit,
     badge: String? = null,
     expandable: Boolean = true,
+    contentKey: Any? = null,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    val requester = remember { BringIntoViewRequester() }
+    var firstPass by remember { mutableStateOf(true) }
+    // Scroll the card fully into view after it opens, and again when its content (the tunnel list) arrives.
+    LaunchedEffect(expanded, contentKey) {
+        if (firstPass) { firstPass = false; return@LaunchedEffect }
+        if (expanded && expandable) { delay(320); requester.bringIntoView() }
+    }
+    Card(Modifier.fillMaxWidth().bringIntoViewRequester(requester), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column {
             Row(
                 Modifier.fillMaxWidth()
