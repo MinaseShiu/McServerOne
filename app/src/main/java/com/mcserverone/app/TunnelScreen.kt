@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -68,7 +69,19 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
     var installed by remember { mutableStateOf(frpcFile(context).let { it.isFile && it.canExecute() }) }
     var working by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(-1f) }
+    var tunnels by remember { mutableStateOf<List<TunnelInfo>?>(null) }
+    var loadingTunnels by remember { mutableStateOf(false) }
+    var tunnelError by remember { mutableStateOf<String?>(null) }
+    var keyDialog by remember { mutableStateOf(false) }
+    var auto by remember { mutableStateOf(prefs.getBoolean(TUNNEL_AUTO_PREF, false)) }
+    var logFullscreen by remember { mutableStateOf(false) }
+    var frpcOpen by remember { mutableStateOf(!installed) }
+    var tunnelsOpen by remember { mutableStateOf(ids.isBlank()) }
     val running = TunnelState.running
+    val idList = ids.split(',', '，', ' ').filter { it.isNotBlank() }
+    val ready = installed && key.isNotBlank() && idList.isNotEmpty()
+    // Until everything is configured the page is a checklist; afterwards it becomes the console.
+    val consoleMode = ready || running
 
     fun runInstall(block: suspend () -> String) {
         if (working) return
@@ -81,15 +94,142 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
         }
     }
 
+    fun refreshTunnels() {
+        val k = key
+        if (k.isBlank() || loadingTunnels) return
+        loadingTunnels = true; tunnelError = null
+        scope.launch {
+            val r = runCatching { withContext(Dispatchers.IO) { fetchSakuraTunnels(k) } }
+            loadingTunnels = false
+            r.onSuccess { list ->
+                tunnels = list
+                TunnelState.warning = portMismatchWarning(serverPort, list, ids.split(',', '，', ' ').filter { x -> x.isNotBlank() })
+            }.onFailure { e -> tunnelError = (e.message ?: "网络错误").replace(k, "****") }
+        }
+    }
+    // Tunnels are read from the account automatically whenever a key is present.
+    LaunchedEffect(key) { if (key.isNotBlank()) refreshTunnels() else tunnels = null }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runInstall { importFrpc(context, uri) { progress = it } }
+    }
+
+    @Composable
+    fun FrpcSection(step: Int?) {
+        SectionCard(
+            title = "客户端（frpc）", summary = if (installed) "已就绪" else "未安装", step = step, done = installed,
+            expanded = frpcOpen, onToggle = { frpcOpen = !frpcOpen }
+        ) {
+            Text(
+                if (installed) "可以重新下载或导入新的文件。" else "可以自动下载，也可以导入你自己下载的 ARM64 frpc 文件。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = url, onValueChange = { url = it; prefs.edit().putString(TUNNEL_URL_PREF, it.trim()).apply() },
+                singleLine = true, enabled = !working && !running,
+                label = { Text("下载链接（留空则自动查找）") },
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+            )
+            if (working) {
+                if (progress in 0f..1f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                else LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = {
+                    runInstall {
+                        val manual = url.trim()
+                        val found = if (manual.isBlank()) findSakuraFrpcUrl() ?: error("没有自动找到下载地址，请手动填写链接或导入文件") else manual to true
+                        val version = downloadFrpc(context, found.first) { progress = it }
+                        // Only the Linux build was on offer: it passed the ELF check and a test run, but say so.
+                        if (found.second) version else "$version（Linux 通用版，已通过运行自检）"
+                    }
+                }, enabled = !working && !running, modifier = Modifier.weight(1f)) { Text(if (installed) "重新下载" else "下载") }
+                OutlinedButton(
+                    onClick = { picker.launch(arrayOf("*/*")) },
+                    enabled = !working && !running, modifier = Modifier.weight(1f)
+                ) { Text("导入文件") }
+            }
+        }
+    }
+
+    @Composable
+    fun KeySection(step: Int?) {
+        SectionCard(
+            title = "访问密钥", summary = if (key.isBlank()) "未设置" else "已设置（已加密保存）", step = step, done = key.isNotBlank(),
+            expanded = false, onToggle = {}, expandable = false,
+            trailing = { OutlinedButton(onClick = { keyDialog = true }, enabled = !running) { Text(if (key.isBlank()) "设置" else "修改") } }
+        ) {}
+    }
+
+    @Composable
+    fun TunnelSection(step: Int?) {
+        val picked = idList.size
+        SectionCard(
+            title = "隧道",
+            badge = if (picked > 0 || tunnels != null) "已选 $picked" + (tunnels?.let { " / 共 ${it.size}" } ?: "") else null,
+            summary = when {
+                key.isBlank() -> "设置访问密钥后自动读取"
+                loadingTunnels -> "正在从账号读取…"
+                running -> "运行中不可更改"
+                else -> "勾选要使用的隧道"
+            },
+            step = step, done = idList.isNotEmpty(),
+            expanded = tunnelsOpen, onToggle = { tunnelsOpen = !tunnelsOpen },
+            trailing = { TextButton(onClick = { refreshTunnels() }, enabled = key.isNotBlank() && !loadingTunnels) { Text("刷新") } }
+        ) {
+            val list = tunnels
+            when {
+                key.isBlank() -> Text("请先设置访问密钥。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                loadingTunnels && list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                tunnelError != null && list == null -> Text("读取失败：$tunnelError，点右上角“刷新”重试。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                list != null && list.isEmpty() -> Text(
+                    "账号下还没有隧道。请到 SakuraFrp 官网创建一条指向 127.0.0.1:${serverPort ?: 25565} 的 TCP 隧道（本地端口要和服务器的 server-port 一致），再回来刷新。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            list?.forEach { t ->
+                val isPicked = t.id.toString() in idList
+                val mismatch = serverPort != null && t.localPort.toIntOrNull()?.let { it != serverPort } == true
+                androidx.compose.material3.Surface(
+                    onClick = {
+                        val set = idList.toMutableList()
+                        if (isPicked) set.remove(t.id.toString()) else set.add(t.id.toString())
+                        ids = set.joinToString(","); prefs.edit().putString(TUNNEL_IDS_PREF, ids).apply()
+                        TunnelState.warning = portMismatchWarning(serverPort, tunnels.orEmpty(), set)
+                    },
+                    enabled = !running,
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${t.name.ifBlank { "隧道" }}  #${t.id}", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                listOfNotNull(
+                                    t.type.takeIf { it.isNotBlank() },
+                                    t.localPort.takeIf { it.isNotBlank() }?.let { "本地端口 $it" },
+                                    t.address
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (mismatch) Text("本地端口与服务器端口 $serverPort 不一致", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        androidx.compose.material3.Checkbox(checked = isPicked, onCheckedChange = null)
+                    }
+                }
+            }
+        }
     }
 
     Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("内网穿透", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("通过 SakuraFrp 让朋友从外网连接你的服务器", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (consoleMode) "通过 SakuraFrp 让朋友从外网连接你的服务器" else "完成下面 3 步就能使用",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 TextButton(onClick = {
                     runCatching {
                         context.startActivity(
@@ -100,7 +240,7 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                 }) { Text("SakuraFrp 官网") }
             }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TunnelState.warning?.let { warning ->
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -115,158 +255,37 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                         Text("连接出现问题", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
                         Text(problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!running) Button(
-                                onClick = { TunnelService.start(context) },
-                                enabled = installed && key.isNotBlank() && ids.isNotBlank()
-                            ) { Text("重试") }
+                            if (!running) Button(onClick = { TunnelService.start(context) }, enabled = ready) { Text("重试") }
                             OutlinedButton(onClick = { TunnelState.setProblem(null) }) { Text("忽略") }
                         }
                     }
                 }
             }
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("客户端（frpc）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (installed) "已安装" else "未安装。可以自动下载，也可以导入你自己下载的 ARM64 frpc 文件。",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = url, onValueChange = { url = it; prefs.edit().putString(TUNNEL_URL_PREF, it.trim()).apply() },
-                        singleLine = true, enabled = !working && !running,
-                        label = { Text("下载链接（留空则自动查找）") },
-                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
-                    )
-                    if (working) {
-                        if (progress in 0f..1f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                        else LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = {
-                            runInstall {
-                                val manual = url.trim()
-                                val found = if (manual.isBlank()) findSakuraFrpcUrl() ?: error("没有自动找到下载地址，请手动填写链接或导入文件") else manual to true
-                                val version = downloadFrpc(context, found.first) { progress = it }
-                                // Only the Linux build was on offer: it passed the ELF check and a test run, but say so.
-                                if (found.second) version else "$version（Linux 通用版，已通过运行自检）"
+            if (consoleMode) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("连接状态", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(TunnelState.status, color = if (TunnelState.status == "已连接") Color(0xFF2E9E5B) else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        }, enabled = !working && !running, modifier = Modifier.weight(1f)) { Text(if (installed) "重新下载" else "下载") }
-                        OutlinedButton(
-                            onClick = { picker.launch(arrayOf("*/*")) },
-                            enabled = !working && !running, modifier = Modifier.weight(1f)
-                        ) { Text("导入文件") }
-                    }
-                }
-            }
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("账号与隧道", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    var keyDialog by remember { mutableStateOf(false) }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("访问密钥", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                if (key.isBlank()) "未设置" else "已设置（已加密保存）",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        OutlinedButton(onClick = { keyDialog = true }, enabled = !running) { Text(if (key.isBlank()) "设置" else "修改") }
-                    }
-                    if (keyDialog) {
-                        var draft by remember { mutableStateOf(key) }
-                        AlertDialog(
-                            onDismissRequest = { keyDialog = false },
-                            title = { Text("访问密钥") },
-                            text = {
-                                OutlinedTextField(
-                                    value = draft, onValueChange = { draft = it.trim() },
-                                    singleLine = true,
-                                    label = { Text("SakuraFrp 访问密钥") },
-                                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                                    trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "隐藏" else "显示") } },
-                                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                            Button(
+                                onClick = { if (running) TunnelService.stop(context) else TunnelService.start(context) },
+                                enabled = running || (ready && !working),
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = if (running) MaterialTheme.colorScheme.error else Color(0xFF2E9E5B), contentColor = Color.White
                                 )
-                            },
-                            confirmButton = {
-                                TextButton(onClick = {
-                                    if (saveTunnelKey(prefs, draft)) key = draft
-                                    else AppSnackbar.show("无法用系统密钥库加密保存访问密钥，本次不会保存")
-                                    keyDialog = false
-                                }) { Text("保存") }
-                            },
-                            dismissButton = { TextButton(onClick = { keyDialog = false }) { Text("取消") } }
-                        )
-                    }
-                    OutlinedTextField(
-                        value = ids, onValueChange = { ids = it.filter { c -> c.isDigit() || c == ',' || c == '，' || c == ' ' }; prefs.edit().putString(TUNNEL_IDS_PREF, ids).apply() },
-                        singleLine = true, enabled = !running,
-                        label = { Text("隧道 ID（多个用逗号隔开）") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
-                    )
-                    var tunnels by remember { mutableStateOf<List<TunnelInfo>?>(null) }
-                    var loadingTunnels by remember { mutableStateOf(false) }
-                    OutlinedButton(
-                        onClick = {
-                            loadingTunnels = true
-                            scope.launch {
-                                val r = runCatching { withContext(Dispatchers.IO) { fetchSakuraTunnels(key) } }
-                                loadingTunnels = false
-                                r.onSuccess {
-                                    tunnels = it
-                                    if (it.isEmpty()) AppSnackbar.show("账号下还没有隧道")
-                                    TunnelState.warning = portMismatchWarning(serverPort, it, ids.split(',', '，', ' ').filter { x -> x.isNotBlank() })
-                                }.onFailure { e -> AppSnackbar.show("获取失败：" + (e.message ?: "").replace(key, "****")) }
-                            }
-                        },
-                        enabled = key.isNotBlank() && !loadingTunnels && !running, modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (loadingTunnels) "获取中…" else "从账号获取隧道列表") }
-                    tunnels?.forEach { t ->
-                        val picked = t.id.toString() in ids.split(',', '，', ' ').filter { it.isNotBlank() }
-                        androidx.compose.material3.Surface(
-                            onClick = {
-                                val set = ids.split(',', '，', ' ').filter { it.isNotBlank() }.toMutableList()
-                                if (picked) set.remove(t.id.toString()) else set.add(t.id.toString())
-                                ids = set.joinToString(","); prefs.edit().putString(TUNNEL_IDS_PREF, ids).apply()
-                            },
-                            enabled = !running,
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (picked) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(Modifier.padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("${t.name.ifBlank { "隧道" }}  #${t.id}", fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        listOfNotNull(t.type.takeIf { it.isNotBlank() }, t.localPort.takeIf { it.isNotBlank() }?.let { "本地端口 $it" + if (serverPort != null && it.toIntOrNull() != null && it.toInt() != serverPort) "（与服务器端口 $serverPort 不一致）" else "" }, t.address).joinToString(" · "),
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                androidx.compose.material3.Checkbox(checked = picked, onCheckedChange = null)
-                            }
+                            ) { Text(if (running) "停止" else "启动") }
                         }
-                    }
-                    Text(
-                        "在 SakuraFrp 官网的用户信息里获取访问密钥，并创建一条指向 127.0.0.1:${serverPort ?: 25565} 的 TCP 隧道（本地端口要和服务器的 server-port 一致，当前服务器端口是 ${serverPort ?: 25565}），再把隧道 ID 填到这里。访问密钥经系统密钥库加密后只保存在本机。",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    var auto by remember { mutableStateOf(prefs.getBoolean(TUNNEL_AUTO_PREF, false)) }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("随服务器自动启停", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text("服务器启动时自动连接内网穿透，服务器停止后自动断开", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("随服务器自动启停", fontWeight = FontWeight.SemiBold)
+                                Text("服务器启动时自动连接，停止后自动断开", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            androidx.compose.material3.Switch(checked = auto, onCheckedChange = { auto = it; TunnelState.autoEnabled = it; prefs.edit().putBoolean(TUNNEL_AUTO_PREF, it).apply() })
                         }
-                        androidx.compose.material3.Switch(checked = auto, onCheckedChange = { auto = it; TunnelState.autoEnabled = it; prefs.edit().putBoolean(TUNNEL_AUTO_PREF, it).apply() })
-                    }
-                    androidx.compose.material3.HorizontalDivider()
-                    if (TunnelState.addresses.isNotEmpty()) {
                         TunnelState.addresses.forEach { addr ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(addr, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                                 TextButton(onClick = {
                                     copyToClipboard(context, "address", addr)
@@ -274,42 +293,115 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                                 }) { Text("复制") }
                             }
                         }
+                        TunnelLogView(Modifier.fillMaxWidth().height(260.dp), onEnlarge = { logFullscreen = true })
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("连接状态", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(TunnelState.status, color = if (TunnelState.status == "已连接") Color(0xFF2E9E5B) else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Button(
-                            onClick = { if (running) TunnelService.stop(context) else TunnelService.start(context) },
-                            enabled = running || (installed && key.isNotBlank() && ids.isNotBlank() && !working),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                containerColor = if (running) MaterialTheme.colorScheme.error else Color(0xFF2E9E5B), contentColor = Color.White
-                            )
-                        ) { Text(if (running) "停止" else "启动") }
+                }
+                KeySection(null)
+                TunnelSection(null)
+                FrpcSection(null)
+            } else {
+                FrpcSection(1)
+                KeySection(2)
+                TunnelSection(3)
+            }
+        }
+    }
+
+    if (keyDialog) {
+        var draft by remember { mutableStateOf(key) }
+        AlertDialog(
+            onDismissRequest = { keyDialog = false },
+            title = { Text("访问密钥") },
+            text = {
+                OutlinedTextField(
+                    value = draft, onValueChange = { draft = it.trim() },
+                    singleLine = true,
+                    label = { Text("SakuraFrp 访问密钥") },
+                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "隐藏" else "显示") } },
+                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (saveTunnelKey(prefs, draft)) key = draft
+                    else AppSnackbar.show("无法用系统密钥库加密保存访问密钥，本次不会保存")
+                    keyDialog = false
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { keyDialog = false }) { Text("取消") } }
+        )
+    }
+
+    if (logFullscreen) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { logFullscreen = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = Color(0xFF121314)) {
+                Column(
+                    Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("内网穿透日志", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { logFullscreen = false }) { Text("关闭") }
                     }
-                    var logFullscreen by remember { mutableStateOf(false) }
-                    TunnelLogView(Modifier.fillMaxWidth().height(260.dp), onEnlarge = { logFullscreen = true })
-                    if (logFullscreen) {
-                        androidx.compose.ui.window.Dialog(
-                            onDismissRequest = { logFullscreen = false },
-                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-                        ) {
-                            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = Color(0xFF121314)) {
-                                Column(
-                                    Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                        Text("内网穿透日志", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                        TextButton(onClick = { logFullscreen = false }) { Text("关闭") }
-                                    }
-                                    TunnelLogView(Modifier.fillMaxWidth().weight(1f), onEnlarge = null)
-                                }
-                            }
+                    TunnelLogView(Modifier.fillMaxWidth().weight(1f), onEnlarge = null)
+                }
+            }
+        }
+    }
+}
+
+/** A card with a numbered/checked header that can fold its content away. */
+@Composable
+private fun SectionCard(
+    title: String,
+    summary: String,
+    step: Int?,
+    done: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    badge: String? = null,
+    expandable: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(if (expandable) Modifier.clickable(onClick = onToggle) else Modifier)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (step != null) {
+                    androidx.compose.material3.Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = if (done) Color(0xFF2E9E5B) else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.size(26.dp)
+                    ) {
+                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                            Text(if (done) "✓" else step.toString(), color = if (done) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        if (badge != null) androidx.compose.material3.Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                            Text(badge, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                trailing?.invoke()
+                if (expandable) Text(if (expanded) "▲" else "▼", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            }
+            androidx.compose.animation.AnimatedVisibility(visible = expandable && expanded) {
+                Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
             }
         }
     }
