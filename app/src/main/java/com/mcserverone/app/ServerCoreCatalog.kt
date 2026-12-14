@@ -91,7 +91,8 @@ internal object ServerCoreCatalog {
         }
         val (mavenPath, prefix) = when (core) {
             "Forge" -> "net/minecraftforge/forge" to "forge"
-            "NeoForge" -> "net/neoforged/neoforge" to "neoforge"
+            // 1.20.1 builds ("1.20.1-47.1.106") are published as net.neoforged:forge
+            "NeoForge" -> if (loaderVersion.startsWith("1.")) "net/neoforged/forge" to "forge" else "net/neoforged/neoforge" to "neoforge"
             else -> throw IOException("$core 不是安装器类核心")
         }
         val file = "$prefix-$loaderVersion-installer.jar"
@@ -184,7 +185,9 @@ internal object ServerCoreCatalog {
         val result = LinkedHashMap<String, MutableList<String>>()
         for (version in all) {
             if (!version.matches(Regex("[A-Za-z0-9._+-]+"))) continue
-            val mc = neoForgeMinecraftVersion(version) ?: continue
+            // NeoForge for Minecraft 1.20.1 lives in the older "net.neoforged:forge" artifact, versioned "1.20.1-47.1.106".
+            val legacy = Regex("^(1\\.\\d+(?:\\.\\d+)?)-.+").find(version)?.groupValues?.get(1)
+            val mc = legacy ?: neoForgeMinecraftVersion(version) ?: continue
             result.getOrPut(mc) { mutableListOf() }.add(version)
         }
         // Maven listings are oldest first; keep versions newest first.
@@ -194,7 +197,11 @@ internal object ServerCoreCatalog {
     private fun neoForgeOfficialMap(): Map<String, List<String>> {
         val json = JSONObject(httpGet("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge", 8000, 12000))
         val array = json.optJSONArray("versions") ?: throw IOException("NeoForge 版本清单格式无效")
-        return groupNeoForge((0 until array.length()).map { array.getString(it) })
+        val legacy = runCatching {
+            val old = JSONObject(httpGet("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/forge", 8000, 12000)).optJSONArray("versions")
+            if (old == null) emptyList() else (0 until old.length()).map { old.getString(it) }
+        }.getOrDefault(emptyList())
+        return groupNeoForge((0 until array.length()).map { array.getString(it) } + legacy)
     }
 
     /** BMCLAPI only lists NeoForge per Minecraft version, so ask for every release since 1.20.1. */
@@ -230,7 +237,11 @@ internal object ServerCoreCatalog {
         val xml = httpGet("$MIRROR/maven/net/neoforged/neoforge/maven-metadata.xml", 8000, 12000)
         val versions = Regex("<version>([^<]+)</version>").findAll(xml).map { it.groupValues[1].trim() }.toList()
         if (versions.isEmpty()) throw IOException("镜像的 NeoForge 版本清单为空")
-        return groupNeoForge(versions)
+        val legacy = runCatching {
+            Regex("<version>([^<]+)</version>").findAll(httpGet("$MIRROR/maven/net/neoforged/forge/maven-metadata.xml", 8000, 12000))
+                .map { it.groupValues[1].trim() }.toList()
+        }.getOrDefault(emptyList())
+        return groupNeoForge(versions + legacy)
     }
 
     private fun neoForgeVersionMap(source: String): Map<String, List<String>> {

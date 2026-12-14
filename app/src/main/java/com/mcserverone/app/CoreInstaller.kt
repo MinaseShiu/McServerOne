@@ -178,7 +178,7 @@ internal fun runQuiltInstaller(
 
 internal fun findLaunchTarget(directory: File): String? {
     val libraries = File(directory, "libraries")
-    for (group in listOf("net/neoforged/neoforge", "net/minecraftforge/forge")) {
+    for (group in listOf("net/neoforged/neoforge", "net/neoforged/forge", "net/minecraftforge/forge")) {
         val versions = File(libraries, group).listFiles { f -> f.isDirectory }?.sortedByDescending { it.name }.orEmpty()
         for (versionDir in versions) {
             if (File(versionDir, "unix_args.txt").isFile) return "@libraries/$group/${versionDir.name}/unix_args.txt"

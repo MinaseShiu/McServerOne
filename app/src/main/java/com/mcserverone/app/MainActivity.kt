@@ -3236,7 +3236,7 @@ private fun MCServerOneHome(
             } else if (sheetKey == "version") {
                     val matches = availableVersions.filter {
                         versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
-                    }.take(160)
+                    }
                     if (matches.isEmpty()) {
                         item { Text("没有找到匹配版本，请尝试输入版本前缀，例如 1.12。", color = MaterialTheme.colorScheme.error) }
                     } else {
