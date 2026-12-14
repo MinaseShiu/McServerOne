@@ -92,7 +92,35 @@ private fun jsonList(values: List<String>): String = JSONArray(values).toString(
 internal class ModRepository(private val curseForgeKey: String) {
     val curseForgeAvailable: Boolean get() = curseForgeKey.isNotBlank()
 
+    /** "auto" (mirror first, official as fallback), "mirror" (mirror only) or "official". */
+    @Volatile var downloadMode: String = "auto"
+
+    /** Address on the MCIM mirror (mod.mcimirror.top) for an official Modrinth / CurseForge address, or null. */
+    private fun mirrorOf(address: String): String? = when {
+        address.startsWith("https://api.modrinth.com/") -> "https://mod.mcimirror.top/modrinth/" + address.removePrefix("https://api.modrinth.com/")
+        address.startsWith("https://api.curseforge.com/") -> "https://mod.mcimirror.top/curseforge/" + address.removePrefix("https://api.curseforge.com/")
+        else -> listOf("https://cdn.modrinth.com/", "https://edge.forgecdn.net/", "https://media.forgecdn.net/", "https://mediafilez.forgecdn.net/")
+            .firstOrNull { address.startsWith(it) }?.let { "https://mod.mcimirror.top/" + address.removePrefix(it) }
+    }
+
+    private fun candidates(address: String): List<String> {
+        val mirror = mirrorOf(address) ?: return listOf(address)
+        return when (downloadMode) {
+            "official" -> listOf(address)
+            "mirror" -> listOf(mirror)
+            else -> listOf(mirror, address)
+        }
+    }
+
     private fun get(address: String, headers: Map<String, String> = emptyMap()): String {
+        var last: Exception? = null
+        for (candidate in candidates(address)) {
+            try { return getOnce(candidate, headers) } catch (e: Exception) { last = e }
+        }
+        throw last ?: IOException("网络错误")
+    }
+
+    private fun getOnce(address: String, headers: Map<String, String>): String {
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15000
@@ -307,7 +335,7 @@ internal class ModRepository(private val curseForgeKey: String) {
      * Required dependencies are resolved automatically (recursively) to their recommended matching version.
      * Optional dependencies of the chosen mod are returned separately as suggestions.
      */
-    fun buildPlan(main: ModFileVersion, mcVersion: String, loaders: List<String>, installedKeys: Set<String>): ModPlan {
+    fun buildPlan(main: ModFileVersion, mcVersion: String, loaders: List<String>, installedKeys: Set<String>, serverDir: File? = null): ModPlan {
         val source = main.source
         val seen = HashSet<String>(installedKeys)
         seen.add(modKey(source, main.projectId))
@@ -338,6 +366,16 @@ internal class ModRepository(private val curseForgeKey: String) {
                 }
             }
         }
+        // Most Fabric mods need Fabric API but many do not declare it, so add it when it is not installed yet.
+        if (loaders.any { it.equals("fabric", ignoreCase = true) } && !main.fileName.lowercase().startsWith("fabric-api")) {
+            val apiId = if (source == ModSource.MODRINTH) "P7dR8mSH" else "306612"
+            val hasFile = serverDir?.let { d -> File(d, "mods").listFiles()?.any { it.name.lowercase().startsWith("fabric-api") } } ?: false
+            if (main.projectId != apiId && !hasFile && seen.add(modKey(source, apiId))) {
+                val rec = try { recommended(versionsFor(source, apiId, mcVersion, loaders)) } catch (_: Exception) { null }
+                if (rec != null) required.add(ModPlanEntry(projectInfo(source, apiId), rec))
+                else warnings.add("未找到适配 $mcVersion 的 Fabric API，Fabric 模组可能无法启动。")
+            }
+        }
         for (dep in main.dependencies) {
             if (dep.kind != DepKind.OPTIONAL) continue
             val depId = dependencyProjectId(source, dep) ?: continue
@@ -364,7 +402,7 @@ internal class ModRepository(private val curseForgeKey: String) {
 
     /** Installs the new file (plus any new required dependencies), then removes the old file. */
     fun applyUpdate(update: ModUpdate, serverDir: File, mcVersion: String, loaders: List<String>, onProgress: (String, Float) -> Unit) {
-        val plan = buildPlan(update.latest, mcVersion, loaders, installedModKeys(serverDir))
+        val plan = buildPlan(update.latest, mcVersion, loaders, installedModKeys(serverDir), serverDir)
         val queue = listOf(ModPlanEntry(null, update.latest)) + plan.required
         val modsDir = File(serverDir, "mods")
         queue.forEachIndexed { index, entry ->
@@ -384,6 +422,14 @@ internal class ModRepository(private val curseForgeKey: String) {
     fun download(version: ModFileVersion, modsDir: File, onProgress: (Float) -> Unit) {
         val url = resolveDownloadUrl(version)
             ?: throw IOException("「${version.fileName}」的作者禁止第三方下载，请到 ${version.source.label} 网站手动下载。")
+        var last: Exception? = null
+        for (candidate in candidates(url)) {
+            try { downloadOnce(version, candidate, modsDir, onProgress); return } catch (e: Exception) { last = e }
+        }
+        throw last ?: IOException("下载失败")
+    }
+
+    private fun downloadOnce(version: ModFileVersion, url: String, modsDir: File, onProgress: (Float) -> Unit) {
         if (!modsDir.isDirectory && !modsDir.mkdirs()) throw IOException("无法创建 mods 目录")
         val safeName = File(version.fileName).name
         if (safeName.isBlank() || !safeName.endsWith(".jar", ignoreCase = true)) throw IOException("不是有效的模组文件：${version.fileName}")

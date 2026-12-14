@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.graphics.compositeOver
@@ -102,7 +103,7 @@ internal fun ModManagerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val repo = remember { ModRepository(BuildConfig.CURSEFORGE_API_KEY) }
+    val repo = remember { ModRepository(BuildConfig.CURSEFORGE_API_KEY).also { it.downloadMode = context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE).getString("mod_source", "auto") ?: "auto" } }
     val loaders = remember(core) { modLoadersFor(core).orEmpty() }
 
     var serverDir by remember { mutableStateOf<File?>(null) }
@@ -231,6 +232,19 @@ internal fun ModManagerScreen(
             trailingIcon = { TextButton(onClick = { submittedQuery = queryText.trim() }) { Text("搜索") } },
             shape = MaterialTheme.shapes.large
         )
+        val modPrefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
+        var modMode by remember { mutableStateOf(modPrefs.getString("mod_source", "auto") ?: "auto") }
+        repo.downloadMode = modMode
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("下载源", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            listOf("auto" to "推荐", "mirror" to "镜像", "official" to "官方").forEach { (id, label) ->
+                androidx.compose.material3.FilterChip(
+                    selected = modMode == id,
+                    onClick = { modMode = id; repo.downloadMode = id; modPrefs.edit().putString("mod_source", id).apply() },
+                    label = { Text(label) }
+                )
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f).height(40.dp).clip(MaterialTheme.shapes.medium)
@@ -410,7 +424,7 @@ private fun ModDetailPage(
         planLoading = true
         plan = null
         try {
-            plan = withContext(Dispatchers.IO) { repo.buildPlan(c, mcVersion, loaders, installedModKeys(dir)) }
+            plan = withContext(Dispatchers.IO) { repo.buildPlan(c, mcVersion, loaders, installedModKeys(dir), dir) }
             optionalChecked.clear()
         } catch (e: Exception) {
             versionError = "分析前置模组失败：${e.message ?: "网络错误"}"
@@ -681,8 +695,11 @@ private fun InstalledModsPanel(
             OutlinedButton(onClick = { scope.launch { checkUpdates() } }, enabled = !checking && !busy) {
                 Text(if (checking) "检查中…" else if (updates.isNotEmpty()) "可更新 ${updates.size}" else "检查更新")
             }
-            IconButton(onClick = { selected.clear(); selectMode = true }, enabled = rows.isNotEmpty() && !busy && !selectMode) {
-                Icon(Icons.Filled.Delete, contentDescription = "删除模式", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(
+                onClick = { if (selectMode) { selectMode = false; selected.clear() } else { selected.clear(); selectMode = true } },
+                enabled = (rows.isNotEmpty() || selectMode) && !busy
+            ) {
+                Icon(Icons.Filled.Menu, contentDescription = "选择模式", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Spacer(Modifier.height(8.dp))
