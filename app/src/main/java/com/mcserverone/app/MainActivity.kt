@@ -116,6 +116,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -2273,7 +2274,7 @@ private fun MCServerOneHome(
                         onClick = { if (isDeleteSelectionMode) { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() } else { isDeleteSelectionMode = true; selectedDeleteIds = emptySet() } },
                         enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && instanceIds.isNotEmpty()
                     ) {
-                        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.CheckBox, contentDescription = "选择实例", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        androidx.compose.material3.Icon(Icons.Filled.CheckBox, contentDescription = "选择实例", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
