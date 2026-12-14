@@ -348,22 +348,8 @@ internal object ServerCoreCatalog {
         }
     }
 
-    private fun httpGet(address: String, connectMs: Int = 15000, readMs: Int = 25000): String {
-        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = connectMs
-            readTimeout = readMs
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", USER_AGENT)
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw IOException("版本服务器返回 HTTP $code")
-            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private fun httpGet(address: String, connectMs: Int = 15000, readMs: Int = 25000): String =
+        httpGetText(address, connectMs = connectMs, readMs = readMs, errorPrefix = "版本服务器返回", userAgent = USER_AGENT)
 }
 
 /**

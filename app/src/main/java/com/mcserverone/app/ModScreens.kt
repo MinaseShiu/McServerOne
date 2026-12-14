@@ -4,6 +4,7 @@ package com.mcserverone.app
 
 import android.net.Uri
 import com.mcserverone.app.ui.BottomSelectionSheet
+import com.mcserverone.app.ui.SelectionOptionRow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -355,28 +356,9 @@ internal fun ModManagerScreen(
                     listOf<ModCategory?>(null) + categories,
                     key = { it?.id ?: "__all_categories__" }
                 ) { option ->
-                    val selected = category?.id == option?.id
-                    Surface(
-                        onClick = {
-                            category = option
-                            categorySheet = false
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                        )
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(option?.label ?: "全部类型", fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-                            if (selected) Text("✓", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        }
+                    SelectionOptionRow(option?.label ?: "全部类型", category?.id == option?.id) {
+                        category = option
+                        categorySheet = false
                     }
                 }
             }

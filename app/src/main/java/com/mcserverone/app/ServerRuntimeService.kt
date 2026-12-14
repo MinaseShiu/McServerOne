@@ -484,6 +484,11 @@ class ServerRuntimeService : Service() {
                 addAll(serverArgs)
             }
             ServerRuntimeState.append("[MC Server One] 启动命令：" + command.joinToString(" "))
+            // Helps diagnose "missing dependency" crashes: show exactly which mods the process will see.
+            runCatching {
+                val mods = java.io.File(working, "mods").listFiles()?.map { it.name }?.filter { it.endsWith(".jar") || it.endsWith(".jar.disabled") }?.sorted().orEmpty()
+                if (mods.isNotEmpty()) ServerRuntimeState.append("[MC Server One] mods 目录共 ${mods.size} 个文件：" + mods.joinToString("、"))
+            }
             val builder = ProcessBuilder(command)
                 .directory(working)
                 .redirectErrorStream(true)

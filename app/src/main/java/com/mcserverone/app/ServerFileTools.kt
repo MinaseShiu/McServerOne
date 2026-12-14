@@ -11,7 +11,6 @@ import androidx.compose.animation.AnimatedContent
 
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -290,9 +289,9 @@ internal fun openServerDirectory(
             context.startActivity(intent)
         }
     } catch (e: android.content.ActivityNotFoundException) {
-        Toast.makeText(context, "没有可处理此目录的文件管理器，请先安装或启用文件管理器", Toast.LENGTH_LONG).show()
+        AppSnackbar.show("没有可处理此目录的文件管理器，请先安装或启用文件管理器")
     } catch (e: Exception) {
-        Toast.makeText(context, e.message ?: "无法打开$title", Toast.LENGTH_LONG).show()
+        AppSnackbar.show(e.message ?: "无法打开$title")
     }
 }
 

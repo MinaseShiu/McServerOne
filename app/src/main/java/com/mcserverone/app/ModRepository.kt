@@ -120,23 +120,8 @@ internal class ModRepository(private val curseForgeKey: String) {
         throw last ?: IOException("网络错误")
     }
 
-    private fun getOnce(address: String, headers: Map<String, String>): String {
-        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 15000
-            readTimeout = 25000
-            setRequestProperty("User-Agent", "MinaseShiu/McServerOne (https://github.com/MinaseShiu/McServerOne)")
-            setRequestProperty("Accept", "application/json")
-            headers.forEach { (k, v) -> setRequestProperty(k, v) }
-        }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw IOException("接口返回 HTTP $code")
-            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private fun getOnce(address: String, headers: Map<String, String>): String =
+        httpGetText(address, headers + ("Accept" to "application/json"), errorPrefix = "接口返回")
 
     private fun cfGet(path: String): JSONObject {
         if (!curseForgeAvailable) throw IOException("此版本没有内置 CurseForge API Key")

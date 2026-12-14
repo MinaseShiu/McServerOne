@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -28,6 +29,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -159,14 +161,43 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("账号与隧道", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    OutlinedTextField(
-                        value = key, onValueChange = { key = it.trim(); if (!saveTunnelKey(prefs, key)) AppSnackbar.show("无法用系统密钥库加密保存访问密钥，本次不会保存") },
-                        singleLine = true, enabled = !running,
-                        label = { Text("访问密钥") },
-                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "隐藏" else "显示") } },
-                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
-                    )
+                    var keyDialog by remember { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("访问密钥", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (key.isBlank()) "未设置" else "已设置（已加密保存）",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(onClick = { keyDialog = true }, enabled = !running) { Text(if (key.isBlank()) "设置" else "修改") }
+                    }
+                    if (keyDialog) {
+                        var draft by remember { mutableStateOf(key) }
+                        AlertDialog(
+                            onDismissRequest = { keyDialog = false },
+                            title = { Text("访问密钥") },
+                            text = {
+                                OutlinedTextField(
+                                    value = draft, onValueChange = { draft = it.trim() },
+                                    singleLine = true,
+                                    label = { Text("SakuraFrp 访问密钥") },
+                                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "隐藏" else "显示") } },
+                                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    if (saveTunnelKey(prefs, draft)) key = draft
+                                    else AppSnackbar.show("无法用系统密钥库加密保存访问密钥，本次不会保存")
+                                    keyDialog = false
+                                }) { Text("保存") }
+                            },
+                            dismissButton = { TextButton(onClick = { keyDialog = false }) { Text("取消") } }
+                        )
+                    }
                     OutlinedTextField(
                         value = ids, onValueChange = { ids = it.filter { c -> c.isDigit() || c == ',' || c == '，' || c == ' ' }; prefs.edit().putString(TUNNEL_IDS_PREF, ids).apply() },
                         singleLine = true, enabled = !running,
@@ -238,8 +269,7 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Text(addr, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                                 TextButton(onClick = {
-                                    context.getSystemService(android.content.ClipboardManager::class.java)
-                                        ?.setPrimaryClip(android.content.ClipData.newPlainText("address", addr))
+                                    copyToClipboard(context, "address", addr)
                                     AppSnackbar.show("已复制")
                                 }) { Text("复制") }
                             }
@@ -318,8 +348,7 @@ private fun TunnelLogView(modifier: Modifier, onEnlarge: (() -> Unit)?) {
             ) {
                 TextButton(
                     onClick = {
-                        context.getSystemService(android.content.ClipboardManager::class.java)
-                            ?.setPrimaryClip(android.content.ClipData.newPlainText("tunnel log", TunnelState.log.joinToString("\n")))
+                        copyToClipboard(context, "tunnel log", TunnelState.log.joinToString("\n"))
                         AppSnackbar.show("已复制全部日志")
                     },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)
@@ -335,3 +364,4 @@ private fun TunnelLogView(modifier: Modifier, onEnlarge: (() -> Unit)?) {
         }
     }
 }
+

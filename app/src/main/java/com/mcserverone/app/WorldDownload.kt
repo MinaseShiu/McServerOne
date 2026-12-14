@@ -9,7 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import com.mcserverone.app.ui.BottomSelectionSheet
+import com.mcserverone.app.ui.SelectionOptionRow
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -91,19 +96,7 @@ internal class WorldRepository(private val key: String) {
 
     private fun cfGet(path: String): JSONObject {
         if (!available) throw IOException("此版本没有内置 CurseForge API Key")
-        val c = (URL("https://api.curseforge.com/v1$path").openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 25000
-            setRequestProperty("User-Agent", "MinaseShiu/McServerOne (https://github.com/MinaseShiu/McServerOne)")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("x-api-key", key)
-        }
-        try {
-            if (c.responseCode !in 200..299) throw IOException("接口返回 HTTP ${c.responseCode}")
-            return JSONObject(c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
-        } finally {
-            c.disconnect()
-        }
+        return JSONObject(httpGetText("https://api.curseforge.com/v1$path", mapOf("Accept" to "application/json", "x-api-key" to key), errorPrefix = "接口返回"))
     }
 
     /** World categories (id to English name) as CurseForge defines them. */
@@ -281,6 +274,7 @@ internal fun WorldDownloadScreen(
     var query by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<Int?>(null) }
+    var categorySheet by remember { mutableStateOf(false) }
     var categories by remember { mutableStateOf<List<Pair<Int, String>>>(emptyList()) }
     var versionOnly by remember { mutableStateOf(mcVersion != null) }
     var results by remember { mutableStateOf<List<WorldProject>>(emptyList()) }
@@ -399,10 +393,30 @@ internal fun WorldDownloadScreen(
                 }
             }
             if (categories.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = category == null, onClick = { category = null }, label = { Text("全部类型") })
-                    categories.forEach { (id, name) ->
-                        FilterChip(selected = category == id, onClick = { category = if (category == id) null else id }, label = { Text(worldCategoryName(name)) })
+                OutlinedButton(
+                    onClick = { categorySheet = true },
+                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)
+                ) {
+                    Text(
+                        categories.firstOrNull { it.first == category }?.let { worldCategoryName(it.second) } ?: "全部类型",
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                    )
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = "选择世界类型")
+                }
+            }
+            if (categorySheet) {
+                BottomSelectionSheet(
+                    title = "选择世界类型",
+                    subtitle = "按世界类型筛选",
+                    onDismiss = { categorySheet = false }
+                ) {
+                    items(listOf<Pair<Int, String>?>(null) + categories, key = { it?.first ?: -1 }) { option ->
+                        SelectionOptionRow(option?.let { worldCategoryName(it.second) } ?: "全部类型", category == option?.first) {
+                            category = option?.first
+                            categorySheet = false
+                        }
                     }
                 }
             }

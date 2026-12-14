@@ -13,7 +13,6 @@ import android.os.Bundle
 import android.os.Build
 import android.os.SystemClock
 import android.content.pm.PackageManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -303,7 +302,6 @@ private fun MCServerOneHome(
     onThemeColorChange: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val clipboardManager = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
     var terminalCommand by remember { mutableStateOf("") }
     var terminalOutput by remember { mutableStateOf("MC Server One 本地 Shell 终端\n当前目录：应用私有目录\n命令以应用自身权限执行，不提供 Root 权限。\n") }
     var isTerminalRunning by remember { mutableStateOf(false) }
@@ -564,7 +562,7 @@ private fun MCServerOneHome(
                 }
                 if (migrationErrors.isNotEmpty()) {
                     status = "部分实例目录未能自动迁移为安全英文目录：" + migrationErrors.joinToString("；")
-                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                    AppSnackbar.show(status)
                 }
             }
             // Backfill display names for instances created by older app versions. Their names
@@ -587,14 +585,8 @@ private fun MCServerOneHome(
             } finally {
                 isCheckingDirectory = false
             }
-            // Scan every server folder on every app start, including folders not currently listed
-            // in preferences, so orphaned installers from force-stopped downloads are removed.
-            // Runs in the background; skipped while a core download is already running.
-            if (downloads.isEmpty()) {
-                withContext(Dispatchers.IO) {
-                    runCatching { cleanupOrphanCoreInstallersOnStartup(context, tree) }
-                }
-            }
+            // Read every instance first so a freshly restored storage shows cores right away;
+            // the slow orphan-installer sweep runs afterwards.
             instanceIds.forEach { id ->
                 val folder = preferences.getString("instance_folder_$id", id) ?: id
                 launch {
@@ -625,6 +617,14 @@ private fun MCServerOneHome(
                             .apply()
                         preloadRevision++
                     }
+                }
+            }
+            // Scan every server folder on every app start, including folders not currently listed
+            // in preferences, so orphaned installers from force-stopped downloads are removed.
+            // Runs in the background; skipped while a core download is already running.
+            if (downloads.isEmpty()) {
+                withContext(Dispatchers.IO) {
+                    runCatching { cleanupOrphanCoreInstallersOnStartup(context, tree) }
                 }
             }
         }
@@ -1049,7 +1049,7 @@ private fun MCServerOneHome(
                             else editor.putString("selected_instance", activeId)
                             editor.apply()
                             status = "已扫描并同步 ${finalIds.size} 个实例，原有服务器文件未做修改。"
-                            Toast.makeText(context, "已同步 ${finalIds.size} 个实例", Toast.LENGTH_LONG).show()
+                            AppSnackbar.show("已同步 ${finalIds.size} 个实例")
                         } else {
                             instanceIds = emptyList()
                             selectedInstanceId = ""
@@ -1057,11 +1057,11 @@ private fun MCServerOneHome(
                             renameInstanceDraft = ""
                             preferences.edit().putStringSet("instance_ids", emptySet()).remove("selected_instance").apply()
                             status = "已连接存储位置，暂未发现旧实例。可以创建新实例。"
-                            Toast.makeText(context, "未发现已有实例文件夹", Toast.LENGTH_SHORT).show()
+                            AppSnackbar.show("未发现已有实例文件夹")
                         }
                     } catch (error: Exception) {
                         status = "扫描实例失败：" + (error.message ?: "无法读取目录")
-                        Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                        AppSnackbar.show(status)
                     } finally {
                         isCheckingDirectory = false
                     }
@@ -1071,7 +1071,7 @@ private fun MCServerOneHome(
                 selectedTreeUri = uri
                 isReady = true
                 status = "文件夹已选择，但系统未能保存长期访问权限。"
-                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                AppSnackbar.show(status)
             }
         }
     }
@@ -1083,7 +1083,7 @@ private fun MCServerOneHome(
             folderPicker.launch(null)
         } else {
             status = "需要允许文件和媒体访问，才能直接使用外部服务器目录。"
-            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+            AppSnackbar.show(status)
         }
     }
     val openStoragePicker = {
@@ -1109,7 +1109,7 @@ private fun MCServerOneHome(
         if (tree == null || cachedJarName.isNullOrBlank()) {
             startPending = false
             status = "请先选择存储位置并安装服务端 JAR。"
-            Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+            AppSnackbar.show(status)
         } else {
             scope.launch {
                 try {
@@ -1182,7 +1182,7 @@ private fun MCServerOneHome(
                 } catch (error: Exception) {
                     startPending = false
                     status = "准备启动失败：${error.message ?: "无法访问实例目录"}"
-                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                    AppSnackbar.show(status)
                 }
             }
         }
@@ -1484,8 +1484,8 @@ private fun MCServerOneHome(
                     colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                 ) { Text("清屏", color = Color.White) }
                 OutlinedButton(onClick = {
-                    clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One terminal", terminalOutput))
-                    Toast.makeText(context, "终端内容已复制", Toast.LENGTH_SHORT).show()
+                    copyToClipboard(context, "MC Server One terminal", terminalOutput)
+                    AppSnackbar.show("已复制全部日志")
                 }, colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text("复制", color = Color.White) }
                 Button(
                     onClick = { executeTerminalCommand() },
@@ -1885,7 +1885,7 @@ private fun MCServerOneHome(
                                     ) {
                                         TextButton(
                                             onClick = {
-                                                clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One logs", consoleLines.joinToString("\n")))
+                                                copyToClipboard(context, "MC Server One logs", consoleLines.joinToString("\n"))
                                                 AppSnackbar.show("已复制全部日志")
                                             },
                                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
@@ -1957,8 +1957,7 @@ private fun MCServerOneHome(
                                     val tunnelProblem = if (serverReady) TunnelState.problem else null
                                     Row(
                                         Modifier.fillMaxWidth().clickable(enabled = tunnelAddress != null) {
-                                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-                                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("address", tunnelAddress))
+                                            copyToClipboard(context, "address", tunnelAddress)
                                             AppSnackbar.show("已复制服务器地址")
                                         }.padding(horizontal = 12.dp, vertical = 9.dp),
                                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
@@ -2496,7 +2495,7 @@ private fun MCServerOneHome(
                         .putInt("mc_build_$target", if (coreName == "Paper") buildId else -1)
                         .apply()
                     preloadRevision++
-                    Toast.makeText(context, "核心安装完成：" + (preferences.getString("instance_name_$target", target) ?: target), Toast.LENGTH_SHORT).show()
+                    AppSnackbar.show("核心安装完成：" + (preferences.getString("instance_name_$target", target) ?: target))
                 } catch (error: Exception) {
                     status = "安装失败：${error.message ?: "网络或存储错误"}"
                     installFailureMessage = (preferences.getString("instance_name_$target", target) ?: target) + "\n" + status
@@ -2550,9 +2549,8 @@ private fun MCServerOneHome(
                 confirmButton = { TextButton(onClick = { installFailureMessage = null }) { Text("关闭") } },
                 dismissButton = {
                     TextButton(onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("安装错误", failure))
-                        Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                        copyToClipboard(context, "安装错误", failure)
+                        AppSnackbar.show("已复制")
                     }) { Text("复制") }
                 }
             )
@@ -2611,7 +2609,7 @@ private fun MCServerOneHome(
                                 showEulaDialog = false
                             } catch (error: Exception) {
                                 status = "保存 EULA 确认失败：${error.message}"
-                                Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                                AppSnackbar.show(status)
                             }
                         }
                     ) { Text("同意并启动") }
@@ -2934,9 +2932,9 @@ private fun MCServerOneHome(
                 text = { OutlinedTextField(value = newInstanceName, onValueChange = { newInstanceName = it }, label = { Text("自定义实例名称") }, singleLine = true) },
                 confirmButton = { Button(onClick = {
                     val cleanName = newInstanceName.trim()
-                    if (cleanName.isBlank() || cleanName == "." || cleanName == ".." || cleanName.contains("/") || cleanName.contains("\\\\")) Toast.makeText(context, "名称不能为空，也不能包含 / 或 \\", Toast.LENGTH_LONG).show()
-                    else if (instanceIds.any { (preferences.getString("instance_name_$it", it) ?: it).equals(cleanName, true) }) Toast.makeText(context, "实例名称不能与其他实例重复", Toast.LENGTH_SHORT).show()
-                    else if (selectedTreeUri == null) { Toast.makeText(context, "请先选择服务器保存位置", Toast.LENGTH_SHORT).show(); createInstanceDialog = false }
+                    if (cleanName.isBlank() || cleanName == "." || cleanName == ".." || cleanName.contains("/") || cleanName.contains("\\\\")) AppSnackbar.show("名称不能为空，也不能包含 / 或 \\")
+                    else if (instanceIds.any { (preferences.getString("instance_name_$it", it) ?: it).equals(cleanName, true) }) AppSnackbar.show("实例名称不能与其他实例重复")
+                    else if (selectedTreeUri == null) { AppSnackbar.show("请先选择服务器保存位置"); createInstanceDialog = false }
                     else {
                         val newId = nextAvailableServerInstanceId(instanceIds.toSet())
                         createInstanceDialog = false
@@ -2969,8 +2967,8 @@ private fun MCServerOneHome(
                                     hasServerFolder = true
                                     selectedTab = "downloads"
                                     hasServerJar = false
-                                    Toast.makeText(context, "已创建实例：" + cleanName, Toast.LENGTH_SHORT).show()
-                            } catch (error: Exception) { status = "创建实例失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
+                                    AppSnackbar.show("已创建实例：" + cleanName)
+                            } catch (error: Exception) { status = "创建实例失败：" + (error.message ?: "未知错误"); AppSnackbar.show(status) }
                             finally { isCheckingDirectory = false }
                         }
                     }
@@ -2998,11 +2996,11 @@ private fun MCServerOneHome(
                         val cleanName = renameInstanceDraft.trim()
                         when {
                             targetId == null || targetId !in instanceIds ->
-                                Toast.makeText(context, "找不到要重命名的实例", Toast.LENGTH_SHORT).show()
+                                AppSnackbar.show("找不到要重命名的实例")
                             cleanName.isBlank() || cleanName == "." || cleanName == ".." || cleanName.contains("/") || cleanName.contains("\\") ->
-                                Toast.makeText(context, "名称不能为空，也不能包含 / 或 \\", Toast.LENGTH_LONG).show()
+                                AppSnackbar.show("名称不能为空，也不能包含 / 或 \\")
                             instanceIds.any { it != targetId && (preferences.getString("instance_name_$it", it) ?: it).equals(cleanName, true) } ->
-                                Toast.makeText(context, "实例名称不能与其他实例重复", Toast.LENGTH_SHORT).show()
+                                AppSnackbar.show("实例名称不能与其他实例重复")
                             else -> {
                                 scope.launch {
                                     isCheckingDirectory = true
@@ -3019,7 +3017,7 @@ private fun MCServerOneHome(
                                         if (selectedInstanceId == targetId) instanceName = cleanName
                                         if (configInstanceId == targetId) renameInstanceDraft = cleanName
                                         status = "实例已重命名为：$cleanName"
-                                        Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                                        AppSnackbar.show(status)
                                         showRenameInstanceDialog = false
                                         renameTargetInstanceId = null
                                         // Renaming ends the selection mode.
@@ -3027,7 +3025,7 @@ private fun MCServerOneHome(
                                         selectedDeleteIds = emptySet()
                                     } catch (error: Exception) {
                                         status = "重命名失败：" + (error.message ?: "无法写入实例信息")
-                                        Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                                        AppSnackbar.show(status)
                                     } finally {
                                         isCheckingDirectory = false
                                     }
@@ -3061,7 +3059,7 @@ private fun MCServerOneHome(
                                         waited++
                                     }
                                     if (ServerRuntimeState.process?.isAlive == true || ServerRuntimeState.running || ServerRuntimeState.starting) {
-                                        Toast.makeText(context, "服务器尚未退出，暂不切换实例，以保护世界存档。", Toast.LENGTH_LONG).show()
+                                        AppSnackbar.show("服务器尚未退出，暂不切换实例，以保护世界存档。")
                                     } else {
                                         val displayName = preferences.getString("instance_name_$targetId", targetId) ?: targetId
                                         selectedInstanceId = targetId
@@ -3096,9 +3094,9 @@ private fun MCServerOneHome(
                             val tree = selectedTreeUri
                             val targets = selectedDeleteIds.toList()
                             if (tree == null) {
-                                Toast.makeText(context, "请先选择保存位置", Toast.LENGTH_SHORT).show()
+                                AppSnackbar.show("请先选择保存位置")
                             } else if ((ServerRuntimeState.activeInstanceId ?: selectedInstanceId) in selectedDeleteIds && (ServerRuntimeState.running || ServerRuntimeState.starting)) {
-                                Toast.makeText(context, "请先停止当前运行中的服务器，再删除实例", Toast.LENGTH_LONG).show()
+                                AppSnackbar.show("请先停止当前运行中的服务器，再删除实例")
                             } else {
                                 isDeletingInstances = true
                                 scope.launch {
@@ -3123,10 +3121,10 @@ private fun MCServerOneHome(
                                         selectedDeleteIds = emptySet()
                                         isDeleteSelectionMode = false
                                         status = "已删除 ${targets.size} 个服务器实例。"
-                                        Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                                        AppSnackbar.show(status)
                                     } catch (error: Exception) {
                                         status = "批量删除失败：${error.message ?: "存储错误"}"
-                                        Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                                        AppSnackbar.show(status)
                                     } finally {
                                         isCheckingDirectory = false
                                         isDeletingInstances = false
@@ -3148,7 +3146,7 @@ private fun MCServerOneHome(
                 confirmButton = { Button(onClick = {
                     deleteInstanceDialog = false
                     val tree = selectedTreeUri
-                    if (tree == null) Toast.makeText(context, "请先选择保存位置", Toast.LENGTH_SHORT).show() else {
+                    if (tree == null) AppSnackbar.show("请先选择保存位置") else {
                         isDeletingInstances = true
                         scope.launch {
                             isCheckingDirectory = true
@@ -3171,8 +3169,8 @@ private fun MCServerOneHome(
                             if (nextId.isBlank()) editor.remove("selected_instance") else editor.putString("selected_instance", nextId)
                             editor.apply()
                             status = "实例 " + removedId + " 已删除。"
-                            Toast.makeText(context, "实例已删除", Toast.LENGTH_SHORT).show()
-                        } catch (error: Exception) { status = "删除失败：" + (error.message ?: "未知错误"); Toast.makeText(context, status, Toast.LENGTH_LONG).show() }
+                            AppSnackbar.show("实例已删除")
+                        } catch (error: Exception) { status = "删除失败：" + (error.message ?: "未知错误"); AppSnackbar.show(status) }
                             finally {
                                 isCheckingDirectory = false
                                 isDeletingInstances = false
@@ -3469,8 +3467,8 @@ private fun MCServerOneHome(
                         }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = {
-                            clipboardManager.setPrimaryClip(ClipData.newPlainText("MC Server One logs", consoleLines.joinToString("\n")))
-                            Toast.makeText(context, "全部日志已复制", Toast.LENGTH_SHORT).show()
+                            copyToClipboard(context, "MC Server One logs", consoleLines.joinToString("\n"))
+                            AppSnackbar.show("已复制全部日志")
                         }) { Text("复制全部") }
                         TextButton(onClick = { ServerRuntimeState.clearLogs() }) { Text("清空") }
                         IconButton(onClick = { showConsoleFullscreen = false }) {
@@ -4121,21 +4119,7 @@ internal fun applyCustomTemplate(template: String, fileName: String, version: St
         .replace("{build}", build)
 }
 
-private fun httpGet(address: String): String {
-    val connection = (URL(address).openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 15000
-        readTimeout = 20000
-        setRequestProperty("User-Agent", "MCServerOne/0.3 (https://github.com/MinaseShiu/McServerOne)")
-    }
-    try {
-        val code = connection.responseCode
-        if (code !in 200..299) throw IOException("服务器返回 HTTP ${code}")
-        return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-    } finally {
-        connection.disconnect()
-    }
-}
+private fun httpGet(address: String): String = httpGetText(address, connectMs = 15000, readMs = 20000)
 
 private suspend fun downloadFileToDocument(
     context: Context,
