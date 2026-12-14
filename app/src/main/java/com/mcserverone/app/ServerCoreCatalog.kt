@@ -151,19 +151,108 @@ internal object ServerCoreCatalog {
         result
     }
 
-    /** Minecraft version -> NeoForge versions (newest first), from the NeoForged maven. */
+    /**
+     * Minecraft version -> NeoForge versions (newest first). The official maven is unreachable on many
+     * networks, so it is asked together with the BMCLAPI mirror and the first usable answer wins.
+     */
     private fun neoForgeVersionMap(): Map<String, List<String>> = neoForgeCache ?: run {
-        val json = JSONObject(httpGet("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge"))
-        val array = json.optJSONArray("versions") ?: throw IOException("NeoForge 版本清单格式无效")
+        val all = firstSuccessful<List<String>>(
+            {
+                val json = JSONObject(httpGet("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge", 8000, 12000))
+                val array = json.optJSONArray("versions") ?: throw IOException("NeoForge 版本清单格式无效")
+                (0 until array.length()).map { array.getString(it) }
+            },
+            {
+                val xml = httpGet("https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/maven-metadata.xml", 8000, 12000)
+                Regex("<version>([^<]+)</version>").findAll(xml).map { it.groupValues[1].trim() }.toList()
+                    .also { if (it.isEmpty()) throw IOException("镜像的 NeoForge 版本清单为空") }
+            }
+        )
         val result = LinkedHashMap<String, MutableList<String>>()
-        for (i in 0 until array.length()) {
-            val version = array.getString(i)
+        for (version in all) {
+            if (!version.matches(Regex("[A-Za-z0-9._+-]+"))) continue
             val mc = neoForgeMinecraftVersion(version) ?: continue
             result.getOrPut(mc) { mutableListOf() }.add(version)
         }
+        // Both lists are oldest-first; keep versions newest first.
         val mapped = result.mapValues { it.value.asReversed().toList() }
+        if (mapped.isEmpty()) throw IOException("NeoForge 版本清单为空")
         neoForgeCache = mapped
         mapped
+    }
+
+    /** Runs every task at once and returns the first result that does not throw. */
+    private fun <T> firstSuccessful(vararg tasks: () -> T): T {
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(tasks.size)
+        try {
+            val completion = java.util.concurrent.ExecutorCompletionService<T>(pool)
+            tasks.forEach { task -> completion.submit(java.util.concurrent.Callable { task() }) }
+            var last: Exception? = null
+            repeat(tasks.size) {
+                try { return completion.take().get() } catch (e: Exception) { last = e }
+            }
+            throw IOException("所有来源都无法连接：" + (last?.cause?.message ?: last?.message ?: "网络错误"))
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    /** Chosen automatically: label for the UI plus the source key understood by [installerArtifact]. */
+    data class SourceChoice(val source: String, val label: String)
+
+    private fun probeSpeed(address: String): Long? = runCatching {
+        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 5000
+            readTimeout = 6000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Range", "bytes=0-262143")
+        }
+        try {
+            val started = System.nanoTime()
+            val code = connection.responseCode
+            if (code != 200 && code != 206) return@runCatching null
+            var total = 0L
+            val buffer = ByteArray(16 * 1024)
+            connection.inputStream.use { input ->
+                while (total < 262144) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    total += n
+                    if ((System.nanoTime() - started) / 1_000_000 > 9000) break
+                }
+            }
+            val ms = ((System.nanoTime() - started) / 1_000_000).coerceAtLeast(1)
+            if (total <= 0) null else total * 1000 / ms
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
+
+    /**
+     * Downloads the first 256 KB from each candidate at the same time and picks the fastest one that answers.
+     * Only Vanilla, Forge and NeoForge have a mirror; every other core always uses its official source.
+     */
+    fun pickFastestSource(core: String, loaderVersion: String): SourceChoice {
+        val candidates: Map<String, String> = when (core) {
+            "Forge", "NeoForge" -> mapOf(
+                "official" to installerArtifact(core, loaderVersion, "official").url,
+                "bmclapi" to installerArtifact(core, loaderVersion, "bmclapi").url
+            )
+            "Vanilla" -> mapOf(
+                "official" to "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json",
+                "bmclapi" to "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json"
+            )
+            else -> return SourceChoice("official", "官方源")
+        }
+        val results = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        val threads = candidates.map { (key, address) ->
+            Thread { probeSpeed(address)?.let { results[key] = it } }.also { it.start() }
+        }
+        threads.forEach { it.join(12000) }
+        val best = results.maxByOrNull { it.value } ?: return SourceChoice("official", "官方源（测速均失败）")
+        val label = (if (best.key == "bmclapi") "BMCLAPI 镜像" else "官方源") + "（约 ${best.value / 1024} KB/s）"
+        return SourceChoice(best.key, label)
     }
 
     private fun readVersionArray(address: String, key: String): List<String> {
@@ -183,11 +272,11 @@ internal object ServerCoreCatalog {
         }
     }
 
-    private fun httpGet(address: String): String {
+    private fun httpGet(address: String, connectMs: Int = 15000, readMs: Int = 25000): String {
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 15000
-            readTimeout = 25000
+            connectTimeout = connectMs
+            readTimeout = readMs
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", USER_AGENT)
         }
@@ -201,12 +290,19 @@ internal object ServerCoreCatalog {
     }
 }
 
-/** NeoForge 21.1.172 -> Minecraft 1.21.1, 21.0.5 -> 1.21, 20.4.80-beta -> 1.20.4. */
+/**
+ * NeoForge 21.1.172 -> Minecraft 1.21.1, 21.0.5 -> 1.21, 20.4.80-beta -> 1.20.4.
+ * Since Minecraft dropped the leading "1." (26.1, 26.1.1 ...), NeoForge follows it: 26.1.0.5 -> 26.1, 26.1.2.3 -> 26.1.2.
+ */
 internal fun neoForgeMinecraftVersion(neoForgeVersion: String): String? {
     val parts = neoForgeVersion.split('.', '-')
     val major = parts.getOrNull(0)?.toIntOrNull() ?: return null
     val minor = parts.getOrNull(1)?.toIntOrNull() ?: return null
     if (major < 20) return null
+    if (major >= 26) {
+        val patch = parts.getOrNull(2)?.toIntOrNull() ?: 0
+        return if (patch == 0) "$major.$minor" else "$major.$minor.$patch"
+    }
     return if (minor == 0) "1.$major" else "1.$major.$minor"
 }
 

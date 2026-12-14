@@ -451,7 +451,7 @@ private fun MCServerOneHome(
     var selectedLoaderVersion by remember { mutableStateOf("") }
     var isLoadingLoaderVersions by remember { mutableStateOf(false) }
     var loaderMenuExpanded by remember { mutableStateOf(false) }
-    var downloadSource by remember { mutableStateOf(preferences.getString("source", "official") ?: "official") }
+    var downloadSource by remember { mutableStateOf(preferences.getString("source", "auto") ?: "auto") }
     var customDownloadTemplate by remember { mutableStateOf(preferences.getString("custom_template", "") ?: "") }
     var showEulaDialog by remember { mutableStateOf(false) }
     var eulaConfirmed by remember { mutableStateOf(false) }
@@ -1358,6 +1358,18 @@ private fun MCServerOneHome(
                     fadeIn(animationSpec = tween(180)) togetherWith
                         (slideOutHorizontally(animationSpec = tween(460, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { fullWidth -> fullWidth } +
                             fadeOut(animationSpec = tween(320)))
+                // Drilling into a sub-page (create instance -> core download, detail -> settings...) slides in
+                // from the right; going back slides the other way. Switching between the main tabs stays a quick fade.
+                tabDepth(targetState) > tabDepth(initialState) ->
+                    (slideInHorizontally(animationSpec = tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 4 } +
+                        fadeIn(animationSpec = tween(300))) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { -it / 6 } +
+                            fadeOut(animationSpec = tween(200)))
+                tabDepth(targetState) < tabDepth(initialState) ->
+                    (slideInHorizontally(animationSpec = tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { -it / 6 } +
+                        fadeIn(animationSpec = tween(300))) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(340, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it / 4 } +
+                            fadeOut(animationSpec = tween(200)))
                 else -> fadeIn(animationSpec = tween(140)) togetherWith fadeOut(animationSpec = tween(90))
             }
         },
@@ -2647,7 +2659,7 @@ private fun MCServerOneHome(
 
                 Text("下载源", fontWeight = FontWeight.Medium)
                 OutlinedButton(onClick = { selectionSheet = "source" }, enabled = !targetDownloading, modifier = Modifier.fillMaxWidth()) {
-                    Text("当前下载源：" + when (downloadSource) { "bmclapi" -> "BMCLAPI 镜像（Vanilla / Forge / NeoForge）"; "custom" -> "自定义下载地址模板"; else -> "官方源（推荐）" })
+                    Text("当前下载源：" + when (downloadSource) { "bmclapi" -> "BMCLAPI 镜像（Vanilla / Forge / NeoForge）"; "custom" -> "自定义下载地址模板"; "official" -> "官方源"; else -> "自动选择（推荐）" })
                     Spacer(Modifier.weight(1f))
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择下载源")
                 }
@@ -3259,7 +3271,7 @@ private fun MCServerOneHome(
                         "java" -> SUPPORTED_JAVA_VERSIONS.map { major ->
                             "Java $major" + if (versionFor(configInstanceId)?.isNotBlank() == true && major == recommendedJavaMajor(versionFor(configInstanceId))) "（推荐）" else ""
                         }
-                        else -> listOf("官方源（推荐）", "BMCLAPI 镜像（Vanilla / Forge / NeoForge）", "自定义下载地址模板")
+                        else -> listOf("自动选择（推荐）", "官方源", "BMCLAPI 镜像（Vanilla / Forge / NeoForge）", "自定义下载地址模板")
                     }
                     if ((sheetKey == "loader" || sheetKey == "build") && choices.isEmpty()) {
                         item { Text("没有找到匹配项，请更换搜索内容。", color = MaterialTheme.colorScheme.error) }
@@ -3293,7 +3305,8 @@ private fun MCServerOneHome(
                                         downloadSource = when {
                                             choice.startsWith("BMCLAPI") -> "bmclapi"
                                             choice.startsWith("自定义") -> "custom"
-                                            else -> "official"
+                                            choice.startsWith("官方") -> "official"
+                                            else -> "auto"
                                         }
                                         preferences.edit().putString("source", downloadSource).apply()
                                     }
@@ -3530,10 +3543,16 @@ private suspend fun downloadSelectedServer(
     version: String,
     buildId: Int,
     loaderVersion: String,
-    source: String,
+    requestedSource: String,
     customTemplate: String,
     onProgress: suspend (Float, String) -> Unit
 ): String {
+    val source = if (requestedSource == "auto") {
+        onProgress(0f, "正在测试各下载源的速度……")
+        val choice = withContext(Dispatchers.IO) { ServerCoreCatalog.pickFastestSource(selectedCore, loaderVersion) }
+        onProgress(0f, "已选择下载源：${choice.label}")
+        choice.source
+    } else requestedSource
     val info = withContext(Dispatchers.IO) {
         when (selectedCore) {
             "Vanilla" -> getVanillaDownload(version, source, customTemplate)
@@ -4452,4 +4471,11 @@ private fun PlayerManageDialog(name: String, canSend: Boolean, onSend: (String) 
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
     )
+}
+
+/** Navigation depth used to pick the page transition: main tabs, instance detail, then its sub-pages. */
+private fun tabDepth(tab: String): Int = when (tab) {
+    "detail" -> 1
+    "downloads", "serverSettings", "mods", "worlds" -> 2
+    else -> 0
 }
