@@ -1455,7 +1455,7 @@ private fun MCServerOneHome(
                 label = { Text("输入 Shell 命令", color = Color.White) },
                 enabled = !isTerminalRunning,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { executeTerminalCommand() }),
+                keyboardActions = KeyboardActions(onSend = { executeTerminalCommand(); terminalKeyboardController?.hide() }),
                 colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color(0xFFF1F5F9),
@@ -2274,7 +2274,7 @@ private fun MCServerOneHome(
                         onClick = { if (isDeleteSelectionMode) { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() } else { isDeleteSelectionMode = true; selectedDeleteIds = emptySet() } },
                         enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && instanceIds.isNotEmpty()
                     ) {
-                        androidx.compose.material3.Icon(Icons.Filled.CheckBox, contentDescription = "选择实例", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        androidx.compose.material3.Icon(Icons.Filled.Menu, contentDescription = "选择实例", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -3187,6 +3187,7 @@ private fun MCServerOneHome(
             pinnedContent = {
                 when (sheetKey) {
                     "version" -> Column {
+                        val kbV = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
                         OutlinedTextField(
                             value = versionSearch,
                             onValueChange = { versionSearch = it; if (it.isBlank()) versionQuery = "" },
@@ -3198,7 +3199,7 @@ private fun MCServerOneHome(
                             },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { versionQuery = versionSearch.trim() }),
+                            keyboardActions = KeyboardActions(onSearch = { versionQuery = versionSearch.trim(); kbV?.hide() }),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
                         )
                         Row(
@@ -3210,6 +3211,7 @@ private fun MCServerOneHome(
                         }
                     }
                     "loader" -> Column {
+                        val kbL = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
                         OutlinedTextField(
                             value = loaderSearch,
                             onValueChange = { loaderSearch = it; if (it.isBlank()) loaderQuery = "" },
@@ -3218,7 +3220,7 @@ private fun MCServerOneHome(
                             supportingText = { Text("共 ${loaderVersions.count { showPreLoaders || isStableLoaderVersion(it) }} 个版本") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { loaderQuery = loaderSearch.trim() }),
+                            keyboardActions = KeyboardActions(onSearch = { loaderQuery = loaderSearch.trim(); kbL?.hide() }),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
                         )
                         Row(
@@ -3955,7 +3957,7 @@ private fun getVanillaVersions(source: String = "auto"): List<String> {
     val result = mutableListOf<String>()
     for (i in 0 until versions.length()) {
         val item = versions.getJSONObject(i)
-        if (item.optString("type") == "release") result.add(item.getString("id"))
+        if (item.optString("type") in listOf("release", "snapshot")) result.add(item.getString("id"))
     }
     return result
 }
@@ -4377,12 +4379,13 @@ private fun ConsoleCommandInputBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
     ) {
+        val kbC = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         Box(modifier = Modifier.weight(1f).height(56.dp)) {
             OutlinedTextField(
                 value = value,
                 onValueChange = onValueChange,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { onSend() }),
+                keyboardActions = KeyboardActions(onSend = { onSend(); kbC?.hide() }),
                 modifier = Modifier.fillMaxSize(),
                 singleLine = true,
                 textStyle = LocalTextStyle.current.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Start),

@@ -218,6 +218,7 @@ internal fun ModManagerScreen(
             return@Column
         }
 
+        val kbM = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         OutlinedTextField(
             value = queryText,
             onValueChange = { queryText = it },
@@ -226,7 +227,7 @@ internal fun ModManagerScreen(
             placeholder = { Text("搜索模组（留空显示热门）") },
             leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Search, contentDescription = null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { submittedQuery = queryText.trim() }),
+            keyboardActions = KeyboardActions(onSearch = { submittedQuery = queryText.trim(); kbM?.hide() }),
             trailingIcon = { TextButton(onClick = { submittedQuery = queryText.trim() }) { Text("搜索") } },
             shape = MaterialTheme.shapes.large
         )

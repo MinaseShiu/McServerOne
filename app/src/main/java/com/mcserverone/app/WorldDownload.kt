@@ -385,11 +385,12 @@ internal fun WorldDownloadScreen(
         if (!repo.available) {
             Text("此版本没有内置 CurseForge API Key，无法搜索世界。", color = MaterialTheme.colorScheme.error)
         } else if (project == null) {
+            val kbW = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
             OutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,
                 label = { Text("搜索世界（CurseForge）") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submitted = query.trim() }),
+                keyboardActions = KeyboardActions(onSearch = { submitted = query.trim(); kbW?.hide() }),
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
             )
             if (mcVersion != null) {
