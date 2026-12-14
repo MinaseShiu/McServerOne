@@ -1957,7 +1957,7 @@ private fun MCServerOneHome(
                                     val tunnelProblem = if (serverReady) TunnelState.problem else null
                                     Row(
                                         Modifier.fillMaxWidth().clickable(enabled = tunnelAddress != null) {
-                                            copyToClipboard(context, "address", tunnelAddress)
+                                            copyToClipboard(context, "address", tunnelAddress.orEmpty())
                                             AppSnackbar.show("已复制服务器地址")
                                         }.padding(horizontal = 12.dp, vertical = 9.dp),
                                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
