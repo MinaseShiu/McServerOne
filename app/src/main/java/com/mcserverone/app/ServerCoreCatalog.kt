@@ -22,19 +22,20 @@ internal data class ServerCoreArtifact(
 internal object ServerCoreCatalog {
     private const val USER_AGENT = "MCServerOne/0.6 (https://github.com/MinaseShiu/McServerOne)"
 
-    fun gameVersions(core: String): List<String> = when (core) {
+    /** [source]: "official", "bmclapi" or anything else (auto / custom) which asks every source and takes the first answer. */
+    fun gameVersions(core: String, source: String = "auto"): List<String> = when (core) {
         "Fabric" -> readVersionArray("https://meta.fabricmc.net/v2/versions/game", "version")
         "Quilt" -> readVersionArray("https://meta.quiltmc.org/v3/versions/game", "version")
         "CatServer" -> catServerArtifacts().keys.sortedWith(minecraftVersionComparator().reversed())
-        "Forge" -> forgeVersionMap().keys.sortedWith(minecraftVersionComparator().reversed())
-        "NeoForge" -> neoForgeVersionMap().keys.sortedWith(minecraftVersionComparator().reversed())
+        "Forge" -> forgeGameVersions(source)
+        "NeoForge" -> neoForgeVersionMap(source).keys.sortedWith(minecraftVersionComparator().reversed())
         else -> throw IOException("暂不支持查询 $core 的游戏版本")
     }
 
-    fun loaderVersions(core: String, minecraftVersion: String): List<String> {
+    fun loaderVersions(core: String, minecraftVersion: String, source: String = "auto"): List<String> {
         requireSafeVersion(minecraftVersion)
-        if (core == "Forge") return forgeVersionMap()[minecraftVersion].orEmpty()
-        if (core == "NeoForge") return neoForgeVersionMap()[minecraftVersion].orEmpty()
+        if (core == "Forge") return forgeLoaderVersions(minecraftVersion, source)
+        if (core == "NeoForge") return neoForgeVersionMap(source)[minecraftVersion].orEmpty()
         val address = when (core) {
             "Fabric" -> "https://meta.fabricmc.net/v2/versions/loader/$minecraftVersion"
             "Quilt" -> "https://meta.quiltmc.org/v3/versions/loader/$minecraftVersion"
@@ -132,12 +133,13 @@ internal object ServerCoreCatalog {
             ?: throw IOException("CatServer 暂无 Minecraft $minecraftVersion 的官方构建")
     }
 
-    @Volatile private var forgeCache: Map<String, List<String>>? = null
-    @Volatile private var neoForgeCache: Map<String, List<String>>? = null
+    private val forgeCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, List<String>>>()
+    private val neoForgeCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, List<String>>>()
+    private const val MIRROR = "https://bmclapi2.bangbang93.com"
 
     /** Minecraft version -> Forge versions (newest first), from the official promotions index. */
-    private fun forgeVersionMap(): Map<String, List<String>> = forgeCache ?: run {
-        val json = JSONObject(httpGet("https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json"))
+    private fun forgeOfficialMap(): Map<String, List<String>> = forgeCache.getOrPut("official") {
+        val json = JSONObject(httpGet("https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json", 8000, 12000))
         val result = LinkedHashMap<String, List<String>>()
         val keys = json.keys()
         while (keys.hasNext()) {
@@ -147,38 +149,101 @@ internal object ServerCoreCatalog {
                 .filter { it.matches(Regex("[A-Za-z0-9._+-]+")) }
             if (versions.isNotEmpty()) result[mc] = versions.asReversed()
         }
-        forgeCache = result
         result
     }
 
-    /**
-     * Minecraft version -> NeoForge versions (newest first). The official maven is unreachable on many
-     * networks, so it is asked together with the BMCLAPI mirror and the first usable answer wins.
-     */
-    private fun neoForgeVersionMap(): Map<String, List<String>> = neoForgeCache ?: run {
-        val all = firstSuccessful<List<String>>(
-            {
-                val json = JSONObject(httpGet("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge", 8000, 12000))
-                val array = json.optJSONArray("versions") ?: throw IOException("NeoForge 版本清单格式无效")
-                (0 until array.length()).map { array.getString(it) }
-            },
-            {
-                val xml = httpGet("https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/maven-metadata.xml", 8000, 12000)
-                Regex("<version>([^<]+)</version>").findAll(xml).map { it.groupValues[1].trim() }.toList()
-                    .also { if (it.isEmpty()) throw IOException("镜像的 NeoForge 版本清单为空") }
-            }
-        )
+    private fun forgeMirrorGameVersions(): List<String> {
+        val array = JSONArray(httpGet("$MIRROR/forge/minecraft", 8000, 12000))
+        return (0 until array.length()).map { array.getString(it) }.filter { it.matches(Regex("[A-Za-z0-9._+-]+")) }
+            .also { if (it.isEmpty()) throw IOException("镜像的 Forge 版本清单为空") }
+    }
+
+    private fun forgeMirrorLoaderVersions(mc: String): List<String> {
+        val array = JSONArray(httpGet("$MIRROR/forge/minecraft/$mc", 8000, 12000))
+        val versions = (0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("version")?.takeIf { v -> v.isNotBlank() } }
+            .filter { it.matches(Regex("[A-Za-z0-9._+-]+")) }.distinct()
+        return versions.sortedWith(minecraftVersionComparator().reversed())
+    }
+
+    private fun forgeGameVersions(source: String): List<String> {
+        val cmp = minecraftVersionComparator().reversed()
+        return when (source) {
+            "official" -> forgeOfficialMap().keys.sortedWith(cmp)
+            "bmclapi" -> forgeMirrorGameVersions().sortedWith(cmp)
+            else -> firstSuccessful({ forgeOfficialMap().keys.toList() }, { forgeMirrorGameVersions() }).sortedWith(cmp)
+        }
+    }
+
+    private fun forgeLoaderVersions(mc: String, source: String): List<String> = when (source) {
+        "official" -> forgeOfficialMap()[mc].orEmpty()
+        "bmclapi" -> forgeMirrorLoaderVersions(mc)
+        else -> firstSuccessful({ forgeOfficialMap()[mc].orEmpty().ifEmpty { throw IOException("无此版本") } }, { forgeMirrorLoaderVersions(mc) })
+    }
+
+    private fun groupNeoForge(all: List<String>): Map<String, List<String>> {
         val result = LinkedHashMap<String, MutableList<String>>()
         for (version in all) {
             if (!version.matches(Regex("[A-Za-z0-9._+-]+"))) continue
             val mc = neoForgeMinecraftVersion(version) ?: continue
             result.getOrPut(mc) { mutableListOf() }.add(version)
         }
-        // Both lists are oldest-first; keep versions newest first.
-        val mapped = result.mapValues { it.value.asReversed().toList() }
-        if (mapped.isEmpty()) throw IOException("NeoForge 版本清单为空")
-        neoForgeCache = mapped
-        mapped
+        // Maven listings are oldest first; keep versions newest first.
+        return result.mapValues { it.value.asReversed().toList() }
+    }
+
+    private fun neoForgeOfficialMap(): Map<String, List<String>> {
+        val json = JSONObject(httpGet("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge", 8000, 12000))
+        val array = json.optJSONArray("versions") ?: throw IOException("NeoForge 版本清单格式无效")
+        return groupNeoForge((0 until array.length()).map { array.getString(it) })
+    }
+
+    /** BMCLAPI only lists NeoForge per Minecraft version, so ask for every release since 1.20.1. */
+    private fun neoForgeMirrorMap(): Map<String, List<String>> {
+        val manifest = JSONObject(httpGet("$MIRROR/mc/game/version_manifest_v2.json", 8000, 12000)).getJSONArray("versions")
+        val cmp = minecraftVersionComparator()
+        val releases = (0 until manifest.length()).mapNotNull { manifest.getJSONObject(it).takeIf { o -> o.optString("type") == "release" }?.optString("id") }
+            .filter { cmp.compare(it, "1.20.1") >= 0 }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+        try {
+            val jobs = releases.map { mc ->
+                pool.submit(java.util.concurrent.Callable {
+                    runCatching {
+                        val array = JSONArray(httpGet("$MIRROR/neoforge/list/$mc", 8000, 12000))
+                        val versions = (0 until array.length()).mapNotNull { i ->
+                            val o = array.optJSONObject(i) ?: return@mapNotNull null
+                            o.optString("version").ifBlank { o.optString("rawVersion").removePrefix("neoforge-") }.takeIf { v -> v.isNotBlank() }
+                        }.filter { it.matches(Regex("[A-Za-z0-9._+-]+")) }
+                        mc to versions
+                    }.getOrNull()
+                })
+            }
+            val result = LinkedHashMap<String, List<String>>()
+            jobs.forEach { job -> job.get()?.let { (mc, v) -> if (v.isNotEmpty()) result[mc] = v.sortedWith(minecraftVersionComparator().reversed()) } }
+            if (result.isEmpty()) throw IOException("镜像没有返回 NeoForge 版本")
+            return result
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun neoForgeMirrorMetadataMap(): Map<String, List<String>> {
+        val xml = httpGet("$MIRROR/maven/net/neoforged/neoforge/maven-metadata.xml", 8000, 12000)
+        val versions = Regex("<version>([^<]+)</version>").findAll(xml).map { it.groupValues[1].trim() }.toList()
+        if (versions.isEmpty()) throw IOException("镜像的 NeoForge 版本清单为空")
+        return groupNeoForge(versions)
+    }
+
+    private fun neoForgeVersionMap(source: String): Map<String, List<String>> {
+        val key = if (source == "official" || source == "bmclapi") source else "race"
+        neoForgeCache[key]?.let { return it }
+        val map = when (key) {
+            "official" -> neoForgeOfficialMap()
+            "bmclapi" -> firstSuccessful({ neoForgeMirrorMetadataMap() }, { neoForgeMirrorMap() })
+            else -> firstSuccessful({ neoForgeOfficialMap() }, { neoForgeMirrorMetadataMap() }, { neoForgeMirrorMap() })
+        }
+        if (map.isEmpty()) throw IOException("NeoForge 版本清单为空")
+        neoForgeCache[key] = map
+        return map
     }
 
     /** Runs every task at once and returns the first result that does not throw. */
@@ -191,7 +256,7 @@ internal object ServerCoreCatalog {
             repeat(tasks.size) {
                 try { return completion.take().get() } catch (e: Exception) { last = e }
             }
-            throw IOException("所有来源都无法连接：" + (last?.cause?.message ?: last?.message ?: "网络错误"))
+            throw IOException("所有来源都无法连接（" + (last?.cause?.message ?: last?.message ?: "网络错误") + "）")
         } finally {
             pool.shutdownNow()
         }
@@ -299,6 +364,7 @@ internal fun neoForgeMinecraftVersion(neoForgeVersion: String): String? {
     val major = parts.getOrNull(0)?.toIntOrNull() ?: return null
     val minor = parts.getOrNull(1)?.toIntOrNull() ?: return null
     if (major < 20) return null
+    if (major == 47) return "1.20.1" // 1.20.1 builds are numbered 47.1.x
     if (major >= 26) {
         val patch = parts.getOrNull(2)?.toIntOrNull() ?: 0
         return if (patch == 0) "$major.$minor" else "$major.$minor.$patch"

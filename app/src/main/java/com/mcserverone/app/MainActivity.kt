@@ -892,23 +892,30 @@ private fun MCServerOneHome(
         if (selectedTab == "settings") detectJavaRuntimes()
     }
 
-    LaunchedEffect(core) {
+    var versionsLoadedFor by remember { mutableStateOf("") }
+    // Switching the download source asks that source again, so the list always matches what can really be downloaded.
+    LaunchedEffect(core, downloadSource) {
+        if (downloadSource == "bmclapi" && core !in listOf("Vanilla", "Forge", "NeoForge")) {
+            downloadSource = "auto"
+            preferences.edit().putString("source", "auto").apply()
+        }
         isLoadingVersions = true
-        versionLoadMessage = "正在从 $core 官方版本服务获取列表…"
+        versionLoadMessage = "正在从" + when (downloadSource) { "bmclapi" -> " BMCLAPI 镜像"; "official" -> "官方源"; else -> "各下载源" } + "获取 $core 版本列表…"
         availableVersions = emptyList()
         paperBuilds = emptyList()
         selectedBuildId = -1
         try {
             val versions = withContext(Dispatchers.IO) {
                 when (core) {
-                    "Vanilla" -> getVanillaVersions()
+                    "Vanilla" -> getVanillaVersions(downloadSource)
                     "Paper" -> getPaperVersions()
-                    "Fabric", "Quilt", "Forge", "NeoForge", "CatServer" -> ServerCoreCatalog.gameVersions(core)
+                    "Fabric", "Quilt", "Forge", "NeoForge", "CatServer" -> ServerCoreCatalog.gameVersions(core, downloadSource)
                     else -> emptyList()
                 }
             }
             availableVersions = versions
-            selectedVersion = versions.firstOrNull().orEmpty()
+            selectedVersion = if (versionsLoadedFor == core && selectedVersion in versions) selectedVersion else versions.firstOrNull().orEmpty()
+            versionsLoadedFor = core
             versionSearch = ""
             versionLoadMessage = if (versions.isEmpty()) {
                 "$core 暂无可用版本，或官方接口未返回数据。"
@@ -922,14 +929,14 @@ private fun MCServerOneHome(
         }
     }
 
-    LaunchedEffect(core, selectedVersion) {
+    LaunchedEffect(core, selectedVersion, downloadSource) {
         if (core == "Fabric" || core == "Quilt" || core == "Forge" || core == "NeoForge") {
             isLoadingLoaderVersions = true
             loaderVersions = emptyList()
             selectedLoaderVersion = ""
             try {
                 val versions = withContext(Dispatchers.IO) {
-                    ServerCoreCatalog.loaderVersions(core, selectedVersion)
+                    ServerCoreCatalog.loaderVersions(core, selectedVersion, downloadSource)
                 }
                 loaderVersions = versions
                 selectedLoaderVersion = versions.firstOrNull().orEmpty()
@@ -2659,7 +2666,7 @@ private fun MCServerOneHome(
 
                 Text("下载源", fontWeight = FontWeight.Medium)
                 OutlinedButton(onClick = { selectionSheet = "source" }, enabled = !targetDownloading, modifier = Modifier.fillMaxWidth()) {
-                    Text("当前下载源：" + when (downloadSource) { "bmclapi" -> "BMCLAPI 镜像（Vanilla / Forge / NeoForge）"; "custom" -> "自定义下载地址模板"; "official" -> "官方源"; else -> "自动选择（推荐）" })
+                    Text("当前下载源：" + when (downloadSource) { "bmclapi" -> "BMCLAPI 镜像"; "custom" -> "自定义下载地址模板"; "official" -> "官方源"; else -> "自动选择（推荐）" })
                     Spacer(Modifier.weight(1f))
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择下载源")
                 }
@@ -2687,18 +2694,11 @@ private fun MCServerOneHome(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (core in listOf("Quilt", "CatServer") && downloadSource != "official") {
+                if (downloadSource == "auto") {
                     Text(
-                        "$core 当前仅验证了官方来源，请切换到“官方源（推荐）”后下载。",
+                        if (core in listOf("Vanilla", "Forge", "NeoForge")) "下载前会测试官方源和 BMCLAPI 镜像的速度，自动使用更快的一个。" else "$core 只有官方来源，自动选择即使用官方源。",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-                if (core == "Paper" && downloadSource == "bmclapi") {
-                    Text(
-                        "BMCLAPI 预设源不支持 Paper；请为 Paper 选择官方源或自定义模板。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Button(
@@ -2708,9 +2708,7 @@ private fun MCServerOneHome(
                         (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
                         ((core !in listOf("Fabric", "Quilt", "Forge", "NeoForge")) || (!isLoadingLoaderVersions && selectedLoaderVersion.isNotBlank())) &&
                         (downloadSource != "custom" || customDownloadTemplate.contains("{file}")) &&
-                        (core != "Paper" || downloadSource != "bmclapi") &&
-                        (core != "Fabric" || downloadSource != "bmclapi") &&
-                        (core !in listOf("Quilt", "CatServer") || downloadSource == "official"),
+                        true,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (hasServerJar) "请新建实例安装其他核心" else if (targetDownloading) "正在处理…" else "下载所选版本")
@@ -3271,16 +3269,13 @@ private fun MCServerOneHome(
                         "java" -> SUPPORTED_JAVA_VERSIONS.map { major ->
                             "Java $major" + if (versionFor(configInstanceId)?.isNotBlank() == true && major == recommendedJavaMajor(versionFor(configInstanceId))) "（推荐）" else ""
                         }
-                        else -> listOf("自动选择（推荐）", "官方源", "BMCLAPI 镜像（Vanilla / Forge / NeoForge）", "自定义下载地址模板")
+                        else -> if (core in listOf("Vanilla", "Forge", "NeoForge")) listOf("自动选择（推荐）", "官方源", "BMCLAPI 镜像", "自定义下载地址模板") else listOf("自动选择（推荐）", "官方源", "自定义下载地址模板")
                     }
                     if ((sheetKey == "loader" || sheetKey == "build") && choices.isEmpty()) {
                         item { Text("没有找到匹配项，请更换搜索内容。", color = MaterialTheme.colorScheme.error) }
                     }
                     items(choices) { choice ->
-                        val disabled = sheetKey == "source" && (
-                            (choice.startsWith("BMCLAPI") && core !in listOf("Vanilla", "Forge", "NeoForge")) ||
-                                (choice.startsWith("自定义") && core in listOf("Quilt", "CatServer"))
-                            )
+                        val disabled = false
                         Surface(
                             Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(enabled = !disabled) {
                                 when (sheetKey) {
@@ -3560,21 +3555,25 @@ private suspend fun downloadSelectedServer(
             "Fabric" -> {
                 val artifact = ServerCoreCatalog.serverArtifact(selectedCore, version, loaderVersion)
                 ServerDownload(
-                    artifact.url, artifact.fileName,
+                    if (source == "custom") applyCustomTemplate(customTemplate, artifact.fileName, version, loaderVersion) else artifact.url, artifact.fileName,
                     "$selectedCore $version loader ${artifact.loaderVersion}"
                 )
             }
             "Quilt" -> {
-                val artifact = ServerCoreCatalog.installerArtifact(selectedCore, loaderVersion, source)
+                val artifact = ServerCoreCatalog.installerArtifact(selectedCore, loaderVersion, "official")
+                val custom = source == "custom"
                 ServerDownload(
-                    artifact.url, artifact.fileName,
+                    if (custom) applyCustomTemplate(customTemplate, artifact.fileName, version, loaderVersion) else artifact.url, artifact.fileName,
                     "Quilt $version loader $loaderVersion · Installer " + artifact.fileName.removePrefix("quilt-installer-").removeSuffix(".jar"),
-                    artifact.checksum, artifact.checksumAlgorithm
+                    if (custom) "" else artifact.checksum, if (custom) "" else artifact.checksumAlgorithm
                 )
             }
             "CatServer" -> {
                 val artifact = ServerCoreCatalog.catServerArtifact(version)
-                ServerDownload(artifact.url, artifact.fileName, "CatServer Minecraft $version")
+                ServerDownload(
+                    if (source == "custom") applyCustomTemplate(customTemplate, artifact.fileName, version, "") else artifact.url,
+                    artifact.fileName, "CatServer Minecraft $version"
+                )
             }
             "Forge", "NeoForge" -> {
                 val artifact = ServerCoreCatalog.installerArtifact(selectedCore, loaderVersion, source)
@@ -3914,8 +3913,18 @@ private fun recoverInterruptedCoreInstall(
         .apply()
 }
 
-private fun getVanillaVersions(): List<String> {
-    val manifest = JSONObject(httpGet("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
+private fun vanillaManifestText(source: String): String {
+    val official = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+    val mirror = "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json"
+    return when (source) {
+        "bmclapi" -> httpGet(mirror)
+        "official" -> httpGet(official)
+        else -> try { httpGet(official) } catch (_: Exception) { httpGet(mirror) }
+    }
+}
+
+private fun getVanillaVersions(source: String = "auto"): List<String> {
+    val manifest = JSONObject(vanillaManifestText(source))
     val versions = manifest.getJSONArray("versions")
     val result = mutableListOf<String>()
     for (i in 0 until versions.length()) {
@@ -3964,7 +3973,17 @@ private fun getPaperBuilds(version: String): List<PaperBuild> {
 }
 
 private fun getVanillaDownload(version: String, source: String, customTemplate: String): ServerDownload {
-    val manifest = JSONObject(httpGet("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
+    val fileName = "server-" + version + ".jar"
+    if (source == "bmclapi") {
+        // The mirror serves the jar directly; Mojang's metadata is only used for the checksum when reachable.
+        val sha1 = runCatching {
+            val manifest = JSONObject(vanillaManifestText("bmclapi")).getJSONArray("versions")
+            val url = (0 until manifest.length()).map { manifest.getJSONObject(it) }.first { it.getString("id") == version }.getString("url")
+            JSONObject(httpGet(url)).getJSONObject("downloads").getJSONObject("server").optString("sha1")
+        }.getOrDefault("")
+        return ServerDownload("https://bmclapi2.bangbang93.com/version/$version/server", fileName, "Vanilla $version", sha1, if (sha1.isBlank()) "" else "SHA-1")
+    }
+    val manifest = JSONObject(vanillaManifestText(source))
     val versions = manifest.getJSONArray("versions")
     var versionUrl: String? = null
     for (i in 0 until versions.length()) {
@@ -3978,9 +3997,7 @@ private fun getVanillaDownload(version: String, source: String, customTemplate: 
     val metadata = JSONObject(httpGet(metadataUrl))
     val server = metadata.getJSONObject("downloads").getJSONObject("server")
     val officialUrl = server.getString("url")
-    val fileName = "server-" + version + ".jar"
     val resolvedUrl = when (source) {
-        "bmclapi" -> "https://bmclapi2.bangbang93.com/version/" + version + "/server"
         "custom" -> applyCustomTemplate(customTemplate, fileName, version, "")
         else -> officialUrl
     }
