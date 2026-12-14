@@ -73,11 +73,12 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
     var installed by remember { mutableStateOf(frpcFile(context).let { it.isFile && it.canExecute() }) }
     var working by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(-1f) }
-    var tunnels by remember { mutableStateOf<List<TunnelInfo>?>(null) }
+    val cacheHit = TunnelState.verifiedKey != null && TunnelState.verifiedKey == key
+    var tunnels by remember { mutableStateOf<List<TunnelInfo>?>(if (cacheHit) TunnelState.cachedTunnels else null) }
     var loadingTunnels by remember { mutableStateOf(false) }
     var tunnelError by remember { mutableStateOf<String?>(null) }
     // null = not verified yet, true = SakuraFrp accepted the key, false = rejected
-    var keyValid by remember { mutableStateOf<Boolean?>(null) }
+    var keyValid by remember { mutableStateOf<Boolean?>(if (cacheHit) true else null) }
     var checkId by remember { mutableStateOf(0) }
     var keyDialog by remember { mutableStateOf(false) }
     var auto by remember { mutableStateOf(prefs.getBoolean(TUNNEL_AUTO_PREF, false)) }
@@ -87,7 +88,8 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
     var accountOpen by remember { mutableStateOf(true) }
     val running = TunnelState.running
     val idList = ids.split(',', '，', ' ').filter { it.isNotBlank() }
-    val ready = installed && key.isNotBlank() && keyValid == true && idList.isNotEmpty()
+    // While a saved key is still being verified the page stays in console mode; only a rejected key falls back to the checklist.
+    val ready = installed && key.isNotBlank() && keyValid != false && idList.isNotEmpty()
     // Until everything is configured the page is a checklist; afterwards it becomes the console.
     val consoleMode = ready || running
 
@@ -115,16 +117,18 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
             when (result) {
                 is KeyCheck.Valid -> {
                     keyValid = true
+                    TunnelState.verifiedKey = k; TunnelState.cachedTunnels = result.tunnels
                     tunnels = result.tunnels
                     TunnelState.warning = portMismatchWarning(serverPort, result.tunnels, ids.split(',', '，', ' ').filter { x -> x.isNotBlank() })
                 }
-                KeyCheck.Invalid -> { keyValid = false; tunnels = null; tunnelError = "访问密钥无效，请重新设置" }
+                KeyCheck.Invalid -> { keyValid = false; tunnels = null; tunnelError = "访问密钥无效，请重新设置"; TunnelState.verifiedKey = null; TunnelState.cachedTunnels = null }
                 is KeyCheck.Failed -> tunnelError = result.message
             }
         }
     }
     // Whenever the key changes, forget everything that belonged to the old one, then verify the new key.
     LaunchedEffect(key) {
+        if (key.isNotBlank() && key == TunnelState.verifiedKey && keyValid == true) return@LaunchedEffect // already verified in this session
         tunnels = null; tunnelError = null; keyValid = null
         if (key.isNotBlank()) refreshTunnels() else { checkId++; loadingTunnels = false }
     }
@@ -408,7 +412,11 @@ internal fun TunnelScreen(prefs: SharedPreferences, modifier: Modifier = Modifie
                             verifying = false
                             when (result) {
                                 is KeyCheck.Valid -> {
-                                    if (saveTunnelKey(prefs, draft)) { key = draft; keyDialog = false }
+                                    if (saveTunnelKey(prefs, draft)) {
+                                        TunnelState.verifiedKey = draft; TunnelState.cachedTunnels = result.tunnels
+                                        tunnels = result.tunnels; tunnelError = null; keyValid = true
+                                        key = draft; keyDialog = false
+                                    }
                                     else dialogError = "无法用系统密钥库加密保存访问密钥，本次不会保存"
                                 }
                                 KeyCheck.Invalid -> dialogError = "访问密钥无效，请检查后重新输入"

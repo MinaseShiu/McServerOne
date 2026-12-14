@@ -234,6 +234,9 @@ internal object TunnelState {
         android.os.Handler(android.os.Looper.getMainLooper()).post { problem = text; fatal = isFatal }
         fatal = isFatal
     }
+    /** Last access key SakuraFrp accepted in this process, with its tunnels, so reopening the page does not verify again. */
+    @Volatile var verifiedKey: String? = null
+    @Volatile var cachedTunnels: List<TunnelInfo>? = null
     @Volatile var process: Process? = null
     @Volatile var secret: String = ""
 
