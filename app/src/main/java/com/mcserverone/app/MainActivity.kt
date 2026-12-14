@@ -3202,7 +3202,7 @@ private fun MCServerOneHome(
                         )
                         Row(
                             Modifier.fillMaxWidth().clickable { showPreVersions = !showPreVersions }.padding(horizontal = 20.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
                             androidx.compose.material3.Checkbox(checked = showPreVersions, onCheckedChange = { showPreVersions = it })
                             Text("显示测试版（快照 / 预览版）")
@@ -3222,7 +3222,7 @@ private fun MCServerOneHome(
                         )
                         Row(
                             Modifier.fillMaxWidth().clickable { showPreLoaders = !showPreLoaders }.padding(horizontal = 20.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
                             androidx.compose.material3.Checkbox(checked = showPreLoaders, onCheckedChange = { showPreLoaders = it })
                             Text("显示测试版（beta / alpha / rc）")
