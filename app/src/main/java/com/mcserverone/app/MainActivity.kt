@@ -439,6 +439,10 @@ private fun MCServerOneHome(
     var selectedVersion by remember { mutableStateOf("") }
     var versionSearch by remember { mutableStateOf("") }
     var loaderSearch by remember { mutableStateOf("") }
+    var versionQuery by remember { mutableStateOf("") }
+    var loaderQuery by remember { mutableStateOf("") }
+    var showPreVersions by remember { mutableStateOf(false) }
+    var showPreLoaders by remember { mutableStateOf(false) }
     var buildSearch by remember { mutableStateOf("") }
     var versionMenuExpanded by remember { mutableStateOf(false) }
     var selectionSheet by remember { mutableStateOf("") }
@@ -914,9 +918,9 @@ private fun MCServerOneHome(
                 }
             }
             availableVersions = versions
-            selectedVersion = if (versionsLoadedFor == core && selectedVersion in versions) selectedVersion else versions.firstOrNull().orEmpty()
+            selectedVersion = if (versionsLoadedFor == core && selectedVersion in versions) selectedVersion else (versions.firstOrNull { isStableMcVersion(it) } ?: versions.firstOrNull()).orEmpty()
             versionsLoadedFor = core
-            versionSearch = ""
+            versionSearch = ""; versionQuery = ""
             versionLoadMessage = if (versions.isEmpty()) {
                 "$core 暂无可用版本，或官方接口未返回数据。"
             } else "已加载 ${versions.size} 个 $core 游戏版本，可输入关键词筛选。"
@@ -939,7 +943,7 @@ private fun MCServerOneHome(
                     ServerCoreCatalog.loaderVersions(core, selectedVersion, downloadSource)
                 }
                 loaderVersions = versions
-                selectedLoaderVersion = versions.firstOrNull().orEmpty()
+                selectedLoaderVersion = (versions.firstOrNull { isStableLoaderVersion(it) } ?: versions.firstOrNull()).orEmpty()
                 if (versions.isEmpty()) status = "$core 在 Minecraft $selectedVersion 暂无可用${if (core == "Forge" || core == "NeoForge") "" else "加载器"}版本。"
             } catch (error: Exception) {
                 status = "获取 $core ${if (core == "Forge" || core == "NeoForge") "" else "加载器"}版本失败：${error.message ?: "网络错误"}"
@@ -2269,7 +2273,7 @@ private fun MCServerOneHome(
                         onClick = { if (isDeleteSelectionMode) { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() } else { isDeleteSelectionMode = true; selectedDeleteIds = emptySet() } },
                         enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && instanceIds.isNotEmpty()
                     ) {
-                        androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = "删除实例", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Checklist, contentDescription = "选择实例", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -2627,7 +2631,7 @@ private fun MCServerOneHome(
                 }
 
                 Text("Minecraft 版本", fontWeight = FontWeight.Medium)
-                OutlinedButton(onClick = { versionSearch = ""; selectionSheet = "version" }, enabled = availableVersions.isNotEmpty() && !isLoadingVersions && !targetDownloading && !hasServerJar, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { versionSearch = ""; versionQuery = ""; selectionSheet = "version" }, enabled = availableVersions.isNotEmpty() && !isLoadingVersions && !targetDownloading && !hasServerJar, modifier = Modifier.fillMaxWidth()) {
                     Text("当前版本：" + selectedVersion.ifBlank { if (isLoadingVersions) "正在加载…" else "尚未选择" })
                     Spacer(Modifier.weight(1f))
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Minecraft 版本")
@@ -2649,7 +2653,7 @@ private fun MCServerOneHome(
                 }
                 if (core == "Fabric" || core == "Quilt" || core == "Forge" || core == "NeoForge") {
                     Text(if (core == "Forge" || core == "NeoForge") "$core 版本" else "$core 加载器版本", fontWeight = FontWeight.Medium)
-                    OutlinedButton(onClick = { loaderSearch = ""; selectionSheet = "loader" }, enabled = loaderVersions.isNotEmpty() && !targetDownloading, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { loaderSearch = ""; loaderQuery = ""; selectionSheet = "loader" }, enabled = loaderVersions.isNotEmpty() && !targetDownloading, modifier = Modifier.fillMaxWidth()) {
                         Text((if (core == "Forge" || core == "NeoForge") "当前 $core 版本：" else "当前加载器版本：") + selectedLoaderVersion.ifBlank { if (isLoadingLoaderVersions) "正在加载…" else "暂无可用版本" })
                         Spacer(Modifier.weight(1f))
                         androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 $core 版本")
@@ -3181,29 +3185,49 @@ private fun MCServerOneHome(
             onDismiss = { selectionSheet = "" },
             pinnedContent = {
                 when (sheetKey) {
-                    "version" -> OutlinedTextField(
-                        value = versionSearch,
-                        onValueChange = { versionSearch = it },
-                        label = { Text("搜索 Minecraft 版本") },
-                        placeholder = { Text("例如 1.12") },
-                        supportingText = {
-                            val count = availableVersions.count {
-                                versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
-                            }
-                            Text("已加载 ${availableVersions.size} 个版本 · 匹配 $count 个")
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
-                    )
-                    "loader" -> OutlinedTextField(
-                        value = loaderSearch,
-                        onValueChange = { loaderSearch = it },
-                        label = { Text(if (core == "Forge" || core == "NeoForge") "搜索 $core 版本" else "搜索加载器版本") },
-                        placeholder = { Text("输入版本号或关键词") },
-                        supportingText = { Text("共 ${loaderVersions.size} 个版本") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
-                    )
+                    "version" -> Column {
+                        OutlinedTextField(
+                            value = versionSearch,
+                            onValueChange = { versionSearch = it; if (it.isBlank()) versionQuery = "" },
+                            label = { Text("搜索 Minecraft 版本") },
+                            placeholder = { Text("例如 1.12，按回车搜索") },
+                            supportingText = {
+                                val count = availableVersions.count { isStableMcVersion(it) || showPreVersions }
+                                Text("共 $count 个版本" + if (versionQuery.isNotBlank()) " · 已筛选：$versionQuery" else "")
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { versionQuery = versionSearch.trim() }),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().clickable { showPreVersions = !showPreVersions }.padding(horizontal = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = showPreVersions, onCheckedChange = { showPreVersions = it })
+                            Text("显示测试版（快照 / 预览版）")
+                        }
+                    }
+                    "loader" -> Column {
+                        OutlinedTextField(
+                            value = loaderSearch,
+                            onValueChange = { loaderSearch = it; if (it.isBlank()) loaderQuery = "" },
+                            label = { Text(if (core == "Forge" || core == "NeoForge") "搜索 $core 版本" else "搜索加载器版本") },
+                            placeholder = { Text("输入版本号，按回车搜索") },
+                            supportingText = { Text("共 ${loaderVersions.count { showPreLoaders || isStableLoaderVersion(it) }} 个版本") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { loaderQuery = loaderSearch.trim() }),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().clickable { showPreLoaders = !showPreLoaders }.padding(horizontal = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = showPreLoaders, onCheckedChange = { showPreLoaders = it })
+                            Text("显示测试版（beta / alpha / rc）")
+                        }
+                    }
                     "build" -> OutlinedTextField(
                         value = buildSearch,
                         onValueChange = { buildSearch = it },
@@ -3235,7 +3259,8 @@ private fun MCServerOneHome(
                 }
             } else if (sheetKey == "version") {
                     val matches = availableVersions.filter {
-                        versionSearch.isBlank() || it.startsWith(versionSearch.trim(), ignoreCase = true)
+                        (showPreVersions || isStableMcVersion(it)) &&
+                            (versionQuery.isBlank() || it.startsWith(versionQuery, ignoreCase = true))
                     }
                     if (matches.isEmpty()) {
                         item { Text("没有找到匹配版本，请尝试输入版本前缀，例如 1.12。", color = MaterialTheme.colorScheme.error) }
@@ -3244,7 +3269,7 @@ private fun MCServerOneHome(
                             Surface(
                                 Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable {
                                     selectedVersion = version
-                                    versionSearch = ""
+                                    versionSearch = ""; versionQuery = ""
                                     selectionSheet = ""
                                 },
                                 color = if (selectedVersion == version) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
@@ -3261,7 +3286,7 @@ private fun MCServerOneHome(
                     val choices = when (sheetKey) {
                         "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt", "CatServer")
                         "javaSource" -> listOf("自动选择（推荐）", "官方 GitHub", "GH-Proxy 镜像", "GH-Proxy.com 镜像", "ghproxy.net 镜像")
-                        "loader" -> loaderVersions.filter { loaderSearch.isBlank() || it.contains(loaderSearch.trim(), ignoreCase = true) }
+                        "loader" -> loaderVersions.filter { (showPreLoaders || isStableLoaderVersion(it)) && (loaderQuery.isBlank() || it.contains(loaderQuery, ignoreCase = true)) }
                         "build" -> paperBuilds.filter {
                             buildSearch.isBlank() || it.id.toString().contains(buildSearch.trim(), ignoreCase = true) ||
                                 it.channel.contains(buildSearch.trim(), ignoreCase = true)
@@ -4496,3 +4521,10 @@ private fun tabDepth(tab: String): Int = when (tab) {
     "downloads", "serverSettings", "mods", "worlds" -> 2
     else -> 0
 }
+
+
+/** Release versions look like 1.21 or 1.21.4; anything else (snapshots, -pre, -rc, 24w14a) is a test build. */
+internal fun isStableMcVersion(version: String): Boolean = Regex("^\\d+\\.\\d+(\\.\\d+)?$").matches(version)
+
+internal fun isStableLoaderVersion(version: String): Boolean =
+    !Regex("(alpha|beta|rc|pre|snapshot|dev|nightly)", RegexOption.IGNORE_CASE).containsMatchIn(version)
