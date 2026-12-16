@@ -173,11 +173,58 @@ internal object ChmlFrpProvider : TunnelProvider {
     }
 
     // The frpc user key (the "user" line of the generated config) is not necessarily the API token, so the list may
-    // be refused for it. frpc itself accepts the key directly: `frpc -u <key> -p <tunnel ids>`.
+    // be refused for it.
     override val manualTunnelIds = true
     override fun check(key: String): KeyCheck =
         runCatching { KeyCheck.Valid(fetchTunnels(key)) }.getOrElse { KeyCheck.Valid(emptyList()) }
-    override fun launchArgs(context: Context, key: String, ids: String) = listOf("-u", key, "-p", ids)
+
+    private fun configFile(context: Context) = java.io.File(context.cacheDir, "frpc-chmlfrp.toml")
+
+    /** What the client itself downloads at start (`/cfg?action=getcfg`), fetched here so DNS works (see launchArgs). */
+    private fun fetchConfig(key: String, tunnelId: String): String {
+        val url = "$BASE/cfg?action=getcfg&id=" + java.net.URLEncoder.encode(tunnelId, "UTF-8") + "&token=" + java.net.URLEncoder.encode(key, "UTF-8")
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 10000; conn.readTimeout = 15000
+        conn.setRequestProperty("User-Agent", APP_USER_AGENT)
+        val code = conn.responseCode
+        val body = runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText() }.getOrNull().orEmpty().trim()
+        val text = if (body.startsWith("{")) {
+            val o = runCatching { JSONObject(body) }.getOrNull()
+            o?.optString("data")?.takeIf { it.contains("serverAddr") || it.contains("server_addr") } ?: o?.optString("msg").orEmpty()
+        } else body
+        if (!text.contains("serverAddr") && !text.contains("server_addr")) {
+            error(if (code in 401..403) "HTTP $code 用户密钥被拒绝" else "ChmlFrp 没有返回隧道 $tunnelId 的配置（HTTP $code ${text.take(80)}）")
+        }
+        return text
+    }
+
+    /**
+     * The ChmlFrp client downloads its own config, but as a plain Linux Go build it cannot resolve names on Android
+     * (no /etc/resolv.conf, so it asks [::1]:53). The generated config carries a dnsServer line the client does honour,
+     * so the config is fetched here and handed over with `-c`.
+     */
+    override fun launchArgs(context: Context, key: String, ids: String): List<String> {
+        val picked = ids.split(',').filter { it.isNotBlank() }
+        if (picked.isEmpty()) error("没有找到已选的隧道，请重新选择")
+        val configs = picked.map { fetchConfig(key, it) }
+        fun head(c: String, name: String) = Regex("(?m)^\\s*$name\\s*=\\s*\"?([^\"\\r\\n]+)\"?").find(c)?.groupValues?.get(1)?.trim()
+        val node = head(configs[0], "serverAddr") to head(configs[0], "serverPort")
+        if (configs.any { head(it, "serverAddr") to head(it, "serverPort") != node }) error("ChmlFrp 一次只能连接同一个节点的隧道，所选隧道不在同一个节点上")
+        val merged = StringBuilder(configs[0])
+        configs.drop(1).forEach { c -> c.indexOf("[[proxies]]").takeIf { it >= 0 }?.let { merged.append("\n").append(c.substring(it)) } }
+        var text = merged.toString()
+        if (!text.contains("dnsServer")) text = "dnsServer = \"223.6.6.6\"\n$text"
+        val addrs = configs.flatMap { c ->
+            val host = head(c, "serverAddr") ?: return@flatMap emptyList<String>()
+            Regex("(?m)^\\s*remotePort\\s*=\\s*(\\d+)").findAll(c).map { "$host:${it.groupValues[1]}" }.toList()
+        }
+        if (addrs.isNotEmpty()) TunnelState.knownAddresses = addrs
+        val file = configFile(context)
+        file.writeText(text)
+        return listOf("-c", file.absolutePath)
+    }
+
+    override fun cleanup(context: Context) { runCatching { configFile(context).delete() } }
 
     override fun findClientUrls(): List<Pair<String, Boolean>> = listOf(
         // Only the amd64 link is documented; the arm64 build is assumed to sit next to it under the same naming.
