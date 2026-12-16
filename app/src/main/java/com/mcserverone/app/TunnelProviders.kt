@@ -109,7 +109,9 @@ internal object OpenFrpProvider : TunnelProvider {
             if (arr != null) for (i in 0 until arr.length()) arr.optJSONObject(i)?.optString("value")?.takeIf { it.startsWith("http") }?.let { add(it.trimEnd('/')) }
             add("https://r.zyghit.cn/download/client")
         }.distinct()
-        // OpenFrp publishes no Android build; the Linux arm64 one is checked and test-run before it is accepted.
-        return versions.flatMap { v -> sources.map { src -> "$src/$v/frpc_linux_arm64.tar.gz" to false } }
+        // An Android build is tried first in case one is published; the Linux arm64 one (checked and test-run
+        // before it is accepted) is the fallback.
+        return versions.flatMap { v -> sources.map { src -> "$src/$v/frpc_android_arm64.tar.gz" to true } } +
+            versions.flatMap { v -> sources.map { src -> "$src/$v/frpc_linux_arm64.tar.gz" to false } }
     }
 }
