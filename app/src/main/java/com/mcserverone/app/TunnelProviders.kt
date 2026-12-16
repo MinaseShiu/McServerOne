@@ -159,7 +159,7 @@ internal object ChmlFrpProvider : TunnelProvider {
             ?: error("ChmlFrp API 返回了无法解析的数据：${body.take(120)}")
         val state = root.optString("state")
         val apiCode = root.optInt("code", -1)
-        if (apiCode != 200 && state != "success") {
+        if (apiCode != 200 || state != "success") {
             val msg = root.optString("msg").ifBlank { "ChmlFrp API 返回失败（code=$apiCode）" }
             if (apiCode in 401..403 || msg.contains("token", true) || msg.contains("授权") || msg.contains("认证")) {
                 error("HTTP 401 $msg")
@@ -180,7 +180,7 @@ internal object ChmlFrpProvider : TunnelProvider {
 
     override fun fetchTunnels(key: String): List<TunnelInfo> {
         val root = api("tunnel", listOf("token" to key), key)
-        val arr = root.optJSONArray("data") ?: return emptyList()
+        val arr = root.optJSONArray("data") ?: error("ChmlFrp API 响应缺少隧道列表 data 字段")
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { t ->
             // These names follow ChmlFrp's Tunnel API model (id/name/localip/type/nport/dorp/node/ip).
             // Keep aliases as a defensive fallback for older panel responses.
