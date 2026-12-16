@@ -1126,7 +1126,7 @@ private fun MCServerOneHome(
                         return@launch
                     }
                     val selectedJavaMajor = effectiveJavaMajor(preferences, selectedInstanceId, versionFor(selectedInstanceId))
-                    if (requiredJavaMajor(versionFor(selectedInstanceId)) > 21) throw IOException("当前 Minecraft 版本需要 Java ${requiredJavaMajor(versionFor(selectedInstanceId))}，应用暂不支持")
+                    requiredJavaMajor(versionFor(selectedInstanceId)).let { need -> if (need !in SUPPORTED_JAVA_VERSIONS) throw IOException("当前 Minecraft 版本需要 Java $need，应用暂不支持") }
                     if (!isJavaCompatible(selectedJavaMajor, versionFor(selectedInstanceId))) {
                         startPending = false
                         javaPromptRecommended = recommendedJavaMajor(versionFor(selectedInstanceId))
