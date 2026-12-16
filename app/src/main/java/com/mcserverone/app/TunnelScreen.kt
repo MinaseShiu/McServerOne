@@ -80,21 +80,26 @@ internal fun TunnelScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(TunnelPage.Main) }
-    var key by remember { mutableStateOf(loadTunnelKey(prefs)) }
+    // One provider is in use at a time; credentials, client and tunnel selection are kept per provider.
+    var providerId by remember { mutableStateOf(currentProviderId(prefs)) }
+    val provider = TunnelProviders.get(providerId)
+    var switchTo by remember { mutableStateOf<TunnelProvider?>(null) }
+    var key by remember(providerId) { mutableStateOf(loadTunnelKey(prefs, providerId)) }
     val serverPort = remember(instanceId) { currentServerPort(context) }
     // Tunnel selection is bound to the server; credentials and the frpc client are shared.
-    var ids by remember(instanceId) { mutableStateOf(loadTunnelIds(prefs, instanceId)) }
-    var url by remember { mutableStateOf(prefs.getString(TUNNEL_URL_PREF, "").orEmpty()) }
+    var ids by remember(instanceId, providerId) { mutableStateOf(loadTunnelIds(prefs, instanceId, providerId)) }
+    var url by remember(providerId) { mutableStateOf(prefs.getString(tunnelUrlPref(providerId), "").orEmpty()) }
     var showKey by remember { mutableStateOf(false) }
-    var installed by remember { mutableStateOf(frpcFile(context).let { it.isFile && it.canExecute() }) }
+    var installed by remember(providerId) { mutableStateOf(frpcFile(context, providerId).let { it.isFile && it.canExecute() }) }
     var working by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(-1f) }
-    val cacheHit = TunnelState.verifiedKey != null && TunnelState.verifiedKey == key
-    var tunnels by remember { mutableStateOf<List<TunnelInfo>?>(if (cacheHit) TunnelState.cachedTunnels else null) }
+    fun verifiedId(k: String) = "$providerId|$k"
+    val cacheHit = TunnelState.verifiedKey != null && TunnelState.verifiedKey == verifiedId(key)
+    var tunnels by remember(providerId) { mutableStateOf<List<TunnelInfo>?>(if (cacheHit) TunnelState.cachedTunnels else null) }
     var loadingTunnels by remember { mutableStateOf(false) }
     var tunnelError by remember { mutableStateOf<String?>(null) }
-    // null = not verified yet, true = SakuraFrp accepted the key, false = rejected
-    var keyValid by remember { mutableStateOf<Boolean?>(if (cacheHit) true else null) }
+    // null = not verified yet, true = the provider accepted the key, false = rejected
+    var keyValid by remember(providerId) { mutableStateOf<Boolean?>(if (cacheHit) true else null) }
     var checkId by remember { mutableStateOf(0) }
     var keyDialog by remember { mutableStateOf(false) }
     var auto by remember { mutableStateOf(prefs.getBoolean(TUNNEL_AUTO_PREF, false)) }
@@ -112,58 +117,59 @@ internal fun TunnelScreen(
         scope.launch {
             val r = runCatching { withContext(Dispatchers.IO) { block() } }
             working = false
-            installed = frpcFile(context).let { it.isFile && it.canExecute() }
+            installed = frpcFile(context, providerId).let { it.isFile && it.canExecute() }
             AppSnackbar.show(if (r.isSuccess) "frpc 已就绪 " + r.getOrNull().orEmpty() else "失败：${r.exceptionOrNull()?.message}")
         }
     }
 
     fun refreshTunnels() {
         val k = key
+        val p = provider
         if (k.isBlank()) return
         val myCheck = ++checkId
         loadingTunnels = true; tunnelError = null
         scope.launch {
-            val result = withContext(Dispatchers.IO) { checkSakuraKey(k) }
+            val result = withContext(Dispatchers.IO) { p.check(k) }
             // A newer check (for example after the key was changed) supersedes this one.
             if (myCheck != checkId) return@launch
             loadingTunnels = false
             when (result) {
                 is KeyCheck.Valid -> {
                     keyValid = true
-                    TunnelState.verifiedKey = k; TunnelState.cachedTunnels = result.tunnels
+                    TunnelState.verifiedKey = verifiedId(k); TunnelState.cachedTunnels = result.tunnels
                     tunnels = result.tunnels
-                    TunnelState.warning = portMismatchWarning(serverPort, result.tunnels, ids.split(',', '，', ' ').filter { x -> x.isNotBlank() })
+                    TunnelState.warning = portMismatchWarning(serverPort, result.tunnels, ids.split(',', '，', ' ').filter { x -> x.isNotBlank() }, p.displayName)
                 }
-                KeyCheck.Invalid -> { keyValid = false; tunnels = null; tunnelError = "访问密钥无效，请重新设置"; TunnelState.verifiedKey = null; TunnelState.cachedTunnels = null }
+                KeyCheck.Invalid -> { keyValid = false; tunnels = null; tunnelError = "${p.keyLabel}无效，请重新设置"; TunnelState.verifiedKey = null; TunnelState.cachedTunnels = null }
                 is KeyCheck.Failed -> tunnelError = result.message
             }
         }
     }
     // Whenever the key changes, forget everything that belonged to the old one, then verify the new key.
-    LaunchedEffect(key) {
-        if (key.isNotBlank() && key == TunnelState.verifiedKey && keyValid == true) return@LaunchedEffect // already verified in this session
+    LaunchedEffect(providerId, key) {
+        if (key.isNotBlank() && verifiedId(key) == TunnelState.verifiedKey && keyValid == true) return@LaunchedEffect // already verified in this session
         tunnels = null; tunnelError = null; keyValid = null
         if (key.isNotBlank()) refreshTunnels() else { checkId++; loadingTunnels = false }
     }
     // Another server has its own selection, so its port check starts over.
     LaunchedEffect(instanceId, tunnels) {
-        TunnelState.warning = tunnels?.let { portMismatchWarning(serverPort, it, idList) }
+        TunnelState.warning = tunnels?.let { portMismatchWarning(serverPort, it, idList, provider.displayName) }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runInstall { importFrpc(context, uri) { progress = it } }
+        if (uri != null) runInstall { importFrpc(context, providerId, uri) { progress = it } }
     }
 
     fun openSakuraSite() {
         runCatching {
             context.startActivity(
-                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.natfrp.com/"))
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(provider.siteUrl))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-        }.onFailure { AppSnackbar.show("无法打开浏览器，请手动访问 www.natfrp.com") }
+        }.onFailure { AppSnackbar.show("无法打开浏览器，请手动访问 ${provider.siteUrl}") }
     }
 
-    val keyStatus = when { key.isBlank() -> "未配置密钥"; keyValid == false -> "密钥无效"; keyValid == true -> "密钥有效"; else -> "正在验证密钥…" }
+    val keyStatus = when { key.isBlank() -> "未配置${provider.keyLabel}"; keyValid == false -> "${provider.keyLabel}无效"; keyValid == true -> "${provider.keyLabel}有效"; else -> "正在验证…" }
     val tunnelSummary = when {
         instanceId == null -> "请先创建一个服务器实例"
         idList.isEmpty() -> "这台服务器还没有选择隧道"
@@ -241,8 +247,8 @@ internal fun TunnelScreen(
                     }
                     if (instanceId == null) Missing("还没有服务器实例", "选择服务器", onPickServer)
                     if (!installed) Missing("还没有安装 frpc 客户端", "去安装") { page = TunnelPage.Provider }
-                    if (key.isBlank()) Missing("还没有设置访问密钥", "去设置") { keyDialog = true }
-                    else if (keyValid == false) Missing("访问密钥无效", "修改") { keyDialog = true }
+                    if (key.isBlank()) Missing("还没有设置${provider.keyLabel}", "去设置") { keyDialog = true }
+                    else if (keyValid == false) Missing("${provider.keyLabel}无效", "修改") { keyDialog = true }
                     if (instanceId != null && idList.isEmpty()) Missing("这台服务器还没有选择隧道", "去选择") { page = TunnelPage.Tunnels }
                 }
                 TunnelState.addresses.forEach { addr ->
@@ -315,19 +321,27 @@ internal fun TunnelScreen(
             Console()
             Text("服务商", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Card(
-                    Modifier.width(190.dp).clickable { page = TunnelPage.Provider },
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("SakuraFrp", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("使用中 · $keyStatus" + if (installed) "" else " · 未安装客户端", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    }
-                }
-                Card(Modifier.width(190.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("更多服务商", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("敬请期待", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TunnelProviders.all.forEach { p ->
+                    val current = p.id == providerId
+                    Card(
+                        Modifier.width(190.dp).clickable {
+                            when {
+                                current -> page = TunnelPage.Provider
+                                running -> AppSnackbar.show("请先停止当前连接，再切换服务商")
+                                else -> switchTo = p
+                            }
+                        },
+                        colors = CardDefaults.cardColors(containerColor = if (current) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(p.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                                color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                if (current) "使用中 · $keyStatus" + if (installed) "" else " · 未安装客户端" else "点击切换",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -342,17 +356,17 @@ internal fun TunnelScreen(
 
     @Composable
     fun androidx.compose.foundation.layout.ColumnScope.ProviderPage() {
-        SubHeader("SakuraFrp")
+        SubHeader(provider.displayName)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("客户端（frpc）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (installed) "已就绪，可以重新下载或导入新的文件。" else "未安装。可以自动下载，也可以导入你自己下载的 ARM64 frpc 文件。",
+                        if (installed) "已就绪，可以重新下载或导入新的文件。" else "未安装。可以自动下载，也可以导入你自己下载的 ARM64 frpc 文件（${provider.displayName} 的客户端与其他服务商不通用）。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
-                        value = url, onValueChange = { url = it; prefs.edit().putString(TUNNEL_URL_PREF, it.trim()).apply() },
+                        value = url, onValueChange = { url = it; prefs.edit().putString(tunnelUrlPref(providerId), it.trim()).apply() },
                         singleLine = true, enabled = !working && !running,
                         label = { Text("下载链接（留空则自动查找）") },
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
@@ -365,8 +379,8 @@ internal fun TunnelScreen(
                         Button(onClick = {
                             runInstall {
                                 val manual = url.trim()
-                                val found = if (manual.isBlank()) findSakuraFrpcUrl() ?: error("没有自动找到下载地址，请手动填写链接或导入文件") else manual to true
-                                val version = downloadFrpc(context, found.first) { progress = it }
+                                val found = if (manual.isBlank()) provider.findClientUrl() ?: error("没有自动找到下载地址，请手动填写链接或导入文件") else manual to true
+                                val version = downloadFrpc(context, providerId, found.first) { progress = it }
                                 // Only the Linux build was on offer: it passed the ELF check and a test run, but say so.
                                 if (found.second) version else "$version（Linux 通用版，已通过运行自检）"
                             }
@@ -382,7 +396,7 @@ internal fun TunnelScreen(
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("访问密钥", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(provider.keyLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text(
                                 when { key.isBlank() -> "未设置"; keyValid == false -> "无效，请重新设置"; keyValid == true -> "有效（已加密保存）"; else -> "正在验证…" },
                                 style = MaterialTheme.typography.bodySmall,
@@ -393,11 +407,11 @@ internal fun TunnelScreen(
                     }
                     if (key.isBlank() || keyValid == false) {
                         Text(
-                            "1. 点下面的按钮打开 SakuraFrp 官网并登录\n2. 在“用户信息”里找到“访问密钥”并复制\n3. 回到这里点“设置”粘贴。密钥经系统密钥库加密，只保存在本机。",
+                            provider.keyGuide,
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(onClick = { openSakuraSite() }) { Text("打开 SakuraFrp 官网") }
+                    OutlinedButton(onClick = { openSakuraSite() }) { Text("打开 ${provider.displayName} 官网") }
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -414,19 +428,19 @@ internal fun TunnelScreen(
             val list = tunnels
             when {
                 key.isBlank() -> {
-                    Text("还没有设置访问密钥，设置后会自动读取账号下的隧道。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("还没有设置${provider.keyLabel}，设置后会自动读取账号下的隧道。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { page = TunnelPage.Provider }) { Text("去服务商页设置") }
                 }
                 loadingTunnels && list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                keyValid == false -> Text("访问密钥无效，已无法使用。请到服务商页修改。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                keyValid == false -> Text("${provider.keyLabel}无效或已过期，已无法使用。请到服务商页修改。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 tunnelError != null && list == null -> Text("读取失败：$tunnelError，点右上角“刷新”重试。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 list != null && list.isEmpty() -> {
                     Text("账号下还没有隧道，先去官网创建一条", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "在官网的隧道页面新建隧道：类型选 TCP，本地地址填 127.0.0.1，本地端口填 ${serverPort ?: 25565}（当前服务器的 server-port），节点任选一个可用的。创建后回到这里点“刷新”，再勾选它。",
+                        provider.createGuide(serverPort ?: 25565),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedButton(onClick = { openSakuraSite() }) { Text("打开 SakuraFrp 官网") }
+                    OutlinedButton(onClick = { openSakuraSite() }) { Text("打开 ${provider.displayName} 官网") }
                 }
             }
             list?.forEach { t ->
@@ -437,8 +451,8 @@ internal fun TunnelScreen(
                         val set = idList.toMutableList()
                         if (isPicked) set.remove(t.id.toString()) else set.add(t.id.toString())
                         ids = set.joinToString(",")
-                        if (instanceId != null) saveTunnelIds(prefs, instanceId, ids)
-                        TunnelState.warning = portMismatchWarning(serverPort, tunnels.orEmpty(), set)
+                        if (instanceId != null) saveTunnelIds(prefs, instanceId, providerId, ids)
+                        TunnelState.warning = portMismatchWarning(serverPort, tunnels.orEmpty(), set, provider.displayName)
                     },
                     enabled = !running && instanceId != null,
                     shape = RoundedCornerShape(14.dp),
@@ -452,6 +466,7 @@ internal fun TunnelScreen(
                                 listOfNotNull(
                                     t.type.takeIf { it.isNotBlank() },
                                     t.localPort.takeIf { it.isNotBlank() }?.let { "本地端口 $it" },
+                                    t.node.takeIf { it.isNotBlank() },
                                     t.address
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -496,13 +511,13 @@ internal fun TunnelScreen(
         var dialogError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { if (!verifying) keyDialog = false },
-            title = { Text("访问密钥") },
+            title = { Text(provider.keyLabel) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
                         value = draft, onValueChange = { draft = it.trim(); dialogError = null },
                         singleLine = true, enabled = !verifying,
-                        label = { Text("SakuraFrp 访问密钥") },
+                        label = { Text("${provider.displayName} ${provider.keyLabel}") },
                         isError = dialogError != null,
                         visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "隐藏" else "显示") } },
@@ -515,24 +530,25 @@ internal fun TunnelScreen(
             confirmButton = {
                 TextButton(enabled = !verifying, onClick = {
                     if (draft.isBlank()) {
-                        saveTunnelKey(prefs, "")
+                        saveTunnelKey(prefs, providerId, "")
                         key = ""
                         keyDialog = false
                     } else {
                         verifying = true; dialogError = null
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) { checkSakuraKey(draft) }
+                            val p = provider
+                            val result = withContext(Dispatchers.IO) { p.check(draft) }
                             verifying = false
                             when (result) {
                                 is KeyCheck.Valid -> {
-                                    if (saveTunnelKey(prefs, draft)) {
-                                        TunnelState.verifiedKey = draft; TunnelState.cachedTunnels = result.tunnels
+                                    if (saveTunnelKey(prefs, p.id, draft)) {
+                                        TunnelState.verifiedKey = "${p.id}|$draft"; TunnelState.cachedTunnels = result.tunnels
                                         tunnels = result.tunnels; tunnelError = null; keyValid = true
                                         key = draft; keyDialog = false
                                     }
-                                    else dialogError = "无法用系统密钥库加密保存访问密钥，本次不会保存"
+                                    else dialogError = "无法用系统密钥库加密保存${p.keyLabel}，本次不会保存"
                                 }
-                                KeyCheck.Invalid -> dialogError = "访问密钥无效，请检查后重新输入"
+                                KeyCheck.Invalid -> dialogError = "${p.keyLabel}无效或已过期，请检查后重新输入"
                                 is KeyCheck.Failed -> dialogError = "暂时无法验证（${result.message}），请检查网络后重试"
                             }
                         }
@@ -540,6 +556,22 @@ internal fun TunnelScreen(
                 }) { Text(if (verifying) "验证中…" else "保存") }
             },
             dismissButton = { TextButton(enabled = !verifying, onClick = { keyDialog = false }) { Text("取消") } }
+        )
+    }
+
+    switchTo?.let { target ->
+        AlertDialog(
+            onDismissRequest = { switchTo = null },
+            title = { Text("切换到 ${target.displayName}？") },
+            text = { Text("每个服务商的${target.keyLabel}、客户端和隧道勾选都是分开保存的。切换后需要用 ${target.displayName} 的隧道，外网地址会和现在不同。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    saveCurrentProvider(prefs, target.id); providerId = target.id; switchTo = null
+                    TunnelState.warning = null; TunnelState.setProblem(null)
+                    page = TunnelPage.Provider
+                }) { Text("切换") }
+            },
+            dismissButton = { TextButton(onClick = { switchTo = null }) { Text("取消") } }
         )
     }
 
