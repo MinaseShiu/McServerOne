@@ -29,8 +29,8 @@ internal interface TunnelProvider {
     fun fetchTunnels(key: String): List<TunnelInfo>
     fun check(key: String): KeyCheck = checkKeyWith(key) { fetchTunnels(key) }
     fun launchArgs(key: String, ids: String): List<String>
-    /** A client download for this phone and whether it is an Android build (false = generic Linux build). */
-    fun findClientUrl(): Pair<String, Boolean>?
+    /** Client downloads for this phone, best first, each with whether it is an Android build (false = generic Linux build). */
+    fun findClientUrls(): List<Pair<String, Boolean>>
 }
 
 internal object TunnelProviders {
@@ -49,7 +49,7 @@ internal object SakuraProvider : TunnelProvider {
     override fun fetchTunnels(key: String) = fetchSakuraTunnels(key)
     override fun check(key: String) = checkSakuraKey(key)
     override fun launchArgs(key: String, ids: String) = listOf("-f", "$key:$ids")
-    override fun findClientUrl() = findSakuraFrpcUrl()
+    override fun findClientUrls() = listOfNotNull(findSakuraFrpcUrl())
 }
 
 internal object OpenFrpProvider : TunnelProvider {
@@ -95,13 +95,21 @@ internal object OpenFrpProvider : TunnelProvider {
 
     override fun launchArgs(key: String, ids: String) = listOf("-u", key, "-p", ids)
 
-    override fun findClientUrl(): Pair<String, Boolean>? {
+    override fun findClientUrls(): List<Pair<String, Boolean>> {
         val conn = URL("https://api.openfrp.net/commonQuery/get?key=software").openConnection() as HttpURLConnection
         conn.connectTimeout = 10000; conn.readTimeout = 15000
         conn.setRequestProperty("User-Agent", APP_USER_AGENT)
         val text = conn.inputStream.bufferedReader().use { it.readText() }
-        val version = Regex("\"latest_full\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1) ?: return null
+        val data = runCatching { JSONObject(text).optJSONObject("data") }.getOrNull()
+        val versions = listOfNotNull(data?.optString("latest_full"), data?.optString("latest")).filter { it.isNotBlank() && it != "null" }.distinct()
+        if (versions.isEmpty()) return emptyList()
+        // The response lists the mirrors it wants clients to use; the documented ZGIT one is the fallback.
+        val sources = buildList {
+            val arr = data?.optJSONArray("source")
+            if (arr != null) for (i in 0 until arr.length()) arr.optJSONObject(i)?.optString("value")?.takeIf { it.startsWith("http") }?.let { add(it.trimEnd('/')) }
+            add("https://r.zyghit.cn/download/client")
+        }.distinct()
         // OpenFrp publishes no Android build; the Linux arm64 one is checked and test-run before it is accepted.
-        return "https://r.zyghit.cn/download/client/$version/frpc_linux_arm64.tar.gz" to false
+        return versions.flatMap { v -> sources.map { src -> "$src/$v/frpc_linux_arm64.tar.gz" to false } }
     }
 }

@@ -379,10 +379,18 @@ internal fun TunnelScreen(
                         Button(onClick = {
                             runInstall {
                                 val manual = url.trim()
-                                val found = if (manual.isBlank()) provider.findClientUrl() ?: error("没有自动找到下载地址，请手动填写链接或导入文件") else manual to true
-                                val version = downloadFrpc(context, providerId, found.first) { progress = it }
-                                // Only the Linux build was on offer: it passed the ELF check and a test run, but say so.
-                                if (found.second) version else "$version（Linux 通用版，已通过运行自检）"
+                                val candidates = if (manual.isBlank()) provider.findClientUrls().ifEmpty { error("没有自动找到下载地址，请手动填写链接或导入文件") } else listOf(manual to true)
+                                val failures = mutableListOf<String>()
+                                for ((link, native) in candidates) {
+                                    try {
+                                        val version = downloadFrpc(context, providerId, link) { progress = it }
+                                        // Only the Linux build may be on offer: it passed the ELF check and a test run, but say so.
+                                        return@runInstall if (native) version else "$version（Linux 通用版，已通过运行自检）"
+                                    } catch (e: Exception) {
+                                        failures += link.substringAfter("//").substringBefore('/') + "：" + (e.message ?: e.javaClass.simpleName)
+                                    }
+                                }
+                                error("下载失败（" + failures.joinToString("；") + "）。可以手动填写链接，或导入自己下载的文件")
                             }
                         }, enabled = !working && !running, modifier = Modifier.weight(1f)) { Text(if (installed) "重新下载" else "下载") }
                         OutlinedButton(
