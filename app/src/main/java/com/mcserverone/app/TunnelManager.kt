@@ -526,6 +526,9 @@ class TunnelService : Service() {
         val builder = ProcessBuilder(listOf(bin.absolutePath) + provider.launchArgs(key, ids))
             .directory(bin.parentFile).redirectErrorStream(true)
         builder.environment()["HOME"] = filesDir.absolutePath
+        // A Linux (non-Android) Go build looks for root certificates in /etc/ssl, which Android does not have,
+        // so every HTTPS call it makes fails. Point it at the system store.
+        builder.environment()["SSL_CERT_DIR"] = "/system/etc/security/cacerts:/apex/com.android.conscrypt/cacerts"
         val child = builder.start()
         TunnelState.process = child
         TunnelState.append("[内网穿透] frpc 已启动")
