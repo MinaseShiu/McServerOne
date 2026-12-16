@@ -73,7 +73,28 @@ internal fun saveTunnelKey(prefs: android.content.SharedPreferences, key: String
     if (key.isBlank()) { prefs.edit().remove(TUNNEL_KEY_ENC_PREF).remove(TUNNEL_KEY_PREF).apply(); return true }
     return runCatching { prefs.edit().putString(TUNNEL_KEY_ENC_PREF, SecretStore.encrypt(key)).remove(TUNNEL_KEY_PREF).apply() }.isSuccess
 }
-internal const val TUNNEL_IDS_PREF = "tunnel_ids"
+internal const val TUNNEL_IDS_PREF = "tunnel_ids" // legacy global selection, migrated to per-server bindings
+internal fun tunnelIdsPref(instanceId: String) = "tunnel_ids_$instanceId"
+
+/** Tunnel ids bound to one server; an unbound server starts no tunnel. */
+internal fun loadTunnelIds(prefs: android.content.SharedPreferences, instanceId: String?): String {
+    if (instanceId.isNullOrBlank()) return ""
+    migrateTunnelBinding(prefs)
+    return prefs.getString(tunnelIdsPref(instanceId), "").orEmpty().replace(" ", "").replace("，", ",").trim(',')
+}
+
+internal fun saveTunnelIds(prefs: android.content.SharedPreferences, instanceId: String, ids: String) {
+    prefs.edit().putString(tunnelIdsPref(instanceId), ids).apply()
+}
+
+/** One-time move of the old global selection onto the server that was selected back then. */
+internal fun migrateTunnelBinding(prefs: android.content.SharedPreferences) {
+    val old = prefs.getString(TUNNEL_IDS_PREF, null) ?: return
+    val target = prefs.getString("selected_instance", null)
+    val e = prefs.edit().remove(TUNNEL_IDS_PREF)
+    if (old.isNotBlank() && target != null && !prefs.contains(tunnelIdsPref(target))) e.putString(tunnelIdsPref(target), old)
+    e.apply()
+}
 internal const val TUNNEL_URL_PREF = "tunnel_frpc_url"
 internal const val TUNNEL_AUTO_PREF = "tunnel_auto"
 
@@ -81,16 +102,16 @@ internal const val TUNNEL_AUTO_PREF = "tunnel_auto"
 internal object TunnelAuto {
     @Volatile private var startedByServer = false
 
-    fun canRun(context: Context): Boolean {
+    fun canRun(context: Context, instanceId: String?): Boolean {
         val prefs = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
         return prefs.getBoolean(TUNNEL_AUTO_PREF, false) && frpcFile(context).canExecute() &&
-            loadTunnelKey(prefs).isNotBlank() && prefs.getString(TUNNEL_IDS_PREF, "").orEmpty().isNotBlank()
+            loadTunnelKey(prefs).isNotBlank() && loadTunnelIds(prefs, instanceId).isNotBlank()
     }
 
-    fun onServerStart(context: Context) {
-        if (!canRun(context) || TunnelState.running) return
+    fun onServerStart(context: Context, instanceId: String?) {
+        if (!canRun(context, instanceId) || TunnelState.running) return
         startedByServer = true
-        try { TunnelService.start(context) } catch (e: Exception) { startedByServer = false }
+        try { TunnelService.start(context, instanceId) } catch (e: Exception) { startedByServer = false }
     }
 
     fun onServerStop(context: Context, crashed: Boolean = false) {
@@ -222,6 +243,8 @@ internal object TunnelState {
     val log = mutableStateListOf<String>()
     val addresses = mutableStateListOf<String>()
     var autoEnabled by mutableStateOf(false)
+    /** The server whose tunnels the running connection belongs to. */
+    var boundInstanceId by mutableStateOf<String?>(null)
     /** Config warnings that stay even while connected (for example a wrong local port). */
     var warning by mutableStateOf<String?>(null)
     /** Human readable cause plus the suggested fix of the latest failure, or null when all is well. */
@@ -354,10 +377,11 @@ class TunnelService : Service() {
         if (TunnelState.process?.isAlive == true) return START_NOT_STICKY
         val prefs = getSharedPreferences("download_settings", MODE_PRIVATE)
         val key = loadTunnelKey(prefs).trim()
-        val ids = prefs.getString(TUNNEL_IDS_PREF, "").orEmpty().replace(" ", "").replace("，", ",").trim(',')
+        val ids = loadTunnelIds(prefs, intent?.getStringExtra(EXTRA_INSTANCE_ID))
+        TunnelState.boundInstanceId = intent?.getStringExtra(EXTRA_INSTANCE_ID)
         val bin = frpcFile(this)
         if (key.isBlank() || ids.isBlank() || !bin.canExecute()) {
-            TunnelState.append("[内网穿透] 缺少 frpc、访问密钥或隧道 ID")
+            TunnelState.append("[内网穿透] 缺少 frpc、访问密钥，或这台服务器还没有选择隧道")
             TunnelState.setProblem("还没有配置完整：请先下载或导入 frpc，并填写访问密钥和隧道 ID。", true)
             stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
             return START_NOT_STICKY
@@ -497,8 +521,10 @@ class TunnelService : Service() {
         const val ACTION_START = "com.mcserverone.action.START_TUNNEL"
         const val ACTION_STOP = "com.mcserverone.action.STOP_TUNNEL"
 
-        fun start(context: Context) {
-            context.startForegroundService(Intent(context, TunnelService::class.java).setAction(ACTION_START))
+        const val EXTRA_INSTANCE_ID = "instance_id"
+
+        fun start(context: Context, instanceId: String?) {
+            context.startForegroundService(Intent(context, TunnelService::class.java).setAction(ACTION_START).putExtra(EXTRA_INSTANCE_ID, instanceId))
         }
 
         fun stop(context: Context) {

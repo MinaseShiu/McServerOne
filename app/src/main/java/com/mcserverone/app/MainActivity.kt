@@ -1509,7 +1509,13 @@ private fun MCServerOneHome(
             }
         }
         if (tab == "tunnel") {
-            TunnelScreen(preferences, Modifier.weight(1f).fillMaxWidth())
+            TunnelScreen(
+                preferences,
+                instanceId = selectedInstanceId.takeIf { isReady && instanceIds.isNotEmpty() && it.isNotBlank() },
+                instanceName = preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId,
+                onPickServer = { showInstanceSheet = true },
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
         }
         if (tab == "home") {
             Text("MC Server One", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
