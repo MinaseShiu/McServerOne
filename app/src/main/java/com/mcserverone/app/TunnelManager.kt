@@ -274,12 +274,15 @@ internal object TunnelState {
     @Volatile var secret: String = ""
     /** Addresses of the selected tunnels from the provider's API, used when the frpc log does not print one. */
     @Volatile var knownAddresses: List<String> = emptyList()
+    /** OpenFrp: only the address inside the brackets of its "启动成功, 请使用 [ … ] 来连接服务" line counts. */
+    @Volatile var bracketAddressOnly = false
 
     fun append(line: String) {
         val clean = if (secret.isNotBlank()) line.replace(secret, "****") else line
         // SakuraFrp prints: "... connect to your tunnel with >> address << ", sometimes wrapped in ANSI colours.
         val plain = clean.replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"), "")
-        val found = Regex("connect to your tunnel with\\s*>>\\s*(.+?)\\s*<<", RegexOption.IGNORE_CASE).find(plain)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+        val bracket = Regex("启动成功[,，]?\\s*请使用\\s*\\[\\s*([^\\]]+?)\\s*\\]\\s*来连接服务").find(plain)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+        val found = if (bracketAddressOnly) bracket else bracket ?: Regex("connect to your tunnel with\\s*>>\\s*(.+?)\\s*<<", RegexOption.IGNORE_CASE).find(plain)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
             ?: Regex("([A-Za-z0-9][A-Za-z0-9.-]*\\.[A-Za-z]{2,}:\\d{2,5})").find(plain)?.value
                 ?.takeIf { (plain.contains("成功") || plain.contains("success", true)) && !it.startsWith("127.") }
         android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -439,6 +442,7 @@ class TunnelService : Service() {
         val ids = loadTunnelIds(prefs, intent?.getStringExtra(EXTRA_INSTANCE_ID), provider.id)
         TunnelState.boundInstanceId = intent?.getStringExtra(EXTRA_INSTANCE_ID)
         TunnelState.knownAddresses = emptyList()
+        TunnelState.bracketAddressOnly = provider.id == OPENFRP_ID
         val bin = frpcFile(this, provider.id)
         if (key.isBlank() || ids.isBlank() || !bin.canExecute()) {
             TunnelState.append("[内网穿透] 缺少 frpc、访问密钥，或这台服务器还没有选择隧道")
@@ -463,7 +467,7 @@ class TunnelService : Service() {
             runCatching {
                 val all = provider.fetchTunnels(key)
                 val picked = ids.split(',').filter { it.isNotBlank() }
-                TunnelState.knownAddresses = all.filter { it.id.toString() in picked }.mapNotNull { it.address }
+                if (!TunnelState.bracketAddressOnly) TunnelState.knownAddresses = all.filter { it.id.toString() in picked }.mapNotNull { it.address }
                 val warn = portMismatchWarning(currentServerPort(this), all, picked, provider.displayName)
                 if (warn != null) { TunnelState.append("[内网穿透] $warn"); android.os.Handler(android.os.Looper.getMainLooper()).post { TunnelState.warning = warn } }
             }
