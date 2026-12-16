@@ -380,7 +380,9 @@ private fun extractFrpcFromTgz(source: java.io.InputStream, dest: File) {
         val type = hdr[156].toInt()
         val base = name.substringAfterLast('/')
         val padded = (size + 511) / 512 * 512
-        if ((type == 0 || type == '0'.code) && base.startsWith("frpc") && !base.contains('.')) {
+        val lower = base.lowercase()
+        val isBinary = (lower.contains("frpc") || lower.contains("chml")) && listOf(".ini", ".md", ".toml", ".txt", ".json", ".yaml", ".yml").none { lower.endsWith(it) }
+        if ((type == 0 || type == '0'.code) && isBinary) {
             dest.outputStream().use { out ->
                 var left = size
                 val buf = ByteArray(64 * 1024)
@@ -553,7 +555,15 @@ class TunnelService : Service() {
     /** Runs frpc once and returns its exit code. A watchdog kills a session that never connects. */
     private fun runFrpcOnce(bin: File, provider: TunnelProvider, key: String, ids: String): Int {
         TunnelState.status = "启动中"
-        val builder = ProcessBuilder(listOf(bin.absolutePath) + provider.launchArgs(key, ids))
+        val args = try { provider.launchArgs(this, key, ids) } catch (e: Exception) {
+            val reason = (e.message ?: e.javaClass.simpleName).replace(key, "****")
+            TunnelState.append("[内网穿透] 无法准备启动参数：$reason")
+            // A rejected credential or a bad selection will not fix itself by retrying; a network hiccup might.
+            val fatal = reason.startsWith("HTTP 40") || reason.contains("同一个节点") || reason.contains("没有找到已选")
+            TunnelState.setProblem(if (reason.startsWith("HTTP 40")) "${provider.keyLabel}无效、已过期或已被重置，请在内网穿透页重新设置。" else "无法准备启动参数：$reason", fatal)
+            return -1
+        }
+        val builder = ProcessBuilder(listOf(bin.absolutePath) + args)
             .directory(bin.parentFile).redirectErrorStream(true)
         builder.environment()["HOME"] = filesDir.absolutePath
         // A Linux (non-Android) Go build looks for root certificates in /etc/ssl, which Android does not have,
@@ -584,6 +594,7 @@ class TunnelService : Service() {
             TunnelState.append(line)
         }
         val code = child.waitFor()
+        provider.cleanup(this)
         watchdog.interrupt()
         TunnelState.append("[内网穿透] frpc 已退出（代码 $code，运行 ${(System.currentTimeMillis() - begun) / 1000} 秒）")
         return code

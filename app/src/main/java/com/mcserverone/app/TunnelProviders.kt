@@ -1,5 +1,6 @@
 package com.mcserverone.app
 
+import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -7,6 +8,7 @@ import java.net.URL
 
 internal const val SAKURA_ID = "sakura"
 internal const val OPENFRP_ID = "openfrp"
+internal const val CHMLFRP_ID = "chmlfrp"
 private const val PROVIDER_PREF = "tunnel_provider"
 
 internal fun currentProviderId(prefs: SharedPreferences): String =
@@ -28,13 +30,15 @@ internal interface TunnelProvider {
     /** Lists the account's tunnels; a rejected credential must surface as an error starting with "HTTP 401". */
     fun fetchTunnels(key: String): List<TunnelInfo>
     fun check(key: String): KeyCheck = checkKeyWith(key) { fetchTunnels(key) }
-    fun launchArgs(key: String, ids: String): List<String>
+    /** Arguments for frpc; may write a temporary config first (removed by [cleanup]). */
+    fun launchArgs(context: Context, key: String, ids: String): List<String>
+    fun cleanup(context: Context) {}
     /** Client downloads for this phone, best first, each with whether it is an Android build (false = generic Linux build). */
     fun findClientUrls(): List<Pair<String, Boolean>>
 }
 
 internal object TunnelProviders {
-    val all: List<TunnelProvider> = listOf(SakuraProvider, OpenFrpProvider)
+    val all: List<TunnelProvider> = listOf(SakuraProvider, OpenFrpProvider, ChmlFrpProvider)
     fun get(id: String): TunnelProvider = all.firstOrNull { it.id == id } ?: SakuraProvider
 }
 
@@ -48,7 +52,7 @@ internal object SakuraProvider : TunnelProvider {
         "在官网的隧道页面新建隧道：类型选 TCP，本地地址填 127.0.0.1，本地端口填 $localPort（当前服务器的 server-port），节点任选一个可用的。创建后回到这里点“刷新”，再勾选它。"
     override fun fetchTunnels(key: String) = fetchSakuraTunnels(key)
     override fun check(key: String) = checkSakuraKey(key)
-    override fun launchArgs(key: String, ids: String) = listOf("-f", "$key:$ids")
+    override fun launchArgs(context: Context, key: String, ids: String) = listOf("-f", "$key:$ids")
     override fun findClientUrls() = listOfNotNull(findSakuraFrpcUrl())
 }
 
@@ -93,7 +97,7 @@ internal object OpenFrpProvider : TunnelProvider {
         return out
     }
 
-    override fun launchArgs(key: String, ids: String) = listOf("-u", key, "-p", ids)
+    override fun launchArgs(context: Context, key: String, ids: String) = listOf("-u", key, "-p", ids)
 
     override fun findClientUrls(): List<Pair<String, Boolean>> {
         val conn = URL("https://api.openfrp.net/commonQuery/get?key=software").openConnection() as HttpURLConnection
@@ -114,4 +118,78 @@ internal object OpenFrpProvider : TunnelProvider {
         return versions.flatMap { v -> sources.map { src -> "$src/$v/frpc_android_arm64.tar.gz" to true } } +
             versions.flatMap { v -> sources.map { src -> "$src/$v/frpc_linux_arm64.tar.gz" to false } }
     }
+}
+
+internal object ChmlFrpProvider : TunnelProvider {
+    override val id = CHMLFRP_ID
+    override val displayName = "ChmlFrp"
+    override val siteUrl = "https://panel.chmlfrp.net/"
+    override val keyLabel = "用户令牌"
+    override val keyGuide = "1. 点下面的按钮打开 ChmlFrp 面板并登录\n2. 在面板里找到“用户令牌”（token，个人信息处可查看或重置）并复制\n3. 回到这里点“设置”粘贴。令牌经系统密钥库加密，只保存在本机。\n注意：ChmlFrp 一次只能连接同一个节点的隧道。"
+    override fun createGuide(localPort: Int) =
+        "在面板的“隧道管理”里新建隧道：类型选 TCP，本地地址填 127.0.0.1，本地端口填 $localPort（当前服务器的 server-port），选一个可用节点。创建后回到这里点“刷新”，再勾选它。"
+
+    private const val BASE = "https://cf-v2.uapis.cn"
+    private val authWords = listOf("令牌", "token", "登录", "认证", "授权", "unauthorized")
+
+    private fun get(path: String, vararg params: Pair<String, String>): JSONObject {
+        val q = params.joinToString("&") { it.first + "=" + java.net.URLEncoder.encode(it.second, "UTF-8") }
+        val conn = URL("$BASE/$path?$q").openConnection() as HttpURLConnection
+        conn.connectTimeout = 10000; conn.readTimeout = 15000
+        conn.setRequestProperty("User-Agent", APP_USER_AGENT)
+        val code = conn.responseCode
+        val body = runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText() }.getOrNull().orEmpty()
+        val root = runCatching { JSONObject(body) }.getOrNull()
+        if (code in 401..403) error("HTTP $code ${body.take(120)}")
+        if (code !in 200..299 && root == null) error("HTTP $code ${body.take(120)}")
+        root ?: error("返回内容无法解析")
+        val ok = root.optString("state") == "success" || root.optInt("code") == 200
+        if (!ok) {
+            val msg = root.optString("msg")
+            if (root.optInt("code") in 401..403 || authWords.any { msg.contains(it, ignoreCase = true) }) error("HTTP 401 $msg")
+            error(msg.ifBlank { "ChmlFrp 返回失败" })
+        }
+        return root
+    }
+
+    override fun fetchTunnels(key: String): List<TunnelInfo> {
+        val arr = get("tunnel", "token" to key).optJSONArray("data") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map { t ->
+            val dorp = t.optString("dorp").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            val host = t.optString("ip").takeIf { it.isNotBlank() && it != "null" }
+            TunnelInfo(
+                id = t.optInt("id"), name = t.optString("name"), type = t.optString("type").uppercase(),
+                localPort = if (t.isNull("nport")) "" else t.opt("nport")?.toString().orEmpty(),
+                address = when {
+                    dorp.isBlank() -> null
+                    dorp.matches(Regex("\\d{2,5}")) -> host?.let { "$it:$dorp" }
+                    else -> dorp
+                },
+                node = t.optString("node")
+            )
+        }
+    }
+
+    private fun configFile(context: Context) = java.io.File(context.cacheDir, "frpc-chmlfrp.ini")
+
+    /** ChmlFrp's client reads a generated frpc.ini, one node per config, so every picked tunnel must share a node. */
+    override fun launchArgs(context: Context, key: String, ids: String): List<String> {
+        val picked = ids.split(',').filter { it.isNotBlank() }
+        val chosen = fetchTunnels(key).filter { it.id.toString() in picked }
+        if (chosen.isEmpty()) error("没有找到已选的隧道，请重新选择")
+        val nodes = chosen.map { it.node }.distinct()
+        if (nodes.size > 1) error("ChmlFrp 一次只能连接同一个节点的隧道，当前选了 ${nodes.joinToString("、")}")
+        val data = get("tunnel_config", "token" to key, "node" to nodes.first(), "tunnel_names" to chosen.joinToString(",") { it.name })
+        val ini = data.optString("data").takeIf { it.isNotBlank() && it != "null" } ?: error("ChmlFrp 没有返回配置内容")
+        val file = configFile(context)
+        file.writeText(ini)
+        return listOf("-c", file.absolutePath)
+    }
+
+    override fun cleanup(context: Context) { runCatching { configFile(context).delete() } }
+
+    override fun findClientUrls(): List<Pair<String, Boolean>> = listOf(
+        // Only the amd64 link is documented; the arm64 build is assumed to sit next to it under the same naming.
+        "https://cf-v1.uapis.cn/download/ChmlFrp-0.51.2_251023_linux_arm64.tar.gz" to false
+    )
 }
