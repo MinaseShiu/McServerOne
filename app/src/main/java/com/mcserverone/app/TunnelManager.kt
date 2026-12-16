@@ -291,6 +291,13 @@ internal object TunnelState {
     @Volatile var secret: String = ""
     /** Addresses of the selected tunnels from the provider's API, used when the frpc log does not print one. */
     @Volatile var knownAddresses: List<String> = emptyList()
+
+    /** Shows the API's addresses of the selected tunnels (replacing whatever was scraped from the log). */
+    fun publishKnownAddresses() {
+        val known = knownAddresses
+        if (known.isEmpty()) return
+        android.os.Handler(android.os.Looper.getMainLooper()).post { addresses.clear(); addresses.addAll(known.distinct()) }
+    }
     /** OpenFrp: only the address inside the brackets of its "启动成功, 请使用 [ … ] 来连接服务" line counts. */
     @Volatile var bracketAddressOnly = false
 
@@ -299,7 +306,8 @@ internal object TunnelState {
         // SakuraFrp prints: "... connect to your tunnel with >> address << ", sometimes wrapped in ANSI colours.
         val plain = clean.replace(Regex("\u001B\\[[0-9;]*[A-Za-z]"), "")
         val bracket = Regex("启动成功[,，]?\\s*请使用\\s*\\[\\s*([^\\]]+?)\\s*\\]\\s*来连接服务").find(plain)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
-        val found = if (bracketAddressOnly) bracket else bracket ?: Regex("connect to your tunnel with\\s*>>\\s*(.+?)\\s*<<", RegexOption.IGNORE_CASE).find(plain)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+        // The tunnel list already carries each tunnel's full address; scraping the log is only the fallback.
+        val found = if (knownAddresses.isNotEmpty()) null else if (bracketAddressOnly) bracket else bracket ?: Regex("connect to your tunnel with\\s*>>\\s*(.+?)\\s*<<", RegexOption.IGNORE_CASE).find(plain)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
             ?: Regex("([A-Za-z0-9][A-Za-z0-9.-]*\\.[A-Za-z]{2,}:\\d{2,5})").find(plain)?.value
                 ?.takeIf { (plain.contains("成功") || plain.contains("success", true)) && !it.startsWith("127.") }
         android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -484,7 +492,8 @@ class TunnelService : Service() {
             runCatching {
                 val all = provider.fetchTunnels(key)
                 val picked = ids.split(',').filter { it.isNotBlank() }
-                if (!TunnelState.bracketAddressOnly) TunnelState.knownAddresses = all.filter { it.id.toString() in picked }.mapNotNull { it.address }
+                TunnelState.knownAddresses = all.filter { it.id.toString() in picked }.mapNotNull { it.address }
+                if (TunnelState.connected) TunnelState.publishKnownAddresses()
                 val warn = portMismatchWarning(currentServerPort(this), all, picked, provider.displayName)
                 if (warn != null) { TunnelState.append("[内网穿透] $warn"); android.os.Handler(android.os.Looper.getMainLooper()).post { TunnelState.warning = warn } }
             }
@@ -568,14 +577,7 @@ class TunnelService : Service() {
         child.inputStream.bufferedReader().forEachLine { line ->
             if (line.contains("启动成功") || line.contains("start proxy success", true)) {
                 TunnelState.status = "已连接"; TunnelState.connected = true; TunnelState.setProblem(null)
-                // Some clients never print the public address; fall back to the one the API reports.
-                thread(name = "frpc-address") {
-                    Thread.sleep(1500)
-                    val known = TunnelState.knownAddresses
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        if (TunnelState.addresses.isEmpty()) known.forEach { if (it !in TunnelState.addresses) TunnelState.addresses.add(it) }
-                    }
-                }
+                TunnelState.publishKnownAddresses()
             } else {
                 if (!TunnelState.stopRequested) classifyTunnelLine(line, provider)?.let { TunnelState.setProblem(it.message, it.fatal) }
             }
