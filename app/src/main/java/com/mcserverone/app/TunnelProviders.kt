@@ -30,6 +30,8 @@ internal interface TunnelProvider {
     /** Lists the account's tunnels; a rejected credential must surface as an error starting with "HTTP 401". */
     fun fetchTunnels(key: String): List<TunnelInfo>
     fun check(key: String): KeyCheck = checkKeyWith(key) { fetchTunnels(key) }
+    /** True when the tunnel list may be unavailable for this credential, so tunnel ids can also be typed in by hand. */
+    val manualTunnelIds: Boolean get() = false
     /** Arguments for frpc; may write a temporary config first (removed by [cleanup]). */
     fun launchArgs(context: Context, key: String, ids: String): List<String>
     fun cleanup(context: Context) {}
@@ -124,8 +126,8 @@ internal object ChmlFrpProvider : TunnelProvider {
     override val id = CHMLFRP_ID
     override val displayName = "ChmlFrp"
     override val siteUrl = "https://panel.chmlfrp.net/"
-    override val keyLabel = "用户令牌"
-    override val keyGuide = "1. 点下面的按钮打开 ChmlFrp 面板并登录\n2. 在面板里找到“用户令牌”（token，个人信息处可查看或重置）并复制\n3. 回到这里点“设置”粘贴。令牌经系统密钥库加密，只保存在本机。\n注意：ChmlFrp 一次只能连接同一个节点的隧道。"
+    override val keyLabel = "用户密钥"
+    override val keyGuide = "1. 点下面的按钮打开 ChmlFrp 面板并登录\n2. 在“隧道管理”里生成配置文件，复制其中 user = "…" 引号里的那串字符（24 位用户密钥）\n3. 回到这里点“设置”粘贴。密钥经系统密钥库加密，只保存在本机。\n隧道 ID 在面板的隧道列表里，到“隧道”页手动填写。"
     override fun createGuide(localPort: Int) =
         "在面板的“隧道管理”里新建隧道：类型选 TCP，本地地址填 127.0.0.1，本地端口填 $localPort（当前服务器的 server-port），选一个可用节点。创建后回到这里点“刷新”，再勾选它。"
 
@@ -170,23 +172,12 @@ internal object ChmlFrpProvider : TunnelProvider {
         }
     }
 
-    private fun configFile(context: Context) = java.io.File(context.cacheDir, "frpc-chmlfrp.ini")
-
-    /** ChmlFrp's client reads a generated frpc.ini, one node per config, so every picked tunnel must share a node. */
-    override fun launchArgs(context: Context, key: String, ids: String): List<String> {
-        val picked = ids.split(',').filter { it.isNotBlank() }
-        val chosen = fetchTunnels(key).filter { it.id.toString() in picked }
-        if (chosen.isEmpty()) error("没有找到已选的隧道，请重新选择")
-        val nodes = chosen.map { it.node }.distinct()
-        if (nodes.size > 1) error("ChmlFrp 一次只能连接同一个节点的隧道，当前选了 ${nodes.joinToString("、")}")
-        val data = get("tunnel_config", "token" to key, "node" to nodes.first(), "tunnel_names" to chosen.joinToString(",") { it.name })
-        val ini = data.optString("data").takeIf { it.isNotBlank() && it != "null" } ?: error("ChmlFrp 没有返回配置内容")
-        val file = configFile(context)
-        file.writeText(ini)
-        return listOf("-c", file.absolutePath)
-    }
-
-    override fun cleanup(context: Context) { runCatching { configFile(context).delete() } }
+    // The frpc user key (the "user" line of the generated config) is not necessarily the API token, so the list may
+    // be refused for it. frpc itself accepts the key directly: `frpc -u <key> -p <tunnel ids>`.
+    override val manualTunnelIds = true
+    override fun check(key: String): KeyCheck =
+        runCatching { KeyCheck.Valid(fetchTunnels(key)) }.getOrElse { KeyCheck.Valid(emptyList()) }
+    override fun launchArgs(context: Context, key: String, ids: String) = listOf("-u", key, "-p", ids)
 
     override fun findClientUrls(): List<Pair<String, Boolean>> = listOf(
         // Only the amd64 link is documented; the arm64 build is assumed to sit next to it under the same naming.

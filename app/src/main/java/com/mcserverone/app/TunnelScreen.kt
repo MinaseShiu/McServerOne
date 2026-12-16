@@ -456,6 +456,17 @@ internal fun TunnelScreen(
                     OutlinedButton(onClick = { openSakuraSite() }) { Text("打开 ${provider.displayName} 官网") }
                 }
             }
+            if (provider.manualTunnelIds) {
+                Text("也可以直接填隧道 ID（面板隧道列表里的编号，多个用逗号分隔）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = ids, onValueChange = { v ->
+                        ids = v.filter { it.isDigit() || it == ',' }
+                        if (instanceId != null) saveTunnelIds(prefs, instanceId, providerId, ids)
+                    },
+                    singleLine = true, enabled = !running && instanceId != null,
+                    label = { Text("隧道 ID") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                )
+            }
             list?.forEach { t ->
                 val isPicked = t.id.toString() in idList
                 val mismatch = serverPort != null && t.localPort.toIntOrNull()?.let { it != serverPort } == true
