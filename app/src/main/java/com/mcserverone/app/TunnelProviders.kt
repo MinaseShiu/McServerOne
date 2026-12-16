@@ -127,7 +127,7 @@ internal object ChmlFrpProvider : TunnelProvider {
     override val displayName = "ChmlFrp"
     override val siteUrl = "https://panel.chmlfrp.net/"
     override val keyLabel = "用户密钥"
-    override val keyGuide = "1. 点下面的按钮打开 ChmlFrp 面板并登录\n2. 在“隧道管理”里生成配置文件，复制其中 user = "…" 引号里的那串字符（24 位用户密钥）\n3. 回到这里点“设置”粘贴。密钥经系统密钥库加密，只保存在本机。\n隧道 ID 在面板的隧道列表里，到“隧道”页手动填写。"
+    override val keyGuide = "1. 点下面的按钮打开 ChmlFrp 面板并登录\n2. 在“隧道管理”里生成配置文件，复制其中 user = \"…\" 引号里的那串字符（24 位用户密钥）\n3. 回到这里点“设置”粘贴。密钥经系统密钥库加密，只保存在本机。\n隧道 ID 在面板的隧道列表里，到“隧道”页手动填写。"
     override fun createGuide(localPort: Int) =
         "在面板的“隧道管理”里新建隧道：类型选 TCP，本地地址填 127.0.0.1，本地端口填 $localPort（当前服务器的 server-port），选一个可用节点。创建后回到这里点“刷新”，再勾选它。"
 
