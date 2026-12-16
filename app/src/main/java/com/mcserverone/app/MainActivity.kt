@@ -595,6 +595,9 @@ private fun MCServerOneHome(
                 launch {
                     runCatching {
                         val metadata = withContext(Dispatchers.IO) {
+                            // Roll back a core install that was cut short (app swiped away mid-download) BEFORE reading
+                            // the folder, otherwise a half-written JAR is mistaken for an installed core.
+                            if (downloads.isEmpty()) runCatching { recoverInterruptedCoreInstall(context, tree, id, folder) }
                             val root = DocumentFile.fromTreeUri(context, tree)
                             val server = root?.findFile("MC Server One")?.findFile("servers")?.findFile(folder)
                             val jarNames = server?.listFiles()?.filter { it.isFile && it.name?.endsWith(".jar", true) == true && it.name?.contains("installer", true) != true }?.mapNotNull { it.name }.orEmpty()
@@ -626,6 +629,7 @@ private fun MCServerOneHome(
                 withContext(Dispatchers.IO) {
                     runCatching { cleanupOrphanCoreInstallersOnStartup(context, tree) }
                 }
+                preloadRevision++
             }
         }
     }
@@ -1124,6 +1128,11 @@ private fun MCServerOneHome(
                         status = "需要文件访问权限才能让 Java 直接使用外部服务器目录，请先授权。"
                         openStoragePicker()
                         return@launch
+                    }
+                    val installMarkerFolder = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
+                    if (withContext(Dispatchers.IO) { runCatching { File(resolveServerDirectory(context, tree, installMarkerFolder), CORE_INSTALL_MARKER).exists() }.getOrDefault(false) }) {
+                        startPending = false
+                        throw IOException("这个实例的核心安装没有完成（可能中途被关闭）。请回到实例详情页重新下载核心。")
                     }
                     val selectedJavaMajor = effectiveJavaMajor(preferences, selectedInstanceId, versionFor(selectedInstanceId))
                     requiredJavaMajor(versionFor(selectedInstanceId)).let { need -> if (need !in SUPPORTED_JAVA_VERSIONS) throw IOException("当前 Minecraft 版本需要 Java $need，应用暂不支持") }
