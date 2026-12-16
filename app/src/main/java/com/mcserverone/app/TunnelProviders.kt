@@ -183,19 +183,30 @@ internal object ChmlFrpProvider : TunnelProvider {
     /** What the client itself downloads at start (`/cfg?action=getcfg`), fetched here so DNS works (see launchArgs). */
     private fun fetchConfig(key: String, tunnelId: String): String {
         val url = "$BASE/cfg?action=getcfg&id=" + java.net.URLEncoder.encode(tunnelId, "UTF-8") + "&token=" + java.net.URLEncoder.encode(key, "UTF-8")
-        val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 10000; conn.readTimeout = 15000
-        conn.setRequestProperty("User-Agent", APP_USER_AGENT)
-        val code = conn.responseCode
-        val body = runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText() }.getOrNull().orEmpty().trim()
-        val text = if (body.startsWith("{")) {
-            val o = runCatching { JSONObject(body) }.getOrNull()
-            o?.optString("data")?.takeIf { it.contains("serverAddr") || it.contains("server_addr") } ?: o?.optString("msg").orEmpty()
-        } else body
-        if (!text.contains("serverAddr") && !text.contains("server_addr")) {
-            error(if (code in 401..403) "HTTP $code 用户密钥被拒绝" else "ChmlFrp 没有返回隧道 $tunnelId 的配置（HTTP $code ${text.take(80)}）")
+        fun looksLikeConfig(t: String) = t.contains("serverAddr") || t.contains("server_addr")
+        /** First string anywhere in the JSON that is a config. */
+        fun findConfig(v: Any?): String? = when (v) {
+            is String -> v.takeIf { looksLikeConfig(it) }
+            is JSONObject -> v.keys().asSequence().firstNotNullOfOrNull { findConfig(v.opt(it)) }
+            is org.json.JSONArray -> (0 until v.length()).firstNotNullOfOrNull { findConfig(v.opt(it)) }
+            else -> null
         }
-        return text
+        var lastCode = 0
+        var lastBody = ""
+        // The first request looks like this app; if the server answers with nothing, try presenting as the client does.
+        for (ua in listOf(APP_USER_AGENT, "ChmlFrp", "Go-http-client/1.1")) {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 10000; conn.readTimeout = 15000
+            conn.setRequestProperty("User-Agent", ua)
+            val code = conn.responseCode
+            val body = runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText() }.getOrNull().orEmpty().trim()
+            lastCode = code; lastBody = body
+            val text = if (body.startsWith("{") || body.startsWith("[")) runCatching { findConfig(JSONObject(if (body.startsWith("[")) "{\"a\":$body}" else body)) }.getOrNull() else body.takeIf { looksLikeConfig(it) }
+            if (text != null) return text
+            if (code in 401..403) break
+        }
+        val shown = lastBody.replace(key, "****").take(200)
+        error(if (lastCode in 401..403) "HTTP $lastCode 用户密钥被拒绝" else "ChmlFrp 没有返回隧道 $tunnelId 的配置（HTTP $lastCode，返回内容：${shown.ifBlank { "空" }}）")
     }
 
     /**
