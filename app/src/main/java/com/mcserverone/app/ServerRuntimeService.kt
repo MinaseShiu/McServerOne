@@ -126,6 +126,8 @@ internal object ServerRuntimeState {
 }
 
 class ServerRuntimeService : Service() {
+    /** The server this run belongs to; the global active id may already point at the next server when this one ends. */
+    @Volatile private var runInstanceId: String? = null
     /** Vanilla/Fabric/Forge/Paper finish startup with: Done (x.xs)! For help, type "help" */
     private fun isServerReadyLine(line: String): Boolean = line.contains("For help, type \"help\"")
 
@@ -459,7 +461,8 @@ class ServerRuntimeService : Service() {
         }
         updateStatus("正在启动 Java 运行环境…", starting = true)
             acquireLocks()
-            TunnelAuto.onServerStart(this, ServerRuntimeState.activeInstanceId)
+            runInstanceId = ServerRuntimeState.activeInstanceId
+            TunnelAuto.onServerStart(this, runInstanceId)
             // The aarch64 OpenJDK 8 interpreter crashes on Android ("Field too big for insn") when the
             // Parallel/Serial collector is used. G1 avoids that code path, so use it unless the user chose a GC.
             val isJava8 = runtime.name == "jre-8" ||
@@ -575,7 +578,7 @@ class ServerRuntimeService : Service() {
             // Stopped from the app (stop, restart, force close) or ended by itself with exit code 0 (/stop) is normal.
             val crashed = !(stopping || forceStopRequested) && (ServerRuntimeState.process?.let { runCatching { it.exitValue() }.getOrNull() } ?: 0) != 0
             stopping = false
-            TunnelAuto.onServerStop(this, crashed)
+            TunnelAuto.onServerStop(this, crashed, runInstanceId)
             releaseLocks()
             ServerRuntimeState.process = null
             ServerRuntimeState.input = null

@@ -83,7 +83,6 @@ internal fun TunnelScreen(
     // One provider is in use at a time; credentials, client and tunnel selection are kept per provider.
     var providerId by remember { mutableStateOf(currentProviderId(prefs)) }
     val provider = TunnelProviders.get(providerId)
-    var switchTo by remember { mutableStateOf<TunnelProvider?>(null) }
     var key by remember(providerId) { mutableStateOf(loadTunnelKey(prefs, providerId)) }
     val serverPort = remember(instanceId) { currentServerPort(context) }
     // Tunnel selection is bound to the server; credentials and the frpc client are shared.
@@ -328,7 +327,13 @@ internal fun TunnelScreen(
                             when {
                                 current -> page = TunnelPage.Provider
                                 running -> AppSnackbar.show("请先停止当前连接，再切换服务商")
-                                else -> switchTo = p
+                                else -> {
+                                    // A provider that already has its client and credential needs no setup page.
+                                    val ready = frpcFile(context, p.id).canExecute() && loadTunnelKey(prefs, p.id).isNotBlank()
+                                    saveCurrentProvider(prefs, p.id); providerId = p.id
+                                    TunnelState.warning = null; TunnelState.setProblem(null)
+                                    if (ready) AppSnackbar.show("已切换到 ${p.displayName}") else page = TunnelPage.Provider
+                                }
                             }
                         },
                         colors = CardDefaults.cardColors(containerColor = if (current) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
@@ -564,22 +569,6 @@ internal fun TunnelScreen(
                 }) { Text(if (verifying) "验证中…" else "保存") }
             },
             dismissButton = { TextButton(enabled = !verifying, onClick = { keyDialog = false }) { Text("取消") } }
-        )
-    }
-
-    switchTo?.let { target ->
-        AlertDialog(
-            onDismissRequest = { switchTo = null },
-            title = { Text("切换到 ${target.displayName}？") },
-            text = { Text("每个服务商的${target.keyLabel}、客户端和隧道勾选都是分开保存的。切换后需要用 ${target.displayName} 的隧道，外网地址会和现在不同。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    saveCurrentProvider(prefs, target.id); providerId = target.id; switchTo = null
-                    TunnelState.warning = null; TunnelState.setProblem(null)
-                    page = TunnelPage.Provider
-                }) { Text("切换") }
-            },
-            dismissButton = { TextButton(onClick = { switchTo = null }) { Text("取消") } }
         )
     }
 

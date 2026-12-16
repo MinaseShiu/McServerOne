@@ -115,13 +115,30 @@ internal object TunnelAuto {
     }
 
     fun onServerStart(context: Context, instanceId: String?) {
-        if (!canRun(context, instanceId) || TunnelState.running) return
+        if (!canRun(context, instanceId)) return
+        // Already serving this very server (for example it was started by hand first).
+        if (TunnelState.running && TunnelState.boundInstanceId == instanceId) { startedByServer = true; return }
         startedByServer = true
-        try { TunnelService.start(context, instanceId) } catch (e: Exception) { startedByServer = false }
+        TunnelState.boundInstanceId = instanceId // claimed now so a late stop of the previous server leaves it alone
+        kotlin.concurrent.thread(name = "tunnel-auto-start") {
+            // Switching servers: the previous server's connection may still be up, so replace it.
+            if (TunnelState.running) {
+                try { TunnelService.stop(context) } catch (_: Exception) {}
+                var waited = 0
+                while (TunnelState.running && waited < 80) { Thread.sleep(100); waited++ }
+            }
+            try { TunnelService.start(context, instanceId) } catch (e: Exception) { startedByServer = false }
+        }
     }
 
-    fun onServerStop(context: Context, crashed: Boolean = false) {
-        if (!startedByServer) return
+    fun onServerStop(context: Context, crashed: Boolean = false, instanceId: String? = null) {
+        val prefs = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+        // A tunnel that belongs to a different server now (the next one already started) is not ours to close.
+        val bound = TunnelState.boundInstanceId
+        if (instanceId != null && bound != null && bound != instanceId) return
+        // With auto start/stop on, the server's tunnel also closes when it was started by hand.
+        val owned = startedByServer || (prefs.getBoolean(TUNNEL_AUTO_PREF, false) && TunnelState.running && bound == instanceId)
+        if (!owned) return
         if (crashed) AppSnackbar.show("服务器异常退出，内网穿透已一并关闭")
         startedByServer = false
         try { TunnelService.stop(context) } catch (_: Exception) {}
