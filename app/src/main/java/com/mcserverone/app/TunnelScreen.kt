@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -172,9 +173,9 @@ internal fun TunnelScreen(
     @Composable
     fun SubHeader(title: String, trailing: (@Composable () -> Unit)? = null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { page = TunnelPage.Main }) { Text("‹ 返回") }
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             trailing?.invoke()
+            TextButton(onClick = { page = TunnelPage.Main }) { Text("返回 ›") }
         }
     }
 
@@ -465,11 +466,27 @@ internal fun TunnelScreen(
         }
     }
 
-    Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        when (page) {
-            TunnelPage.Main -> MainPage()
-            TunnelPage.Provider -> ProviderPage()
-            TunnelPage.Tunnels -> TunnelsPage()
+    androidx.compose.animation.AnimatedContent(
+        targetState = page,
+        modifier = modifier.fillMaxSize(),
+        transitionSpec = {
+            val forward = targetState != TunnelPage.Main
+            if (forward) {
+                (androidx.compose.animation.slideInHorizontally { it / 4 } + androidx.compose.animation.fadeIn()) togetherWith
+                    (androidx.compose.animation.slideOutHorizontally { -it / 6 } + androidx.compose.animation.fadeOut())
+            } else {
+                (androidx.compose.animation.slideInHorizontally { -it / 6 } + androidx.compose.animation.fadeIn()) togetherWith
+                    (androidx.compose.animation.slideOutHorizontally { it / 4 } + androidx.compose.animation.fadeOut())
+            }
+        },
+        label = "tunnelPage"
+    ) { p ->
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            when (p) {
+                TunnelPage.Main -> MainPage()
+                TunnelPage.Provider -> ProviderPage()
+                TunnelPage.Tunnels -> TunnelsPage()
+            }
         }
     }
 
