@@ -330,6 +330,17 @@ internal object ChmlFrpProvider : TunnelProvider {
             if (host != null) known = Regex("(?m)^\\s*(?:remotePort|remote_port)\\s*=\\s*(\\d+)").findAll(raw).map { "$host:${it.groupValues[1]}" }.toList()
         }
         if (known.isNotEmpty()) TunnelState.knownAddresses = known.distinct()
+        // Diagnostics that contain no secrets: what the node expects, and whether this phone can reach it at all.
+        val node = head(raw, "serverAddr", "server_addr")
+        val port = head(raw, "serverPort", "server_port")
+        val tls = head(raw, "tls_enable", "tls.enable") ?: "未写"
+        val proto = head(raw, "protocol") ?: "tcp"
+        TunnelState.append("[内网穿透] 配置：${if (toml) "TOML" else "INI"}，节点 $node:$port，协议 $proto，TLS $tls")
+        if (node != null && port?.toIntOrNull() != null) {
+            val probe = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress(node, port.toInt()), 5000) } }
+            TunnelState.append("[内网穿透] 连通性检测：本应用直连 $node:$port " +
+                if (probe.isSuccess) "成功" else "失败（${probe.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }}）")
+        }
         val file = configFile(context, if (toml) "toml" else "ini")
         file.writeText(text)
         return listOf("-c", file.absolutePath)
