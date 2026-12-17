@@ -71,7 +71,11 @@ internal data class InstalledModRecord(
  * Loader tags a mod must declare for this server core, or null when the core cannot load mods.
  * CatServer is Forge-based; Quilt also loads Fabric mods.
  */
-internal fun modLoadersFor(core: String?): List<String>? = when (core) {
+internal fun modLoadersFor(core: String?, loaderVersion: String? = null): List<String>? = when (core) {
+    // Arclight variants are named "<loader>-<version>"; unknown variant accepts every loader it can host.
+    "Arclight" -> listOf("forge", "neoforge", "fabric").let { all ->
+        all.firstOrNull { loaderVersion?.startsWith("$it-") == true }?.let { listOf(it) } ?: all
+    }
     "Forge", "CatServer" -> listOf("forge")
     "NeoForge" -> listOf("neoforge")
     "Fabric" -> listOf("fabric")

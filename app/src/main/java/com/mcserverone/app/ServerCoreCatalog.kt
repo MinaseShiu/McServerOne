@@ -27,6 +27,7 @@ internal object ServerCoreCatalog {
         "Fabric" -> readVersionArray("https://meta.fabricmc.net/v2/versions/game", "version")
         "Quilt" -> readVersionArray("https://meta.quiltmc.org/v3/versions/game", "version")
         "CatServer" -> catServerArtifacts().keys.sortedWith(minecraftVersionComparator().reversed())
+        "Arclight" -> arclightArtifacts().keys.sortedWith(minecraftVersionComparator().reversed())
         "Forge" -> forgeGameVersions(source)
         "NeoForge" -> neoForgeVersionMap(source).keys.sortedWith(minecraftVersionComparator().reversed())
         else -> throw IOException("暂不支持查询 $core 的游戏版本")
@@ -36,6 +37,7 @@ internal object ServerCoreCatalog {
         requireSafeVersion(minecraftVersion)
         if (core == "Forge") return forgeLoaderVersions(minecraftVersion, source)
         if (core == "NeoForge") return neoForgeVersionMap(source)[minecraftVersion].orEmpty()
+        if (core == "Arclight") return arclightArtifacts()[minecraftVersion]?.keys?.toList().orEmpty()
         val address = when (core) {
             "Fabric" -> "https://meta.fabricmc.net/v2/versions/loader/$minecraftVersion"
             "Quilt" -> "https://meta.quiltmc.org/v3/versions/loader/$minecraftVersion"
@@ -69,6 +71,8 @@ internal object ServerCoreCatalog {
                 )
             }
             "Quilt" -> throw IOException("Quilt 需要使用官方安装器完成服务端安装")
+            "Arclight" -> arclightArtifacts()[minecraftVersion]?.get(loaderVersion)
+                ?: throw IOException("Arclight 暂无 Minecraft $minecraftVersion（$loaderVersion）的官方构建")
             "CatServer" -> catServerArtifacts()[minecraftVersion]
                 ?: throw IOException("CatServer 暂无 Minecraft $minecraftVersion 的官方构建")
             else -> throw IOException("$core 需要专用安装器，当前 Android 安装执行引擎尚未接入")
@@ -132,6 +136,40 @@ internal object ServerCoreCatalog {
         requireSafeVersion(minecraftVersion)
         return catServerArtifacts()[minecraftVersion]
             ?: throw IOException("CatServer 暂无 Minecraft $minecraftVersion 的官方构建")
+    }
+
+    @Volatile private var arclightCache: Map<String, Map<String, ServerCoreArtifact>>? = null
+
+    /**
+     * Arclight (Bukkit API on Forge/NeoForge/Fabric) publishes ready-to-run JARs as GitHub Release assets named
+     * `arclight-<loader>-<minecraft>-<version>.jar`. Result: Minecraft version -> ("<loader>-<version>" -> artifact).
+     * Pre-releases get a "-snapshot" suffix so they stay hidden unless test versions are enabled.
+     */
+    private fun arclightArtifacts(): Map<String, Map<String, ServerCoreArtifact>> = arclightCache ?: run {
+        val releases = JSONArray(httpGet("https://api.github.com/repos/IzzelAliz/Arclight/releases?per_page=100"))
+        val result = LinkedHashMap<String, LinkedHashMap<String, ServerCoreArtifact>>()
+        val namePattern = Regex("^arclight-(forge|neoforge|fabric)-(\\d[A-Za-z0-9.]*)-(.+)\\.jar$")
+        for (i in 0 until releases.length()) {
+            val release = releases.getJSONObject(i)
+            if (release.optBoolean("draft", false)) continue
+            val prerelease = release.optBoolean("prerelease", false)
+            val assets = release.optJSONArray("assets") ?: continue
+            for (j in 0 until assets.length()) {
+                val asset = assets.getJSONObject(j)
+                val fileName = asset.optString("name")
+                val url = asset.optString("browser_download_url")
+                if (!url.startsWith("https://github.com/IzzelAliz/Arclight/releases/download/")) continue
+                val match = namePattern.matchEntire(fileName) ?: continue
+                val (loader, minecraft, version) = match.destructured
+                var label = "$loader-$version"
+                if (prerelease && !label.contains("snapshot", ignoreCase = true)) label += "-snapshot"
+                if (!Regex("[A-Za-z0-9._+-]+").matches(label)) continue
+                result.getOrPut(minecraft) { LinkedHashMap() }.putIfAbsent(label, ServerCoreArtifact(url, fileName, label))
+            }
+        }
+        if (result.isEmpty()) throw IOException("Arclight 官方 Releases 暂无可用的服务端 JAR")
+        arclightCache = result
+        result
     }
 
     private val forgeCache = java.util.concurrent.ConcurrentHashMap<String, Map<String, List<String>>>()

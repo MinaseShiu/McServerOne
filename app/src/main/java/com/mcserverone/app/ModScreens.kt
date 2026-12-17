@@ -100,12 +100,13 @@ internal fun ModManagerScreen(
     core: String,
     mcVersion: String?,
     serverRunning: Boolean,
+    loaderVariant: String? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repo = remember { ModRepository(BuildConfig.CURSEFORGE_API_KEY).also { it.downloadMode = context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE).getString("mod_source", "auto") ?: "auto" } }
-    val loaders = remember(core) { modLoadersFor(core).orEmpty() }
+    val loaders = remember(core, loaderVariant) { modLoadersFor(core, loaderVariant).orEmpty() }
 
     var serverDir by remember { mutableStateOf<File?>(null) }
     var dirError by remember { mutableStateOf<String?>(null) }

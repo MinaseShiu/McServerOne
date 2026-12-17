@@ -928,7 +928,7 @@ private fun MCServerOneHome(
                 when (core) {
                     "Vanilla" -> getVanillaVersions(downloadSource)
                     "Paper" -> getPaperVersions()
-                    "Fabric", "Quilt", "Forge", "NeoForge", "CatServer" -> ServerCoreCatalog.gameVersions(core, downloadSource)
+                    "Fabric", "Quilt", "Forge", "NeoForge", "CatServer", "Arclight" -> ServerCoreCatalog.gameVersions(core, downloadSource)
                     else -> emptyList()
                 }
             }
@@ -949,7 +949,7 @@ private fun MCServerOneHome(
     }
 
     LaunchedEffect(core, selectedVersion, downloadSource) {
-        if (core == "Fabric" || core == "Quilt" || core == "Forge" || core == "NeoForge") {
+        if (core == "Fabric" || core == "Quilt" || core == "Forge" || core == "NeoForge" || core == "Arclight") {
             isLoadingLoaderVersions = true
             loaderVersions = emptyList()
             selectedLoaderVersion = ""
@@ -959,9 +959,9 @@ private fun MCServerOneHome(
                 }
                 loaderVersions = versions
                 selectedLoaderVersion = (versions.firstOrNull { isStableLoaderVersion(it) } ?: versions.firstOrNull()).orEmpty()
-                if (versions.isEmpty()) status = "$core 在 Minecraft $selectedVersion 暂无可用${if (core == "Forge" || core == "NeoForge") "" else "加载器"}版本。"
+                if (versions.isEmpty()) status = "$core 在 Minecraft $selectedVersion 暂无可用${if (core == "Forge" || core == "NeoForge" || core == "Arclight") "" else "加载器"}版本。"
             } catch (error: Exception) {
-                status = "获取 $core ${if (core == "Forge" || core == "NeoForge") "" else "加载器"}版本失败：${error.message ?: "网络错误"}"
+                status = "获取 $core ${if (core == "Forge" || core == "NeoForge" || core == "Arclight") "" else "加载器"}版本失败：${error.message ?: "网络错误"}"
             } finally {
                 isLoadingLoaderVersions = false
             }
@@ -2235,7 +2235,7 @@ private fun MCServerOneHome(
                         enabled = isReady && hasServerFolder,
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("打开世界目录") }
-                    if (modCore in setOf("Paper", "CatServer")) {
+                    if (modCore in setOf("Paper", "CatServer", "Arclight")) {
                         OutlinedButton(
                             onClick = { openDirectory("插件目录", listOf("plugins")) },
                             enabled = isReady && hasServerFolder,
@@ -2260,6 +2260,7 @@ private fun MCServerOneHome(
                 folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId,
                 core = preferences.getString("mc_core_$configInstanceId", null).orEmpty(),
                 mcVersion = preferences.getString("mc_version_$configInstanceId", null)?.takeIf { it.isNotBlank() },
+                loaderVariant = preferences.getString("mc_loader_$configInstanceId", null)?.takeIf { it.isNotBlank() },
                 serverRunning = ServerRuntimeState.running && ServerRuntimeState.activeInstanceId == configInstanceId,
                 onBack = { selectedTab = "detail" }
             )
@@ -2513,6 +2514,7 @@ private fun MCServerOneHome(
                         .putString("mc_core_$target", coreName)
                         .putString("mc_version_$target", versionName)
                         .putInt("mc_build_$target", if (coreName == "Paper") buildId else -1)
+                        .putString("mc_loader_$target", if (coreName == "Arclight") loaderName else "")
                         .apply()
                     preloadRevision++
                     AppSnackbar.show("核心安装完成：" + (preferences.getString("instance_name_$target", target) ?: target))
@@ -2675,6 +2677,13 @@ private fun MCServerOneHome(
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                if (core == "Arclight") {
+                    Text(
+                        "Arclight 是 Bukkit 插件 + Forge/NeoForge/Fabric 模组混合核心。版本形如“neoforge-1.0.1”，开头是所用加载器；实验性版本需在加载器列表中勾选测试版本。首次启动会联网下载依赖库，仅使用官方 GitHub 下载源。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (core == "CatServer") {
                     Text(
                         "CatServer 是 Forge + Bukkit/Spigot 混合核心。官方 Releases 目前提供 1.12.2、1.16.5 和 1.18.2 的现成服务端 JAR；当前仅使用官方 GitHub 下载源。",
@@ -2682,10 +2691,10 @@ private fun MCServerOneHome(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (core == "Fabric" || core == "Quilt" || core == "Forge" || core == "NeoForge") {
-                    Text(if (core == "Forge" || core == "NeoForge") "$core 版本" else "$core 加载器版本", fontWeight = FontWeight.Medium)
+                if (core == "Fabric" || core == "Quilt" || core == "Forge" || core == "NeoForge" || core == "Arclight") {
+                    Text(if (core == "Forge" || core == "NeoForge" || core == "Arclight") "$core 版本" else "$core 加载器版本", fontWeight = FontWeight.Medium)
                     OutlinedButton(onClick = { loaderSearch = ""; loaderQuery = ""; selectionSheet = "loader" }, enabled = loaderVersions.isNotEmpty() && !targetDownloading, modifier = Modifier.fillMaxWidth()) {
-                        Text((if (core == "Forge" || core == "NeoForge") "当前 $core 版本：" else "当前加载器版本：") + selectedLoaderVersion.ifBlank { if (isLoadingLoaderVersions) "正在加载…" else "暂无可用版本" })
+                        Text((if (core == "Forge" || core == "NeoForge" || core == "Arclight") "当前 $core 版本：" else "当前加载器版本：") + selectedLoaderVersion.ifBlank { if (isLoadingLoaderVersions) "正在加载…" else "暂无可用版本" })
                         Spacer(Modifier.weight(1f))
                         androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 $core 版本")
                     }
@@ -2741,7 +2750,7 @@ private fun MCServerOneHome(
                     enabled = !hasServerJar && isReady && instanceIds.isNotEmpty() && !targetDownloading && selectedVersion.isNotBlank() &&
                         !isLoadingVersions &&
                         (core != "Paper" || (!isLoadingBuilds && selectedBuildId >= 0)) &&
-                        ((core !in listOf("Fabric", "Quilt", "Forge", "NeoForge")) || (!isLoadingLoaderVersions && selectedLoaderVersion.isNotBlank())) &&
+                        ((core !in listOf("Fabric", "Quilt", "Forge", "NeoForge", "Arclight")) || (!isLoadingLoaderVersions && selectedLoaderVersion.isNotBlank())) &&
                         (downloadSource != "custom" || customDownloadTemplate.contains("{file}")) &&
                         true,
                     modifier = Modifier.fillMaxWidth()
@@ -2940,7 +2949,7 @@ private fun MCServerOneHome(
                         Text("项目地址：", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("github.com/MinaseShiu/McServerOne", color = MaterialTheme.colorScheme.primary)
                     }
-                    Text("当前支持 Vanilla、Paper、Fabric、Forge、NeoForge、Quilt 和 CatServer 的服务端安装。Quilt 使用官方安装器，CatServer 版本以官方 Releases 附件为准。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("当前支持 Vanilla、Paper、Fabric、Forge、NeoForge、Quilt、CatServer 和 Arclight 的服务端安装。Quilt 使用官方安装器，CatServer、Arclight 版本以官方 Releases 附件为准。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
                 Spacer(Modifier.height(8.dp))
@@ -3361,7 +3370,7 @@ private fun MCServerOneHome(
                     }
             } else {
                     val choices = when (sheetKey) {
-                        "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt", "CatServer")
+                        "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt", "CatServer", "Arclight")
                         "javaSource" -> listOf("自动选择（推荐）", "官方 GitHub", "GH-Proxy 镜像", "GH-Proxy.com 镜像", "ghproxy.net 镜像")
                         "loader" -> loaderVersions.filter { (showPreLoaders || isStableLoaderVersion(it)) && (loaderQuery.isBlank() || it.contains(loaderQuery, ignoreCase = true)) }
                         "build" -> paperBuilds.filter {
@@ -3447,6 +3456,7 @@ private fun MCServerOneHome(
                                         "NeoForge" -> "面向新版本 Minecraft 的模组加载器，适合 NeoForge 模组服。"
                                         "Quilt" -> "基于 Fabric 生态的开源模组加载器，兼容部分 Fabric 模组。"
                                         "CatServer" -> "Forge 与 Bukkit/Spigot 混合核心，可同时运行模组和插件。"
+                                        "Arclight" -> "Bukkit 插件 + Forge/NeoForge/Fabric 模组混合核心，支持较新版本。"
                                         else -> ""
                                     }
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -3668,6 +3678,13 @@ private suspend fun downloadSelectedServer(
                     if (custom) applyCustomTemplate(customTemplate, artifact.fileName, version, loaderVersion) else artifact.url, artifact.fileName,
                     "Quilt $version loader $loaderVersion · Installer " + artifact.fileName.removePrefix("quilt-installer-").removeSuffix(".jar"),
                     if (custom) "" else artifact.checksum, if (custom) "" else artifact.checksumAlgorithm
+                )
+            }
+            "Arclight" -> {
+                val artifact = ServerCoreCatalog.serverArtifact(selectedCore, version, loaderVersion)
+                ServerDownload(
+                    if (source == "custom") applyCustomTemplate(customTemplate, artifact.fileName, version, loaderVersion) else artifact.url,
+                    artifact.fileName, "Arclight Minecraft $version（$loaderVersion）"
                 )
             }
             "CatServer" -> {
