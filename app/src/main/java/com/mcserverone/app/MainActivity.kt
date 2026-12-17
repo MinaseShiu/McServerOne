@@ -2679,7 +2679,7 @@ private fun MCServerOneHome(
                 }
                 if (core == "Arclight") {
                     Text(
-                        "Arclight 是 Bukkit 插件 + Forge/NeoForge/Fabric 模组混合核心。版本形如“neoforge-1.0.1”，开头是所用加载器；实验性版本需在加载器列表中勾选测试版本。首次启动会联网下载依赖库，仅使用官方 GitHub 下载源。",
+                        "Arclight 是 Bukkit 插件 + Forge/NeoForge/Fabric 模组混合核心。版本形如“neoforge-1.0.1”，开头是所用加载器；实验性版本需在加载器列表中勾选测试版本。首次启动会联网下载依赖库，版本列表来自 Arclight 官方下载站（读取失败时回退到 GitHub Releases）。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
