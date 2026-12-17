@@ -172,6 +172,7 @@ internal fun TunnelScreen(
     val tunnelSummary = when {
         instanceId == null -> "请先创建一个服务器实例"
         idList.isEmpty() -> "这台服务器还没有选择隧道"
+        ids == PASTED_CONFIG_IDS -> "使用已粘贴的配置文件"
         else -> "已选 ${idList.size} 条" + (tunnels?.let { all -> "：" + all.filter { it.id.toString() in idList }.joinToString("、") { it.name.ifBlank { "#${it.id}" } } } ?: "")
     }
 
@@ -460,15 +461,35 @@ internal fun TunnelScreen(
                 provider.lastListError?.takeIf { list.isNullOrEmpty() }?.let {
                     Text("自动读取隧道失败：$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                Text("也可以直接填隧道 ID（面板隧道列表里的编号，多个用逗号分隔）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
-                    value = ids, onValueChange = { v ->
-                        ids = v.filter { it.isDigit() || it == ',' }
-                        if (instanceId != null) saveTunnelIds(prefs, instanceId, providerId, ids)
-                    },
-                    singleLine = true, enabled = !running && instanceId != null,
-                    label = { Text("隧道 ID") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
-                )
+                if (provider.usesPastedConfig) {
+                    var draft by remember(instanceId, providerId) { mutableStateOf("") }
+                    val saved = ids == PASTED_CONFIG_IDS
+                    Text(
+                        if (saved) "已为这台服务器保存了配置文件（已加密）。要更换，重新粘贴并保存；清空后保存即可删除。"
+                        else "在面板“隧道管理 → 配置文件”里选节点生成配置，整段复制后粘贴到这里。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = draft, onValueChange = { draft = it },
+                        enabled = !running && instanceId != null, minLines = 4, maxLines = 8,
+                        label = { Text("配置文件内容") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        enabled = !running && instanceId != null && (draft.isNotBlank() || saved),
+                        onClick = {
+                            val text = draft.trim()
+                            if (text.isNotBlank() && !(text.contains("serverAddr") || text.contains("server_addr"))) {
+                                AppSnackbar.show("这不像是配置文件：缺少 serverAddr / server_addr")
+                            } else if (instanceId != null && savePastedConfig(prefs, instanceId, text)) {
+                                ids = if (text.isBlank()) "" else PASTED_CONFIG_IDS
+                                saveTunnelIds(prefs, instanceId, providerId, ids)
+                                userKeyFromConfig(text)?.let { u -> if (saveTunnelKey(prefs, providerId, u)) key = u }
+                                draft = ""
+                                AppSnackbar.show(if (text.isBlank()) "已删除配置文件" else "配置文件已保存")
+                            } else AppSnackbar.show("无法用系统密钥库加密，未保存")
+                        }
+                    ) { Text(if (draft.isBlank() && saved) "删除配置" else "保存配置") }
+                }
             }
             list?.forEach { t ->
                 val isPicked = t.id.toString() in idList

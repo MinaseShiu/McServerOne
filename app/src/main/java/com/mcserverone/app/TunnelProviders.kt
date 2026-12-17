@@ -32,6 +32,8 @@ internal interface TunnelProvider {
     fun check(key: String): KeyCheck = checkKeyWith(key) { fetchTunnels(key) }
     /** True when the tunnel list may be unavailable for this credential, so tunnel ids can also be typed in by hand. */
     val manualTunnelIds: Boolean get() = false
+    /** True when the user pastes the provider's generated config file instead of picking tunnels. */
+    val usesPastedConfig: Boolean get() = false
     /** Why the last automatic tunnel lookup did not work, for providers that tolerate that (see [manualTunnelIds]). */
     val lastListError: String? get() = null
     /** Arguments for frpc; may write a temporary config first (removed by [cleanup]). */
@@ -129,7 +131,7 @@ internal object ChmlFrpProvider : TunnelProvider {
     override val displayName = "ChmlFrp"
     override val siteUrl = "https://panel.chmlfrp.net/"
     override val keyLabel = "用户密钥"
-    override val keyGuide = "1. 点下面的按钮打开 ChmlFrp 面板并登录\n2. 在“隧道管理”里生成配置文件，复制 [common] 中 user = \"…\" 对应的用户密钥\n3. 回到这里点“设置”粘贴。密钥经系统密钥库加密，只保存在本机。\n此密钥用于 API 查询和 FRPC 连接；如果面板提供单独的 OAuth/API 令牌，请使用面板为客户端提供的 API 授权令牌。"
+    override val keyGuide = "1. 点下面的按钮打开 ChmlFrp 面板并登录\n2. 在“隧道管理 → 配置文件”里选节点生成配置，整段复制\n3. 到“隧道”页粘贴并保存，用户密钥会自动从配置里取出，不用另填。"
     override fun createGuide(localPort: Int) =
         "在面板的“隧道管理”里新建隧道：类型选 TCP，本地地址填 127.0.0.1，本地端口填 $localPort（当前服务器的 server-port），选一个可用节点。创建后回到这里点“刷新”，再勾选它。"
 
@@ -208,6 +210,7 @@ internal object ChmlFrpProvider : TunnelProvider {
     }
 
     override val manualTunnelIds = true
+    override val usesPastedConfig = true
 
     /**
      * The frpc user key (`user = "…"` in the generated config) may not be accepted as the API v2 token, so a
@@ -303,17 +306,19 @@ internal object ChmlFrpProvider : TunnelProvider {
      * a DNS server, because as a plain Linux Go build it cannot resolve names on Android. TLS is left as delivered.
      */
     override fun launchArgs(context: Context, key: String, ids: String): List<String> {
-        val picked = ids.split(',', '，', ' ').map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val picked = if (ids == PASTED_CONFIG_IDS) listOf(ids) else ids.split(',', '，', ' ').map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (picked.isEmpty()) error("没有找到已选的隧道，请重新选择")
         val reasons = mutableListOf<String>()
         var source: String? = null
         var known: List<String> = emptyList()
-        try {
+        if (ids == PASTED_CONFIG_IDS) {
+            source = loadPastedConfig(context, TunnelState.boundInstanceId) ?: error("还没有为这台服务器保存配置文件，请到“隧道”页粘贴")
+        } else try {
             val (cfg, selected) = configViaApi(key, picked)
             if (looksLikeConfig(cfg)) { source = cfg; known = selected.mapNotNull { it.address } }
             else reasons += "tunnel_config 返回的内容不是配置"
         } catch (e: Exception) { reasons += "tunnel_config：" + (e.message ?: e.javaClass.simpleName) }
-        if (source == null) {
+        if (source == null && ids != PASTED_CONFIG_IDS) {
             try { source = mergeConfigs(picked.map { configViaClientEndpoint(key, it) }) }
             catch (e: Exception) { reasons += (e.message ?: e.javaClass.simpleName) }
         }
@@ -350,7 +355,44 @@ internal object ChmlFrpProvider : TunnelProvider {
         runCatching { configFile(context, "toml").delete(); configFile(context, "ini").delete() }
     }
 
-    override fun findClientUrls(): List<Pair<String, Boolean>> = listOf(
+    /**
+     * The panel's current configs are TOML for newer nodes (port 7200, own `[auth]` token), which the old
+     * ChmlFrp 0.51.2 client cannot read, while the API still hands out legacy INI for port 7000. The standard frp
+     * client reads TOML and talks to these nodes, so it is offered first.
+     */
+    override fun findClientUrls(): List<Pair<String, Boolean>> = officialFrpUrls() + listOf(
         "https://cf-v1.uapis.cn/download/ChmlFrp-0.51.2_251023_linux_arm64.tar.gz" to false
     )
 }
+/** Marker stored as the tunnel selection when a server uses a pasted config file. */
+internal const val PASTED_CONFIG_IDS = "cfg"
+
+private fun pastedConfigPref(instanceId: String) = "tunnel_chml_cfg_$instanceId"
+
+internal fun loadPastedConfig(context: Context, instanceId: String?): String? {
+    if (instanceId == null) return null
+    val prefs = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+    val enc = prefs.getString(pastedConfigPref(instanceId), null) ?: return null
+    return runCatching { SecretStore.decrypt(enc) }.getOrNull()?.takeIf { it.isNotBlank() }
+}
+
+/** The config holds the user key and the node token, so it is kept encrypted like the access keys. */
+internal fun savePastedConfig(prefs: SharedPreferences, instanceId: String, config: String): Boolean {
+    val name = pastedConfigPref(instanceId)
+    if (config.isBlank()) { prefs.edit().remove(name).apply(); return true }
+    return runCatching { prefs.edit().putString(name, SecretStore.encrypt(config)).apply() }.isSuccess
+}
+
+/** `user = "…"` from a pasted config, the value frpc and the API call the user key. */
+internal fun userKeyFromConfig(config: String): String? =
+    Regex("(?m)^\\s*user\\s*=\\s*\"?([^\"\\r\\n]+)\"?").find(config)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+
+/** Latest standard frp release for linux/arm64 from GitHub, resolved at call time; empty when GitHub is unreachable. */
+private fun officialFrpUrls(): List<Pair<String, Boolean>> = runCatching {
+    val conn = URL("https://api.github.com/repos/fatedier/frp/releases/latest").openConnection() as HttpURLConnection
+    conn.connectTimeout = 8000; conn.readTimeout = 10000
+    conn.setRequestProperty("User-Agent", APP_USER_AGENT)
+    val assets = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("assets") ?: return@runCatching emptyList()
+    (0 until assets.length()).mapNotNull { assets.optJSONObject(it)?.optString("browser_download_url") }
+        .filter { it.endsWith("_linux_arm64.tar.gz") }.map { it to false }
+}.getOrDefault(emptyList())
