@@ -939,6 +939,7 @@ private fun MCServerOneHome(
             versionLoadMessage = if (versions.isEmpty()) {
                 "$core 暂无可用版本，或官方接口未返回数据。"
             } else "已加载 ${versions.size} 个 $core 游戏版本，可输入关键词筛选。"
+            if (core == "Arclight" && ServerCoreCatalog.arclightSiteNote.isNotBlank()) versionLoadMessage += "（${ServerCoreCatalog.arclightSiteNote}）"
             if (versions.isEmpty()) status = versionLoadMessage
         } catch (error: Exception) {
             versionLoadMessage = "获取 $core 版本列表失败：${error.message ?: "网络错误"}"

@@ -146,15 +146,23 @@ internal object ServerCoreCatalog {
         return (0 until files.length()).map { files.getJSONObject(it) }
     }
 
+    /** Human-readable result of the last official-site lookup, shown under the version list for troubleshooting. */
+    @Volatile var arclightSiteNote: String = ""
+
     /** Minecraft versions known to the official download API, plus any only found on GitHub. */
     private fun arclightGameVersions(): List<String> {
         val versions = LinkedHashSet<String>()
+        arclightSiteNote = ""
         try {
-            arclightSiteList("/minecraft").forEach { item ->
-                val name = item.optString("name")
+            val items = arclightSiteList("/minecraft")
+            items.forEach { item ->
+                val name = item.optString("name").ifBlank { item.optString("key").substringAfterLast('/') }
                 if (Regex("[A-Za-z0-9._+-]+").matches(name) && name.any { it.isDigit() }) versions.add(name)
             }
-        } catch (_: Exception) {}
+            arclightSiteNote = "官方下载站返回 ${items.size} 项，可用 ${versions.size} 个版本"
+        } catch (e: Exception) {
+            arclightSiteNote = "官方下载站读取失败：${e.message ?: e.javaClass.simpleName}，已使用 GitHub 备用"
+        }
         try { versions.addAll(arclightGithubArtifacts().keys) } catch (_: Exception) {}
         if (versions.isEmpty()) throw IOException("无法从 Arclight 官方下载站或 GitHub 获取版本列表")
         return versions.sortedWith(minecraftVersionComparator().reversed())
