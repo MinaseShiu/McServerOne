@@ -148,19 +148,29 @@ internal object ServerCoreCatalog {
     private fun arclightArtifacts(): Map<String, Map<String, ServerCoreArtifact>> = arclightCache ?: run {
         val releases = JSONArray(httpGet("https://api.github.com/repos/IzzelAliz/Arclight/releases?per_page=100"))
         val result = LinkedHashMap<String, LinkedHashMap<String, ServerCoreArtifact>>()
-        val namePattern = Regex("^arclight-(forge|neoforge|fabric)-(\\d[A-Za-z0-9.]*)-(.+)\\.jar$")
+        val loaderPattern = Regex("(neoforge|forge|fabric)", RegexOption.IGNORE_CASE)
+        val mcPattern = Regex("(?<![\\d.])((?:1\\.\\d{1,2}(?:\\.\\d{1,2})?)|(?:2\\d\\.\\d{1,2}(?:\\.\\d{1,2})?))(?![\\d])")
         for (i in 0 until releases.length()) {
             val release = releases.getJSONObject(i)
             if (release.optBoolean("draft", false)) continue
             val prerelease = release.optBoolean("prerelease", false)
             val assets = release.optJSONArray("assets") ?: continue
+            // Tag looks like "FeudalKings/1.0.1"; the part after "/" is the Arclight version.
+            val tagVersion = release.optString("tag_name").substringAfterLast('/')
+            val releaseText = release.optString("name") + " " + release.optString("body")
             for (j in 0 until assets.length()) {
                 val asset = assets.getJSONObject(j)
                 val fileName = asset.optString("name")
                 val url = asset.optString("browser_download_url")
                 if (!url.startsWith("https://github.com/IzzelAliz/Arclight/releases/download/")) continue
-                val match = namePattern.matchEntire(fileName) ?: continue
-                val (loader, minecraft, version) = match.destructured
+                if (!fileName.endsWith(".jar", ignoreCase = true)) continue
+                if (fileName.contains("sources", ignoreCase = true) || fileName.contains("javadoc", ignoreCase = true)) continue
+                val loader = loaderPattern.find(fileName)?.value?.lowercase() ?: continue
+                // Arclight's own version (1.0.x) also looks like "1.x.y", so only real Minecraft minors count.
+                fun plausible(v: String) = !v.startsWith("1.") || (v.split('.')[1].toIntOrNull() ?: 0) >= 7
+                val minecraft = mcPattern.findAll(fileName.substringBefore(".jar")).map { it.groupValues[1] }.firstOrNull(::plausible)
+                    ?: mcPattern.findAll(releaseText).map { it.groupValues[1] }.firstOrNull(::plausible) ?: continue
+                val version = tagVersion.ifBlank { fileName.removeSuffix(".jar") }
                 var label = "$loader-$version"
                 if (prerelease && !label.contains("snapshot", ignoreCase = true)) label += "-snapshot"
                 if (!Regex("[A-Za-z0-9._+-]+").matches(label)) continue
