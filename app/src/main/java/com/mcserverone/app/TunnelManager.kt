@@ -381,7 +381,7 @@ private fun extractFrpcFromTgz(source: java.io.InputStream, dest: File) {
         val base = name.substringAfterLast('/')
         val padded = (size + 511) / 512 * 512
         val lower = base.lowercase()
-        val isBinary = (lower.contains("frpc") || lower.contains("chml")) && listOf(".ini", ".md", ".toml", ".txt", ".json", ".yaml", ".yml").none { lower.endsWith(it) }
+        val isBinary = lower.contains("frpc") && listOf(".ini", ".md", ".toml", ".txt", ".json", ".yaml", ".yml").none { lower.endsWith(it) }
         if ((type == 0 || type == '0'.code) && isBinary) {
             dest.outputStream().use { out ->
                 var left = size

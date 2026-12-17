@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: ["main", "feat/tunnel-redesign"]
+    branches: ["main"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
