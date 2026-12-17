@@ -457,6 +457,9 @@ internal fun TunnelScreen(
                 }
             }
             if (provider.manualTunnelIds) {
+                provider.lastListError?.takeIf { list.isNullOrEmpty() }?.let {
+                    Text("自动读取隧道失败：$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
                 Text("也可以直接填隧道 ID（面板隧道列表里的编号，多个用逗号分隔）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     value = ids, onValueChange = { v ->

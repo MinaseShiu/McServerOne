@@ -32,6 +32,8 @@ internal interface TunnelProvider {
     fun check(key: String): KeyCheck = checkKeyWith(key) { fetchTunnels(key) }
     /** True when the tunnel list may be unavailable for this credential, so tunnel ids can also be typed in by hand. */
     val manualTunnelIds: Boolean get() = false
+    /** Why the last automatic tunnel lookup did not work, for providers that tolerate that (see [manualTunnelIds]). */
+    val lastListError: String? get() = null
     /** Arguments for frpc; may write a temporary config first (removed by [cleanup]). */
     fun launchArgs(context: Context, key: String, ids: String): List<String>
     fun cleanup(context: Context) {}
@@ -211,12 +213,17 @@ internal object ChmlFrpProvider : TunnelProvider {
      * The frpc user key (`user = "…"` in the generated config) may not be accepted as the API v2 token, so a
      * rejected key is not treated as invalid here: frpc and the /cfg endpoint it uses itself may still accept it.
      */
+    @Volatile override var lastListError: String? = null
+        private set
+
     override fun check(key: String): KeyCheck = try {
-        KeyCheck.Valid(fetchTunnels(key))
+        KeyCheck.Valid(fetchTunnels(key)).also { lastListError = null }
     } catch (e: Exception) {
         val message = (e.message ?: e.javaClass.simpleName).replace(key, "****")
-        if (message.startsWith("HTTP 401") || message.startsWith("HTTP 403")) KeyCheck.Valid(emptyList())
-        else KeyCheck.Failed(message)
+        if (message.startsWith("HTTP 401") || message.startsWith("HTTP 403")) {
+            lastListError = message.removePrefix("HTTP 401 ").removePrefix("HTTP 403 ").ifBlank { "接口拒绝了这个密钥" }
+            KeyCheck.Valid(emptyList())
+        } else KeyCheck.Failed(message)
     }
 
     private fun configFile(context: Context, ext: String) = java.io.File(context.cacheDir, "frpc-chmlfrp.$ext")
