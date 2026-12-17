@@ -109,7 +109,7 @@ internal fun listWorlds(root: File): List<WorldInfo> {
         val level = File(dir, "level.dat").takeIf { it.isFile } ?: return@mapNotNull null
         val data = parseLevelDat(level)
         val gen = data?.get("WorldGenSettings") as? Map<*, *>
-        val seed = ((data?.get("RandomSeed") ?: gen?.get("seed")) as? Number)?.toLong()?.toString()
+        val seed = readWorldSeed(root, dir.name)
         WorldInfo(
             folder = dir.name,
             extraDirs = listOf("${dir.name}_nether", "${dir.name}_the_end").filter { it in names },
@@ -121,10 +121,22 @@ internal fun listWorlds(root: File): List<WorldInfo> {
     }.sortedByDescending { it.lastPlayed ?: 0L }
 }
 
+/**
+ * The seed lives in level.dat for older worlds; newer versions moved the world generation settings into
+ * `data/minecraft/world_gen_settings.dat`, so both places are checked.
+ */
 internal fun readWorldSeed(root: File, level: String): String? {
-    val data = parseLevelDat(File(root, "$level/level.dat")) ?: return null
-    val gen = data["WorldGenSettings"] as? Map<*, *>
-    return ((data["RandomSeed"] ?: gen?.get("seed")) as? Number)?.toLong()?.toString()
+    val worldDir = File(root, level)
+    val data = parseLevelDat(File(worldDir, "level.dat"))
+    val gen = data?.get("WorldGenSettings") as? Map<*, *>
+    ((data?.get("RandomSeed") ?: gen?.get("seed")) as? Number)?.let { return it.toLong().toString() }
+    for (relative in listOf("data/minecraft/world_gen_settings.dat", "data/world_gen_settings.dat")) {
+        val file = File(worldDir, relative).takeIf { it.isFile } ?: continue
+        val rootTag = runCatching { FileInputStream(file).use { Nbt.readRoot(GZIPInputStream(it)) } }.getOrNull() ?: continue
+        val inner = rootTag["data"] as? Map<*, *>
+        ((inner?.get("seed") ?: rootTag["seed"]) as? Number)?.let { return it.toLong().toString() }
+    }
+    return null
 }
 
 internal fun readActiveLevelName(root: File): String {

@@ -2070,26 +2070,29 @@ private fun MCServerOneHome(
             val detailJarName = preferences.getString("instance_jar_name_$configInstanceId", null)
             val javaBasisVersion = versionFor(configInstanceId)
             val detailRecommendedJava = if (javaBasisVersion.isNullOrBlank()) null else recommendedJavaMajor(javaBasisVersion)
-            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("实例详情", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(preferences.getString("instance_name_$configInstanceId", configInstanceId) ?: configInstanceId, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text("实例编号：$configInstanceId", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(if (detailHasJar) "服务端核心已安装" else if (detailHasFolder) "实例目录已准备，尚未安装核心" else "实例目录尚未创建", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    OutlinedButton(
-                        onClick = {
-                            renameTargetInstanceId = configInstanceId
-                            renameInstanceDraft = preferences.getString("instance_name_$configInstanceId", configInstanceId) ?: configInstanceId
-                            showRenameInstanceDialog = true
-                        },
-                        enabled = !isCheckingDirectory,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("重命名实例") }
-                }
-            }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("核心信息", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(
+                            preferences.getString("instance_name_$configInstanceId", configInstanceId) ?: configInstanceId,
+                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        androidx.compose.material3.IconButton(
+                            onClick = {
+                                renameTargetInstanceId = configInstanceId
+                                renameInstanceDraft = preferences.getString("instance_name_$configInstanceId", configInstanceId) ?: configInstanceId
+                                showRenameInstanceDialog = true
+                            },
+                            enabled = !isCheckingDirectory,
+                            modifier = Modifier.size(32.dp)
+                        ) { androidx.compose.material3.Icon(Icons.Filled.Edit, contentDescription = "重命名实例", modifier = Modifier.size(18.dp)) }
+                    }
+                    Text(
+                        if (detailHasJar) "服务端核心已安装" else if (detailHasFolder) "实例目录已准备，尚未安装核心" else "实例目录尚未创建",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    DetailInfoRow("实例编号", configInstanceId)
                     DetailInfoRow("服务端核心", if (detailHasJar) detailCore ?: "读取中…" else "未安装")
                     DetailInfoRow("Minecraft 版本", if (detailHasJar) detailVersion ?: "读取中…" else "未安装")
                     if (detailBuild != null) DetailInfoRow("Paper Build", detailBuild.toString())
@@ -2110,6 +2113,7 @@ private fun MCServerOneHome(
                     }
                 }
             }
+            if (detailHasJar) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2211,6 +2215,7 @@ private fun MCServerOneHome(
                     }
                     }
                 }
+            }
             }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2511,6 +2516,8 @@ private fun MCServerOneHome(
                         .apply()
                     preloadRevision++
                     AppSnackbar.show("核心安装完成：" + (preferences.getString("instance_name_$target", target) ?: target))
+                    // Back to the server list, unless the user already moved on to another page meanwhile.
+                    if (selectedTab == "downloads") selectedTab = "instances"
                 } catch (error: Exception) {
                     status = "安装失败：${error.message ?: "网络或存储错误"}"
                     installFailureMessage = (preferences.getString("instance_name_$target", target) ?: target) + "\n" + status
