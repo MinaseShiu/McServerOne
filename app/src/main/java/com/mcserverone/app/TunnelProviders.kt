@@ -207,83 +207,129 @@ internal object ChmlFrpProvider : TunnelProvider {
 
     override val manualTunnelIds = true
 
+    /**
+     * The frpc user key (`user = "…"` in the generated config) may not be accepted as the API v2 token, so a
+     * rejected key is not treated as invalid here: frpc and the /cfg endpoint it uses itself may still accept it.
+     */
     override fun check(key: String): KeyCheck = try {
         KeyCheck.Valid(fetchTunnels(key))
     } catch (e: Exception) {
         val message = (e.message ?: e.javaClass.simpleName).replace(key, "****")
-        if (message.startsWith("HTTP 401") || message.startsWith("HTTP 403")) KeyCheck.Invalid
+        if (message.startsWith("HTTP 401") || message.startsWith("HTTP 403")) KeyCheck.Valid(emptyList())
         else KeyCheck.Failed(message)
     }
 
-    private fun configFile(context: Context) = java.io.File(context.cacheDir, "frpc-chmlfrp.ini")
+    private fun configFile(context: Context, ext: String) = java.io.File(context.cacheDir, "frpc-chmlfrp.$ext")
 
-    /**
-     * Resolve manually entered IDs through the account tunnel API, then use the official
-     * /tunnel_config endpoint. That endpoint requires Bearer auth plus node and tunnel_names;
-     * it does not accept a tunnel ID at /cfg?action=getcfg.
-     */
-    private fun fetchConfig(key: String, tunnelIds: List<String>): Pair<String, List<TunnelInfo>> {
+    /** Documented route: resolve the ids through the tunnel list, then ask /tunnel_config for the node's config. */
+    private fun configViaApi(key: String, tunnelIds: List<String>): Pair<String, List<TunnelInfo>> {
         val all = fetchTunnels(key)
         val selected = tunnelIds.map { id ->
-            all.firstOrNull { it.id.toString() == id }
-                ?: error("找不到隧道 ID $id。请刷新隧道列表，确认密钥有效且该隧道属于当前账号。")
+            all.firstOrNull { it.id.toString() == id } ?: error("找不到隧道 ID $id，请确认该隧道属于当前账号")
         }
         val nodes = selected.map { it.node }.distinct()
-        if (nodes.size != 1 || nodes.firstOrNull().isNullOrBlank()) {
-            error("ChmlFrp 一份配置只能连接同一个节点，请只选择同一节点下的隧道。")
-        }
-        val names = selected.map { it.name }.distinct()
+        if (nodes.size != 1 || nodes.first().isBlank()) error("ChmlFrp 一份配置只能连接同一个节点，请只选择同一节点下的隧道")
         val root = api(
             "tunnel_config",
-            listOf("node" to nodes.single(), "tunnel_names" to names.joinToString(",")),
+            listOf("token" to key, "node" to nodes.single(), "tunnel_names" to selected.map { it.name }.distinct().joinToString(",")),
             key
         )
         val config = root.optString("data").trim()
-        if (config.isBlank() || config == "null") {
-            error("ChmlFrp 没有返回所选隧道的配置：${root.optString("msg")}")
-        }
+        if (config.isBlank() || config == "null") error("ChmlFrp 没有返回所选隧道的配置：${root.optString("msg")}")
         return config to selected
     }
 
+    private fun looksLikeConfig(t: String) =
+        t.contains("serverAddr") || (t.contains("server_addr") && t.contains("[common]"))
+
+    /** Route the client itself uses (`cfg?action=getcfg`), one tunnel id per request; the user key is enough. */
+    private fun configViaClientEndpoint(key: String, id: String): String {
+        val url = "$BASE/cfg?action=getcfg&id=" + java.net.URLEncoder.encode(id, "UTF-8") + "&token=" + java.net.URLEncoder.encode(key, "UTF-8")
+        fun find(v: Any?): String? = when (v) {
+            is String -> v.takeIf { looksLikeConfig(it) }
+            is JSONObject -> v.keys().asSequence().firstNotNullOfOrNull { find(v.opt(it)) }
+            is org.json.JSONArray -> (0 until v.length()).firstNotNullOfOrNull { find(v.opt(it)) }
+            else -> null
+        }
+        var lastCode = 0
+        var lastBody = ""
+        for (ua in listOf(APP_USER_AGENT, "ChmlFrp", "Go-http-client/1.1")) {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 10000; conn.readTimeout = 15000
+            conn.setRequestProperty("User-Agent", ua)
+            val code = conn.responseCode
+            val body = runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText() }.getOrNull().orEmpty().trim()
+            conn.disconnect()
+            lastCode = code; lastBody = body
+            val text = if (body.startsWith("{")) runCatching { find(JSONObject(body)) }.getOrNull()
+                else if (body.startsWith("[")) runCatching { find(org.json.JSONArray(body)) }.getOrNull()
+                else body.takeIf { looksLikeConfig(it) }
+            if (text != null) return text
+            if (code in 401..403) break
+        }
+        error("/cfg 没有返回隧道 $id 的配置（HTTP $lastCode，返回内容：${lastBody.replace(key, "****").take(160).ifBlank { "空" }}）")
+    }
+
+    private fun head(c: String, vararg names: String): String? = names.firstNotNullOfOrNull { n ->
+        Regex("(?m)^\\s*$n\\s*=\\s*\"?([^\"\\r\\n]+)\"?").find(c)?.groupValues?.get(1)?.trim()
+    }
+
+    /** Joins configs of the same node: the shared header of the first one plus every config's tunnel sections. */
+    private fun mergeConfigs(configs: List<String>): String {
+        if (configs.size == 1) return configs[0]
+        val node = head(configs[0], "serverAddr", "server_addr") to head(configs[0], "serverPort", "server_port")
+        if (configs.any { head(it, "serverAddr", "server_addr") to head(it, "serverPort", "server_port") != node }) {
+            error("ChmlFrp 一份配置只能连接同一个节点，请只选择同一节点下的隧道")
+        }
+        val out = StringBuilder(configs[0].trimEnd())
+        for (c in configs.drop(1)) {
+            val cut = if (c.contains("[[proxies]]")) c.indexOf("[[proxies]]")
+                else Regex("(?m)^\\s*\\[(?!common\\])[^\\]]+\\]").find(c)?.range?.first ?: -1
+            if (cut >= 0) out.append("\n\n").append(c.substring(cut).trimEnd())
+        }
+        return out.toString()
+    }
+
     /**
-     * ChmlFrp's official client config is INI ([common] + one section per tunnel).
-     * Keep that format intact. On Android, explicitly set DNS and enable TLS; ChmlFrp
-     * nodes commonly reject a client config with tls_enable=false.
+     * The panel hands out TOML (serverAddr, [[proxies]]) while the API docs describe INI ([common], server_addr), so
+     * the format is detected from the content and the file gets the matching extension. Either way the client gets
+     * a DNS server, because as a plain Linux Go build it cannot resolve names on Android. TLS is left as delivered.
      */
     override fun launchArgs(context: Context, key: String, ids: String): List<String> {
         val picked = ids.split(',', '，', ' ').map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (picked.isEmpty()) error("没有找到已选的隧道，请重新选择")
-        val (source, selected) = fetchConfig(key, picked)
-        if (!Regex("(?im)^\\s*\\[common]\\s*$").containsMatchIn(source) ||
-            !Regex("(?im)^\\s*server_addr\\s*=").containsMatchIn(source) ||
-            !Regex("(?im)^\\s*server_port\\s*=").containsMatchIn(source)
-        ) {
-            error("ChmlFrp 返回的配置不是有效的 frpc.ini（缺少 [common]、server_addr 或 server_port）")
+        val reasons = mutableListOf<String>()
+        var source: String? = null
+        var known: List<String> = emptyList()
+        try {
+            val (cfg, selected) = configViaApi(key, picked)
+            if (looksLikeConfig(cfg)) { source = cfg; known = selected.mapNotNull { it.address } }
+            else reasons += "tunnel_config 返回的内容不是配置"
+        } catch (e: Exception) { reasons += "tunnel_config：" + (e.message ?: e.javaClass.simpleName) }
+        if (source == null) {
+            try { source = mergeConfigs(picked.map { configViaClientEndpoint(key, it) }) }
+            catch (e: Exception) { reasons += (e.message ?: e.javaClass.simpleName) }
         }
+        val raw = source ?: error(reasons.joinToString("；").replace(key, "****"))
 
-        // Update only the common section; do not alter per-tunnel options or duplicate common blocks.
-        val common = Regex("(?ims)^\\s*\\[common]\\s*\\r?\\n(.*?)(?=^\\s*\\[[^]]+\\]\\s*$|\\z)")
-        val match = common.find(source) ?: error("ChmlFrp 配置缺少 [common] 区段")
-        var commonBody = match.groupValues[1]
-        commonBody = Regex("(?im)^(\\s*tls_enable\\s*=\\s*)false\\s*$")
-            .replace(commonBody) { "${it.groupValues[1]}true" }
-        if (!Regex("(?im)^\\s*tls_enable\\s*=").containsMatchIn(commonBody)) {
-            commonBody = "tls_enable = true\\n" + commonBody
-        }
-        if (!Regex("(?im)^\\s*dns_server\\s*=").containsMatchIn(commonBody)) {
-            commonBody = "dns_server = 223.6.6.6\\n" + commonBody
-        }
-        val text = source.replaceRange(match.range, "[common]\\n$commonBody")
+        val toml = raw.contains("serverAddr")
+        val text = if (toml) {
+            if (Regex("(?m)^\\s*dnsServer\\s*=").containsMatchIn(raw)) raw else "dnsServer = \"223.6.6.6\"\n$raw"
+        } else if (Regex("(?m)^\\s*dns_server\\s*=").containsMatchIn(raw)) raw
+        else raw.replaceFirst(Regex("(?m)^\\s*\\[common]\\s*$"), "[common]\ndns_server = 223.6.6.6")
 
-        val addresses = selected.mapNotNull { it.address }.distinct()
-        TunnelState.knownAddresses = addresses
-        val file = configFile(context)
+        if (known.isEmpty()) {
+            val host = head(raw, "serverAddr", "server_addr")
+            if (host != null) known = Regex("(?m)^\\s*(?:remotePort|remote_port)\\s*=\\s*(\\d+)").findAll(raw).map { "$host:${it.groupValues[1]}" }.toList()
+        }
+        if (known.isNotEmpty()) TunnelState.knownAddresses = known.distinct()
+        val file = configFile(context, if (toml) "toml" else "ini")
         file.writeText(text)
         return listOf("-c", file.absolutePath)
     }
 
     override fun cleanup(context: Context) {
-        runCatching { configFile(context).delete() }
+        runCatching { configFile(context, "toml").delete(); configFile(context, "ini").delete() }
     }
 
     override fun findClientUrls(): List<Pair<String, Boolean>> = listOf(
