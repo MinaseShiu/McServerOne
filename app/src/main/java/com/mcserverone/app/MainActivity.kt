@@ -410,6 +410,8 @@ private fun MCServerOneHome(
     val javaSizes = remember { androidx.compose.runtime.mutableStateMapOf<Int, Long>() }
     var javaDeleteTarget by remember { mutableStateOf<Int?>(null) }
     var javaMenuFor by remember { mutableStateOf<Int?>(null) }
+    // Global download source (Settings); pages left on 自动 follow it.
+    var globalSource by remember { mutableStateOf(DownloadSources.global(preferences)) }
     // In-app update: check (GitHub stable releases) -> download + verify -> system installer.
     var updateChecking by remember { mutableStateOf(false) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -536,7 +538,6 @@ private fun MCServerOneHome(
     var loaderMenuExpanded by remember { mutableStateOf(false) }
     // 官方/镜像/自动 (+ "custom" template). Legacy "bmclapi" becomes 镜像. 自动 follows [globalSource].
     var downloadSource by remember { mutableStateOf(preferences.getString("source", "auto").let { if (it == "custom") it else DownloadSources.normalize(it) }) }
-    var globalSource by remember { mutableStateOf(DownloadSources.global(preferences)) }
     fun resolvedCoreSource(forCore: String): String {
         if (downloadSource == "custom") return "custom"
         return when (if (DownloadSources.normalize(downloadSource) != DownloadSources.AUTO) DownloadSources.normalize(downloadSource) else globalSource) {
