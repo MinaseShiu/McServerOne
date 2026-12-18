@@ -2,7 +2,7 @@ name: Android APK
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "feat/settings-redesign"]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -16,6 +16,7 @@ permissions:
   contents: write
 
 env:
+  APK_FILE_PREFIX: MCServerOne
   CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
 
 jobs:
@@ -96,6 +97,23 @@ jobs:
           MC_SERVERONE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           MC_SERVERONE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleRelease
+      - name: Rename release APK
+        shell: bash
+        run: |
+          apk_files=(app/build/outputs/apk/release/*.apk)
+          if [ "${#apk_files[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one release APK, found ${#apk_files[@]}."
+            exit 1
+          fi
+          apk="${apk_files[0]}"
+          version_name="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | sed -n "s/^package:.*versionName='\\([^']*\\)'.*/\\1/p" | head -n 1)"
+          if [ -z "$version_name" ]; then
+            echo "::error::Unable to read APK versionName."
+            exit 1
+          fi
+          output_name="${APK_FILE_PREFIX}_v${version_name#v}.apk"
+          mv "$apk" "app/build/outputs/apk/release/$output_name"
+          echo "Release APK renamed to: $output_name"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -106,7 +124,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MC-Server-One-release-APK
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/${{ env.APK_FILE_PREFIX }}_v*.apk
           if-no-files-found: warn
           retention-days: 14
       - name: Publish GitHub Release
