@@ -2855,8 +2855,7 @@ private fun MCServerOneHome(
 
             SettingsLabel("外观")
             SettingsGroup {
-                SettingsItem(icons.Palette, "主题颜色", null, themeColorInfo.first, { selectionSheet = "appearance" }, valueDot = themeColorInfo.second)
-                SettingsItem(icons.DarkMode, "显示模式", null, themeModeLabel, { selectionSheet = "appearance" })
+                SettingsItem(icons.Palette, "主题与显示", null, "${themeColorInfo.first} · $themeModeLabel", { selectionSheet = "appearance" }, valueDot = themeColorInfo.second)
             }
             SettingsLabel("存储与运行")
             SettingsGroup {
@@ -3236,7 +3235,7 @@ private fun MCServerOneHome(
                 "build" -> "选择 Paper Build"
                 "java" -> "选择 Java 版本"
                 "javaSource" -> "Java 下载源"
-                "appearance" -> "外观"
+                "appearance" -> "主题与显示"
                 "javaManage" -> "Java 运行环境"
                 "globalSource" -> "全局下载源"
                 "downloads" -> "正在下载的实例"
