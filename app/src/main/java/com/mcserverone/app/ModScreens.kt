@@ -105,7 +105,7 @@ internal fun ModManagerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val repo = remember { ModRepository(BuildConfig.CURSEFORGE_API_KEY).also { it.downloadMode = context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE).getString("mod_source", "auto") ?: "auto" } }
+    val repo = remember { ModRepository(BuildConfig.CURSEFORGE_API_KEY).also { r -> context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE).let { r.downloadMode = DownloadSources.effective(it.getString("mod_source", "auto"), it) } } }
     val loaders = remember(core, loaderVariant) { modLoadersFor(core, loaderVariant).orEmpty() }
 
     var serverDir by remember { mutableStateOf<File?>(null) }
@@ -235,14 +235,15 @@ internal fun ModManagerScreen(
             shape = MaterialTheme.shapes.large
         )
         val modPrefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
-        var modMode by remember { mutableStateOf(modPrefs.getString("mod_source", "auto") ?: "auto") }
-        repo.downloadMode = modMode
+        var modMode by remember { mutableStateOf(DownloadSources.normalize(modPrefs.getString("mod_source", "auto"))) }
+        // 自动 follows the global choice from Settings; 官方/镜像 here wins over it.
+        repo.downloadMode = DownloadSources.effective(modMode, modPrefs)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("下载源", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            listOf("auto" to "推荐", "mirror" to "镜像", "official" to "官方").forEach { (id, label) ->
+            listOf("auto" to "自动", "mirror" to "镜像", "official" to "官方").forEach { (id, label) ->
                 androidx.compose.material3.FilterChip(
                     selected = modMode == id,
-                    onClick = { modMode = id; repo.downloadMode = id; modPrefs.edit().putString("mod_source", id).apply() },
+                    onClick = { modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs) },
                     label = { Text(label) }
                 )
             }

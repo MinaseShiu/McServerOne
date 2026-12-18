@@ -109,6 +109,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.LocalCafe
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
@@ -395,7 +405,11 @@ private fun MCServerOneHome(
     var javaRuntimeStatus by remember { mutableStateOf("正在检测 Java 环境…") }
     val javaInstallProgresses = remember { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
     val javaInstallMessages = remember { androidx.compose.runtime.mutableStateMapOf<Int, String>() }
-    var selectedJavaSource by remember { mutableStateOf(preferences.getString("java_download_source", "auto") ?: "auto") }
+    val javaInstalled = remember { androidx.compose.runtime.mutableStateMapOf<Int, Boolean>() }
+    val javaSizes = remember { androidx.compose.runtime.mutableStateMapOf<Int, Long>() }
+    var javaDeleteTarget by remember { mutableStateOf<Int?>(null) }
+    var javaMenuFor by remember { mutableStateOf<Int?>(null) }
+    var selectedJavaSource by remember { mutableStateOf(DownloadSources.normalize(preferences.getString("java_download_source", "auto"))) }
     var instanceIds by remember {
         mutableStateOf((preferences.getStringSet("instance_ids", emptySet()) ?: emptySet()).toList().sorted().also {
             preferences.edit().putStringSet("instance_ids", it.toSet()).apply()
@@ -463,7 +477,17 @@ private fun MCServerOneHome(
     var selectedLoaderVersion by remember { mutableStateOf("") }
     var isLoadingLoaderVersions by remember { mutableStateOf(false) }
     var loaderMenuExpanded by remember { mutableStateOf(false) }
-    var downloadSource by remember { mutableStateOf(preferences.getString("source", "auto") ?: "auto") }
+    // 官方/镜像/自动 (+ "custom" template). Legacy "bmclapi" becomes 镜像. 自动 follows [globalSource].
+    var downloadSource by remember { mutableStateOf(preferences.getString("source", "auto").let { if (it == "custom") it else DownloadSources.normalize(it) }) }
+    var globalSource by remember { mutableStateOf(DownloadSources.global(preferences)) }
+    fun resolvedCoreSource(forCore: String): String {
+        if (downloadSource == "custom") return "custom"
+        return when (if (DownloadSources.normalize(downloadSource) != DownloadSources.AUTO) DownloadSources.normalize(downloadSource) else globalSource) {
+            DownloadSources.OFFICIAL -> "official"
+            DownloadSources.MIRROR -> if (forCore in listOf("Vanilla", "Forge", "NeoForge")) "bmclapi" else "official"
+            else -> "auto"
+        }
+    }
     var customDownloadTemplate by remember { mutableStateOf(preferences.getString("custom_template", "") ?: "") }
     var showEulaDialog by remember { mutableStateOf(false) }
     var eulaConfirmed by remember { mutableStateOf(false) }
@@ -896,6 +920,14 @@ private fun MCServerOneHome(
             results.forEach { (major, text) ->
                 if (!javaInstallProgresses.containsKey(major)) javaInstallMessages[major] = text
             }
+            withContext(Dispatchers.IO) {
+                SUPPORTED_JAVA_VERSIONS.forEach { major ->
+                    val dir = javaRuntimeDirectory(context, major)
+                    val installed = File(dir, "bin/java").isFile
+                    javaInstalled[major] = installed
+                    javaSizes[major] = if (installed) dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+                }
+            }
             javaRuntimeStatus = ""
         } finally {
             javaDetectMutex.unlock()
@@ -906,6 +938,32 @@ private fun MCServerOneHome(
         kotlinx.coroutines.delay(1500)
         detectJavaRuntimes()
     }
+    fun startJavaInstall(major: Int) {
+        if (javaInstallProgresses.containsKey(major)) return
+        javaInstallProgresses[major] = 0f
+        javaInstallMessages[major] = "准备下载…"
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    installJavaRuntime(context, major) { value, text ->
+                        scope.launch {
+                            javaInstallProgresses[major] = value
+                            javaInstallMessages[major] = text
+                        }
+                    }
+                }
+                javaInstallMessages[major] = withContext(Dispatchers.IO) { describeJavaRuntime(context, major) }
+                status = "Java $major 运行环境安装完成。"
+                AppSnackbar.show("Java $major 安装完成")
+            } catch (error: Exception) {
+                javaInstallMessages[major] = "安装失败：${error.message ?: "未知错误"}"
+                AppSnackbar.show("Java $major 安装失败：${error.message ?: "未知错误"}")
+            } finally {
+                javaInstallProgresses.remove(major)
+                detectJavaRuntimes()
+            }
+        }
+    }
     // Re-detect in the background whenever the settings page is opened.
     LaunchedEffect(selectedTab) {
         if (selectedTab == "settings") detectJavaRuntimes()
@@ -913,22 +971,18 @@ private fun MCServerOneHome(
 
     var versionsLoadedFor by remember { mutableStateOf("") }
     // Switching the download source asks that source again, so the list always matches what can really be downloaded.
-    LaunchedEffect(core, downloadSource) {
-        if (downloadSource == "bmclapi" && core !in listOf("Vanilla", "Forge", "NeoForge")) {
-            downloadSource = "auto"
-            preferences.edit().putString("source", "auto").apply()
-        }
+    LaunchedEffect(core, downloadSource, globalSource) {
         isLoadingVersions = true
-        versionLoadMessage = "正在从" + when (downloadSource) { "bmclapi" -> " BMCLAPI 镜像"; "official" -> "官方源"; else -> "各下载源" } + "获取 $core 版本列表…"
+        versionLoadMessage = "正在从" + when (resolvedCoreSource(core)) { "bmclapi" -> " BMCLAPI（镜像）"; "official" -> "官方"; else -> "各下载源" } + "获取 $core 版本列表…"
         availableVersions = emptyList()
         paperBuilds = emptyList()
         selectedBuildId = -1
         try {
             val versions = withContext(Dispatchers.IO) {
                 when (core) {
-                    "Vanilla" -> getVanillaVersions(downloadSource)
+                    "Vanilla" -> getVanillaVersions(resolvedCoreSource(core))
                     "Paper" -> getPaperVersions()
-                    "Fabric", "Quilt", "Forge", "NeoForge", "CatServer", "Arclight" -> ServerCoreCatalog.gameVersions(core, downloadSource)
+                    "Fabric", "Quilt", "Forge", "NeoForge", "CatServer", "Arclight" -> ServerCoreCatalog.gameVersions(core, resolvedCoreSource(core))
                     else -> emptyList()
                 }
             }
@@ -949,14 +1003,14 @@ private fun MCServerOneHome(
         }
     }
 
-    LaunchedEffect(core, selectedVersion, downloadSource) {
+    LaunchedEffect(core, selectedVersion, downloadSource, globalSource) {
         if (core == "Fabric" || core == "Quilt" || core == "Forge" || core == "NeoForge" || core == "Arclight") {
             isLoadingLoaderVersions = true
             loaderVersions = emptyList()
             selectedLoaderVersion = ""
             try {
                 val versions = withContext(Dispatchers.IO) {
-                    ServerCoreCatalog.loaderVersions(core, selectedVersion, downloadSource)
+                    ServerCoreCatalog.loaderVersions(core, selectedVersion, resolvedCoreSource(core))
                 }
                 loaderVersions = versions
                 selectedLoaderVersion = (versions.firstOrNull { isStableLoaderVersion(it) } ?: versions.firstOrNull()).orEmpty()
@@ -2485,7 +2539,7 @@ private fun MCServerOneHome(
             val versionName = selectedVersion
             val loaderName = selectedLoaderVersion
             val buildId = selectedBuildId
-            val source = downloadSource
+            val source = resolvedCoreSource(coreName)
             val template = customDownloadTemplate
             downloads[target] = InstallProgress(0f, "正在查询 $coreName 版本并下载……", versionName)
             scope.launch {
@@ -2711,7 +2765,8 @@ private fun MCServerOneHome(
 
                 Text("下载源", fontWeight = FontWeight.Medium)
                 OutlinedButton(onClick = { selectionSheet = "source" }, enabled = !targetDownloading, modifier = Modifier.fillMaxWidth()) {
-                    Text("当前下载源：" + when (downloadSource) { "bmclapi" -> "BMCLAPI 镜像"; "custom" -> "自定义下载地址模板"; "official" -> "官方源"; else -> "自动选择（推荐）" })
+                    Text("当前下载源：" + when (downloadSource) { "custom" -> "自定义下载地址模板"; else -> DownloadSources.label(downloadSource) } +
+                        if (downloadSource == DownloadSources.AUTO) "（跟随全局：${DownloadSources.label(globalSource).removeSuffix("（推荐）")}）" else "")
                     Spacer(Modifier.weight(1f))
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择下载源")
                 }
@@ -2732,16 +2787,17 @@ private fun MCServerOneHome(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                if (downloadSource == "bmclapi" && (core == "Vanilla" || core == "Forge" || core == "NeoForge")) {
+                val resolvedNow = resolvedCoreSource(core)
+                if (resolvedNow == "bmclapi") {
                     Text(
-                        if (core == "Vanilla") "版本信息仍由 Mojang 提供，服务端文件通过 BMCLAPI 获取。" else "安装器通过 BMCLAPI 镜像下载；安装器自身下载依赖时仍访问官方源。",
+                        if (core == "Vanilla") "版本信息仍由 Mojang 提供，服务端文件通过 BMCLAPI（镜像）获取。" else "安装器通过 BMCLAPI（镜像）下载；安装器自身下载依赖时仍访问官方。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (downloadSource == "auto") {
+                if (resolvedNow == "auto" || (globalSource == DownloadSources.MIRROR && downloadSource == DownloadSources.AUTO && core !in listOf("Vanilla", "Forge", "NeoForge"))) {
                     Text(
-                        if (core in listOf("Vanilla", "Forge", "NeoForge")) "下载前会测试官方源和 BMCLAPI 镜像的速度，自动使用更快的一个。" else "$core 只有官方来源，自动选择即使用官方源。",
+                        if (core in listOf("Vanilla", "Forge", "NeoForge")) "下载前会测试官方和 BMCLAPI（镜像）的速度，自动使用更快的一个。" else "$core 只有官方来源，没有镜像，将使用官方下载。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2775,77 +2831,61 @@ private fun MCServerOneHome(
         if (tab == "settings") {
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("应用设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text("外观", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text("主题颜色", style = MaterialTheme.typography.bodyMedium)
-                    val colorOptions = listOf(
-                        "blue" to ("蓝色" to Color(0xFF3569B8)),
-                        "green" to ("绿色" to Color(0xFF24B86B)),
-                        "purple" to ("紫色" to Color(0xFF7656A8)),
-                        "red" to ("红色" to Color(0xFFBA3B42)),
-                        "orange" to ("橙色" to Color(0xFFB66A22)),
-                        "teal" to ("青色" to Color(0xFF168477))
-                    )
-                    colorOptions.chunked(3).forEach { rowOptions ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            rowOptions.forEach { (key, option) ->
-                                Row(
-                                    modifier = Modifier.weight(1f).clickable { onThemeColorChange(key) }.padding(vertical = 6.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                                ) {
-                                    RadioButton(selected = themeColor == key, onClick = { onThemeColorChange(key) })
-                                    androidx.compose.material3.Surface(
-                                        modifier = Modifier.height(18.dp).weight(1f),
-                                        color = option.second,
-                                        shape = MaterialTheme.shapes.small
-                                    ) {}
-                                    Text(option.first, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp))
-                                }
-                            }
-                            repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                    Text("显示模式", style = MaterialTheme.typography.bodyMedium)
-                    listOf("light" to "浅色模式", "dark" to "深色模式", "system" to "跟随系统").forEach { (key, label) ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clickable { onThemeModeChange(key) }.padding(vertical = 2.dp),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = themeMode == key, onClick = { onThemeModeChange(key) })
-                            Text(label)
-                        }
-                    }
-                    androidx.compose.material3.HorizontalDivider()
-                    Text("存储位置", style = MaterialTheme.typography.titleSmall)
-                    Text(if (isReady) "已选择服务器数据目录" else "尚未选择服务器数据目录", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) { Text(if (isReady) "更改存储位置" else "选择存储位置") }
-                    androidx.compose.material3.HorizontalDivider()
-                    Text("后台保活", style = MaterialTheme.typography.titleSmall)
-                    val powerManager = remember { context.getSystemService(android.os.PowerManager::class.java) }
-                    var overlayOn by remember { mutableStateOf(preferences.getBoolean(KeepAliveOverlay.PREF, false)) }
-                    var overlayGranted by remember { mutableStateOf(KeepAliveOverlay.canDraw(context)) }
-                    // The permission is granted on another screen; poll while this page is showing.
-                    LaunchedEffect(Unit) { while (true) { overlayGranted = KeepAliveOverlay.canDraw(context); if (overlayOn && overlayGranted && ServerRuntimeState.isOnline) KeepAliveOverlay.show(context); kotlinx.coroutines.delay(1000) } }
-                    val unrestricted = BackgroundAccess.isUnrestricted(context)
-                    Text(
-                        "电池优化：" + (if (unrestricted) "已允许后台无限制运行" else "未设置（后台可能被冻结）") +
-                            if (powerManager?.isPowerSaveMode == true) "\n当前处于省电模式：后台网络可能被系统限制。" else "",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (!unrestricted) OutlinedButton(onClick = { BackgroundAccess.requestUnrestricted(context) }, modifier = Modifier.fillMaxWidth()) { Text("允许后台无限制运行") }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("悬浮窗保活", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "服务器运行时放一个看不见的 1 像素悬浮窗，防止省电模式下后台玩家连不上或超时。" +
-                                    if (overlayOn && !overlayGranted) "\n还需要授予“显示在其他应用上层”权限。" else "",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+
+            val themeColorOptions = listOf(
+                "blue" to ("蓝色" to Color(0xFF3569B8)),
+                "green" to ("绿色" to Color(0xFF24B86B)),
+                "purple" to ("紫色" to Color(0xFF7656A8)),
+                "red" to ("红色" to Color(0xFFBA3B42)),
+                "orange" to ("橙色" to Color(0xFFB66A22)),
+                "teal" to ("青色" to Color(0xFF168477))
+            )
+            val themeColorInfo = themeColorOptions.firstOrNull { it.first == themeColor }?.second ?: themeColorOptions.first().second
+            val themeModeLabel = mapOf("light" to "浅色", "dark" to "深色", "system" to "跟随系统")[themeMode] ?: "浅色"
+            val powerManager = remember { context.getSystemService(android.os.PowerManager::class.java) }
+            var overlayOn by remember { mutableStateOf(preferences.getBoolean(KeepAliveOverlay.PREF, false)) }
+            var overlayGranted by remember { mutableStateOf(KeepAliveOverlay.canDraw(context)) }
+            // The permission is granted on another screen; poll while this page is showing.
+            LaunchedEffect(Unit) { while (true) { overlayGranted = KeepAliveOverlay.canDraw(context); if (overlayOn && overlayGranted && ServerRuntimeState.isOnline) KeepAliveOverlay.show(context); kotlinx.coroutines.delay(1000) } }
+            val unrestricted = BackgroundAccess.isUnrestricted(context)
+            val installedJava = SUPPORTED_JAVA_VERSIONS.filter { javaInstalled[it] == true }
+            val icons = Icons.Filled
+
+            SettingsLabel("外观")
+            SettingsGroup {
+                SettingsItem(icons.Palette, "主题颜色", null, themeColorInfo.first, { selectionSheet = "appearance" }, valueDot = themeColorInfo.second)
+                SettingsItem(icons.DarkMode, "显示模式", null, themeModeLabel, { selectionSheet = "appearance" })
+            }
+            SettingsLabel("存储与运行")
+            SettingsGroup {
+                SettingsItem(icons.Folder, "存储位置", if (isReady) "已选择服务器数据目录" else "尚未选择服务器数据目录", if (isReady) "更改" else "选择", { openStoragePicker() })
+                SettingsItem(
+                    icons.LocalCafe, "Java 运行环境",
+                    if (installedJava.isEmpty()) "尚未安装" else "已安装 " + installedJava.joinToString(" · ") { "Java $it" },
+                    "管理", { selectionSheet = "javaManage" }
+                )
+                SettingsItem(
+                    icons.Download, "下载来源", "核心 · 模组 · Java",
+                    DownloadSources.label(globalSource).removeSuffix("（推荐）"), { selectionSheet = "globalSource" }
+                )
+            }
+            SettingsLabel("后台保活")
+            SettingsGroup {
+                SettingsItem(
+                    icons.BatteryChargingFull, "电池优化",
+                    (if (unrestricted) "已允许后台无限制运行" else "未设置，后台可能被冻结") +
+                        if (powerManager?.isPowerSaveMode == true) "\n当前处于省电模式：后台网络可能被系统限制" else "",
+                    if (unrestricted) null else "去允许",
+                    if (unrestricted) null else ({ BackgroundAccess.requestUnrestricted(context) })
+                )
+                SettingsItem(
+                    icons.PictureInPictureAlt, "悬浮窗保活",
+                    "服务器运行时放一个看不见的 1 像素悬浮窗，防止省电模式下后台断连" +
+                        if (overlayOn && !overlayGranted) "\n还需要授予“显示在其他应用上层”权限" else "",
+                    null, null,
+                    trailing = {
                         androidx.compose.material3.Switch(checked = overlayOn, onCheckedChange = {
                             overlayOn = it
                             preferences.edit().putBoolean(KeepAliveOverlay.PREF, it).apply()
@@ -2854,108 +2894,39 @@ private fun MCServerOneHome(
                             if (!it) KeepAliveOverlay.hide(context)
                         })
                     }
-                    androidx.compose.material3.HorizontalDivider()
-                    Text("Java 运行环境（Android ARM64）", style = MaterialTheme.typography.titleSmall)
-                    Text("Java 下载来源", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    val javaSourceLabels = mapOf(
-                        "auto" to "自动选择（推荐）",
-                        "official" to "官方 GitHub",
-                        "ghproxy" to "GH-Proxy 镜像",
-                        "ghproxy-com" to "GH-Proxy.com 镜像",
-                        "ghproxy-net" to "ghproxy.net 镜像"
-                    )
-                    OutlinedButton(
-                        onClick = { selectionSheet = "javaSource" },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(javaSourceLabels[selectedJavaSource] ?: "自动选择（推荐）")
-                        Spacer(Modifier.weight(1f))
-                        androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择 Java 下载源")
+                )
+            }
+            SettingsLabel("关于")
+            SettingsGroup {
+                SettingsItem(icons.Info, "MC Server One", "${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）· 面向 Android ARM64 的 Minecraft Java 服务端管理工具", null, null)
+                SettingsItem(icons.Link, "项目地址", "github.com/MinaseShiu/McServerOne", null, {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/MinaseShiu/McServerOne")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
-                    Text(
-                        "自动选择会依次尝试镜像，最后回退到官方 GitHub。所有来源下载完成后都会执行 SHA-256 校验。",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    SUPPORTED_JAVA_VERSIONS.forEach { major ->
-                        val running = javaInstallProgresses.containsKey(major)
-                        val message = javaInstallMessages[major] ?: "正在检测 Java $major…"
-                        Surface(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Java $major", fontWeight = FontWeight.Medium)
-                                    Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Button(
-                                    onClick = {
-                                        if (javaInstallProgresses.containsKey(major)) return@Button
-                                        javaInstallProgresses[major] = 0f
-                                        javaInstallMessages[major] = "准备下载…"
-                                        scope.launch {
-                                            try {
-                                                withContext(Dispatchers.IO) {
-                                                    installJavaRuntime(context, major) { value, text ->
-                                                        scope.launch {
-                                                            javaInstallProgresses[major] = value
-                                                            javaInstallMessages[major] = text
-                                                        }
-                                                    }
-                                                }
-                                                javaInstallMessages[major] = withContext(Dispatchers.IO) {
-                                                    describeJavaRuntime(context, major)
-                                                }
-                                                status = "Java $major 运行环境安装完成。"
-                                            } catch (error: Exception) {
-                                                javaInstallMessages[major] = "安装失败：${error.message ?: "未知错误"}"
-                                            } finally {
-                                                javaInstallProgresses.remove(major)
-                                            }
-                                        }
-                                    },
-                                    enabled = !running && Build.VERSION.SDK_INT >= 29
-                                ) { Text(if (running) "下载中" else "下载 / 重装") }
-                            }
-                            if (running) {
-                                LinearProgressIndicator(
-                                    progress = { javaInstallProgresses[major] ?: 0f },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                        }
-                    }
-                    Text(
-                        "Java 8：Minecraft 1.16.5 及更早版本；Java 17：1.17–1.20.4；Java 21：1.20.5–1.21.x；Java 25：26.1 及更新版本。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    androidx.compose.material3.HorizontalDivider()
-                    Text("关于 MC Server One", style = MaterialTheme.typography.titleSmall)
-                    Text("面向 Android ARM64 的 Minecraft Java 服务端管理工具。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("应用版本：${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/MinaseShiu/McServerOne")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
-                    }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text("项目地址：", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("github.com/MinaseShiu/McServerOne", color = MaterialTheme.colorScheme.primary)
-                    }
-                    Text("当前支持 Vanilla、Paper、Fabric、Forge、NeoForge、Quilt、CatServer 和 Arclight 的服务端安装。Quilt 使用官方安装器，CatServer、Arclight 版本以官方 Releases 附件为准。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                })
             }
                 Spacer(Modifier.height(8.dp))
                 Text("MC Server One · Android Edition · $appVersionLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        javaDeleteTarget?.let { major ->
+            AlertDialog(
+                onDismissRequest = { javaDeleteTarget = null },
+                title = { Text("删除 Java $major？") },
+                text = { Text("将删除已下载的 Java $major 运行环境（约 ${formatSize(javaSizes[major] ?: 0L)}）。使用它的服务器需要重新下载后才能启动。") },
+                confirmButton = {
+                    Button(onClick = {
+                        javaDeleteTarget = null
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { javaRuntimeDirectory(context, major).deleteRecursively() }
+                            javaInstallMessages[major] = "尚未安装"
+                            AppSnackbar.show(if (ok) "已删除 Java $major" else "Java $major 未能完全删除")
+                            detectJavaRuntimes()
+                        }
+                    }) { Text("删除") }
+                },
+                dismissButton = { TextButton(onClick = { javaDeleteTarget = null }) { Text("取消") } }
+            )
         }
         if (createInstanceDialog) {
             AlertDialog(
@@ -3257,13 +3228,17 @@ private fun MCServerOneHome(
     run {
         BottomSelectionSheet(
             visible = selectionSheet.isNotEmpty(),
+            subtitle = if (sheetKey == "javaManage") "已占用 " + formatSize(javaSizes.values.sum()) else if (sheetKey == "globalSource") "对核心、模组、Java 生效。下载页里另选官方或镜像时，以下载页为准。" else null,
             title = when (sheetKey) {
                 "core" -> "选择服务端核心"
                 "version" -> "选择 Minecraft 版本"
                 "loader" -> if (core == "Forge" || core == "NeoForge") "选择 $core 版本" else "选择加载器版本"
                 "build" -> "选择 Paper Build"
                 "java" -> "选择 Java 版本"
-                "javaSource" -> "选择 Java 下载源"
+                "javaSource" -> "Java 下载源"
+                "appearance" -> "外观"
+                "javaManage" -> "Java 运行环境"
+                "globalSource" -> "全局下载源"
                 "downloads" -> "正在下载的实例"
                 else -> "选择下载源"
             },
@@ -3327,7 +3302,128 @@ private fun MCServerOneHome(
                 }
             }
         ) {
-            if (sheetKey == "downloads") {
+            if (sheetKey == "appearance") {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("显示模式", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("light" to "浅色", "dark" to "深色", "system" to "跟随系统").forEach { (key, label) ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = themeMode == key,
+                                    onClick = { onThemeModeChange(key) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        Text("主题颜色", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                        val swatches = listOf(
+                            "blue" to Color(0xFF3569B8), "green" to Color(0xFF24B86B), "purple" to Color(0xFF7656A8),
+                            "red" to Color(0xFFBA3B42), "orange" to Color(0xFFB66A22), "teal" to Color(0xFF168477)
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            swatches.forEach { (key, color) ->
+                                Box(
+                                    Modifier.size(46.dp).clip(androidx.compose.foundation.shape.CircleShape).background(color).clickable { onThemeColorChange(key) },
+                                    contentAlignment = androidx.compose.ui.Alignment.Center
+                                ) {
+                                    if (themeColor == key) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前主题色", tint = Color.White)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (sheetKey == "javaManage") {
+                val needMajor = versionFor(selectedInstanceId)?.takeIf { it.isNotBlank() }?.let { recommendedJavaMajor(it) }
+                if (needMajor != null && javaInstalled[needMajor] != true) {
+                    item {
+                        Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                            Text("当前服务器需要 Java $needMajor，尚未安装", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                        }
+                    }
+                }
+                items(SUPPORTED_JAVA_VERSIONS, key = { it }) { major ->
+                    val running = javaInstallProgresses.containsKey(major)
+                    val installed = javaInstalled[major] == true
+                    val range = when (major) { 8 -> "1.16.5 及更早"; 17 -> "1.17 – 1.20.4"; 21 -> "1.20.5 – 1.21.x"; else -> "26.1 及更新" }
+                    Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Surface(
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                                    color = if (installed) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                                        Text("$major", fontWeight = FontWeight.ExtraBold, color = if (installed) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("Java $major", fontWeight = FontWeight.SemiBold)
+                                        if (major == needMajor) Text("推荐", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    Text(
+                                        range + if (installed) " · 占用 ${formatSize(javaSizes[major] ?: 0L)}" else "",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                when {
+                                    running -> Text("${((javaInstallProgresses[major] ?: 0f) * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                                    installed -> {
+                                        Text("已安装", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                        Box {
+                                            IconButton(onClick = { javaMenuFor = major }) {
+                                                androidx.compose.material3.Icon(Icons.Filled.MoreVert, contentDescription = "Java $major 更多操作")
+                                            }
+                                            androidx.compose.material3.DropdownMenu(expanded = javaMenuFor == major, onDismissRequest = { javaMenuFor = null }) {
+                                                androidx.compose.material3.DropdownMenuItem(
+                                                    text = { Text("重新下载") },
+                                                    enabled = Build.VERSION.SDK_INT >= 29 && !ServerRuntimeState.running,
+                                                    onClick = { javaMenuFor = null; startJavaInstall(major) }
+                                                )
+                                                androidx.compose.material3.DropdownMenuItem(
+                                                    text = { Text("删除") },
+                                                    enabled = !ServerRuntimeState.running,
+                                                    onClick = { javaMenuFor = null; javaDeleteTarget = major }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    else -> OutlinedButton(onClick = { startJavaInstall(major) }, enabled = Build.VERSION.SDK_INT >= 29) { Text("下载") }
+                                }
+                            }
+                            if (running) {
+                                LinearProgressIndicator(progress = { javaInstallProgresses[major] ?: 0f }, modifier = Modifier.fillMaxWidth())
+                                Text(javaInstallMessages[major].orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else if (!installed) {
+                                val msg = javaInstallMessages[major].orEmpty()
+                                if (msg.startsWith("安装失败")) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { selectionSheet = "javaSource" },
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), shape = MaterialTheme.shapes.medium
+                        ) {
+                            Row(Modifier.padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("下载来源", Modifier.weight(1f))
+                                Text(
+                                    DownloadSources.label(selectedJavaSource).removeSuffix("（推荐）") +
+                                        if (selectedJavaSource == DownloadSources.AUTO) "（跟随全局：${DownloadSources.label(globalSource).removeSuffix("（推荐）")}）" else "",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium
+                                )
+                                androidx.compose.material3.Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (Build.VERSION.SDK_INT < 29) Text("Java 运行环境需要 Android 10 及以上。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Text("所有来源下载完成后都会校验 SHA-256。不用的版本可以在“⋯”里删除来腾出空间。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else if (sheetKey == "downloads") {
                 items(downloads.keys.sorted(), key = { it }) { dlId ->
                     val dl = downloads[dlId]
                     Surface(
@@ -3372,7 +3468,6 @@ private fun MCServerOneHome(
             } else {
                     val choices = when (sheetKey) {
                         "core" -> listOf("Vanilla", "Paper", "Fabric", "Forge", "NeoForge", "Quilt", "CatServer", "Arclight")
-                        "javaSource" -> listOf("自动选择（推荐）", "官方 GitHub", "GH-Proxy 镜像", "GH-Proxy.com 镜像", "ghproxy.net 镜像")
                         "loader" -> loaderVersions.filter { (showPreLoaders || isStableLoaderVersion(it)) && (loaderQuery.isBlank() || it.contains(loaderQuery, ignoreCase = true)) }
                         "build" -> paperBuilds.filter {
                             buildSearch.isBlank() || it.id.toString().contains(buildSearch.trim(), ignoreCase = true) ||
@@ -3381,10 +3476,18 @@ private fun MCServerOneHome(
                         "java" -> SUPPORTED_JAVA_VERSIONS.map { major ->
                             "Java $major" + if (versionFor(configInstanceId)?.isNotBlank() == true && major == recommendedJavaMajor(versionFor(configInstanceId))) "（推荐）" else ""
                         }
-                        else -> if (core in listOf("Vanilla", "Forge", "NeoForge")) listOf("自动选择（推荐）", "官方源", "BMCLAPI 镜像", "自定义下载地址模板") else listOf("自动选择（推荐）", "官方源", "自定义下载地址模板")
+                        "globalSource" -> listOf("自动（推荐）", "官方", "镜像")
+                        "javaSource" -> listOf("自动（推荐）", "官方", "镜像")
+                        else -> if (core in listOf("Vanilla", "Forge", "NeoForge")) listOf("自动（推荐）", "官方", "镜像", "自定义下载地址模板") else listOf("自动（推荐）", "官方", "自定义下载地址模板")
                     }
                     if ((sheetKey == "loader" || sheetKey == "build") && choices.isEmpty()) {
                         item { Text("没有找到匹配项，请更换搜索内容。", color = MaterialTheme.colorScheme.error) }
+                    }
+                    fun isCurrentSource(choice: String): Boolean = when (sheetKey) {
+                        "source" -> sourceKeyOf(choice) == downloadSource
+                        "javaSource" -> sourceKeyOf(choice) == DownloadSources.normalize(selectedJavaSource)
+                        "globalSource" -> sourceKeyOf(choice) == globalSource
+                        else -> false
                     }
                     items(choices) { choice ->
                         val disabled = false
@@ -3393,14 +3496,12 @@ private fun MCServerOneHome(
                                 when (sheetKey) {
                                     "core" -> core = choice
                                     "javaSource" -> {
-                                        selectedJavaSource = when {
-                                            choice.startsWith("官方") -> "official"
-                                            choice.startsWith("GH-Proxy.com") -> "ghproxy-com"
-                                            choice.startsWith("ghproxy.net") -> "ghproxy-net"
-                                            choice.startsWith("GH-Proxy") -> "ghproxy"
-                                            else -> "auto"
-                                        }
+                                        selectedJavaSource = sourceKeyOf(choice)
                                         preferences.edit().putString("java_download_source", selectedJavaSource).apply()
+                                    }
+                                    "globalSource" -> {
+                                        globalSource = sourceKeyOf(choice)
+                                        preferences.edit().putString(DownloadSources.GLOBAL_PREF, globalSource).apply()
                                     }
                                     "java" -> Regex("Java (\\d+)").find(choice)?.groupValues?.get(1)?.toIntOrNull()?.let { major ->
                                         configuredJavaMajor = major
@@ -3409,26 +3510,13 @@ private fun MCServerOneHome(
                                     "loader" -> selectedLoaderVersion = choice
                                     "build" -> selectedBuildId = Regex("Build (\\d+)").find(choice)?.groupValues?.get(1)?.toIntOrNull() ?: -1
                                     "source" -> {
-                                        downloadSource = when {
-                                            choice.startsWith("BMCLAPI") -> "bmclapi"
-                                            choice.startsWith("自定义") -> "custom"
-                                            choice.startsWith("官方") -> "official"
-                                            else -> "auto"
-                                        }
+                                        downloadSource = sourceKeyOf(choice)
                                         preferences.edit().putString("source", downloadSource).apply()
                                     }
                                 }
-                                selectionSheet = ""
+                                selectionSheet = if (sheetKey == "javaSource") "javaManage" else ""
                             },
-                            color = if (
-                                sheetKey == "javaSource" && (
-                                    (choice.startsWith("官方") && selectedJavaSource == "official") ||
-                                    (choice.startsWith("GH-Proxy.com") && selectedJavaSource == "ghproxy-com") ||
-                                    (choice.startsWith("ghproxy.net") && selectedJavaSource == "ghproxy-net") ||
-                                    (choice.startsWith("GH-Proxy 镜像") && selectedJavaSource == "ghproxy") ||
-                                    (choice.startsWith("自动") && selectedJavaSource == "auto")
-                                )
-                            ) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (isCurrentSource(choice)) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             shape = MaterialTheme.shapes.medium
                         ) {
                             Row(
@@ -3439,13 +3527,7 @@ private fun MCServerOneHome(
                                 if (sheetKey == "core") {
                                     CoreIcon(choice, size = 36)
                                 }
-                                if (sheetKey == "javaSource" && (
-                                    (choice.startsWith("官方") && selectedJavaSource == "official") ||
-                                    (choice.startsWith("GH-Proxy.com") && selectedJavaSource == "ghproxy-com") ||
-                                    (choice.startsWith("ghproxy.net") && selectedJavaSource == "ghproxy-net") ||
-                                    (choice.startsWith("GH-Proxy 镜像") && selectedJavaSource == "ghproxy") ||
-                                    (choice.startsWith("自动") && selectedJavaSource == "auto")
-                                )) {
+                                if (isCurrentSource(choice)) {
                                     androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = "当前下载源", tint = MaterialTheme.colorScheme.primary)
                                 }
                                 if (sheetKey == "core") {
@@ -3471,6 +3553,17 @@ private fun MCServerOneHome(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+                                } else if (sheetKey in listOf("source", "javaSource", "globalSource")) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(choice, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+                                        val note = when (sourceKeyOf(choice)) {
+                                            "official" -> "直连官方服务器（Mojang / GitHub / Modrinth 等）"
+                                            "mirror" -> "BMCLAPI、GH-Proxy、MCIM 等镜像，国内通常更快"
+                                            "custom" -> "按你填写的地址模板下载"
+                                            else -> if (sheetKey == "globalSource") "优先镜像，失败时回退官方；下载页另选时以下载页为准" else "跟随设置里的全局选择"
+                                        }
+                                        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 } else {
                                     Text(
@@ -3703,7 +3796,8 @@ private suspend fun downloadSelectedServer(
             else -> throw IOException("$selectedCore 安装器执行引擎尚未接入")
         }
     }
-    onProgress(0f, "已找到 " + info.versionLabel + "，正在下载……")
+    val sourceTag = when (source) { "bmclapi" -> "（镜像）"; "custom" -> "（自定义）"; "official" -> "（官方）"; else -> "" }
+    onProgress(0f, "已找到 " + info.versionLabel + "，正在下载" + sourceTag + "……")
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问所选文件夹")
     val appFolder = getOrCreateDirectory(root, "MC Server One")
     val serversFolder = getOrCreateDirectory(appFolder, "servers")
@@ -4610,3 +4704,68 @@ internal fun isStableMcVersion(version: String): Boolean = Regex("^\\d+\\.\\d+(\
 
 internal fun isStableLoaderVersion(version: String): Boolean =
     !Regex("(alpha|beta|rc|pre|snapshot|dev|nightly)", RegexOption.IGNORE_CASE).containsMatchIn(version)
+
+/** Maps a picker label ("自动（推荐）", "官方", "镜像", "自定义下载地址模板") to its stored key. */
+private fun sourceKeyOf(choice: String): String = when {
+    choice.startsWith("官方") -> DownloadSources.OFFICIAL
+    choice.startsWith("镜像") -> DownloadSources.MIRROR
+    choice.startsWith("自定义") -> "custom"
+    else -> DownloadSources.AUTO
+}
+
+internal fun formatSize(bytes: Long): String = when {
+    bytes >= 1L shl 30 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1024.0 * 1024 * 1024))
+    bytes >= 1L shl 20 -> "${bytes / (1024 * 1024)} MB"
+    bytes > 0 -> "${maxOf(1L, bytes / 1024)} KB"
+    else -> "0 MB"
+}
+
+@Composable
+private fun SettingsLabel(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 2.dp)
+    )
+}
+
+@Composable
+private fun SettingsGroup(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) { Column(content = content) }
+}
+
+/** One row of the settings list: icon, title + grey caption, and either a value with a chevron or a custom trailing control. */
+@Composable
+private fun SettingsItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String?,
+    value: String?,
+    onClick: (() -> Unit)?,
+    valueDot: Color? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Row(
+        Modifier.fillMaxWidth().let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f), modifier = Modifier.size(34.dp)) {
+            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                androidx.compose.material3.Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (trailing != null) trailing()
+        else if (value != null || onClick != null) {
+            if (valueDot != null) Box(Modifier.size(14.dp).clip(androidx.compose.foundation.shape.CircleShape).background(valueDot))
+            if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (onClick != null) androidx.compose.material3.Icon(
+                Icons.Filled.ChevronRight, contentDescription = null,
+                modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

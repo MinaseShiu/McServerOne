@@ -189,18 +189,17 @@ internal suspend fun installJavaRuntime(
     val staging = File(runtimeParent, "java$major-staging")
     val installed = javaRuntimeDirectory(context, major)
     val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
-    val selectedSource = preferences.getString("java_download_source", "auto") ?: "auto"
+    val selectedSource = DownloadSources.effective(preferences.getString("java_download_source", "auto"), preferences)
+    val mirrorSources = listOf(
+        DownloadSources.tagged("GH-Proxy", true) to "https://gh-proxy.org/${spec.url}",
+        DownloadSources.tagged("GH-Proxy.com", true) to "https://gh-proxy.com/${spec.url}",
+        DownloadSources.tagged("ghproxy.net", true) to "https://ghproxy.net/${spec.url}"
+    )
+    val officialSource = DownloadSources.tagged("GitHub", false) to spec.url
     val sources = when (selectedSource) {
-        "official" -> listOf("官方 GitHub" to spec.url)
-        "ghproxy" -> listOf("GH-Proxy 镜像" to "https://gh-proxy.org/${spec.url}")
-        "ghproxy-com" -> listOf("GH-Proxy.com 镜像" to "https://gh-proxy.com/${spec.url}")
-        "ghproxy-net" -> listOf("ghproxy.net 镜像" to "https://ghproxy.net/${spec.url}")
-        else -> listOf(
-            "GH-Proxy 镜像" to "https://gh-proxy.org/${spec.url}",
-            "GH-Proxy.com 镜像" to "https://gh-proxy.com/${spec.url}",
-            "ghproxy.net 镜像" to "https://ghproxy.net/${spec.url}",
-            "官方 GitHub" to spec.url
-        )
+        DownloadSources.OFFICIAL -> listOf(officialSource)
+        DownloadSources.MIRROR -> mirrorSources
+        else -> mirrorSources + officialSource
     }
     val failures = mutableListOf<String>()
     var downloadedFrom: String? = null

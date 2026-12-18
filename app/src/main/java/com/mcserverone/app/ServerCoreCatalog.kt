@@ -431,15 +431,15 @@ internal object ServerCoreCatalog {
                 "official" to "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json",
                 "bmclapi" to "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json"
             )
-            else -> return SourceChoice("official", "官方源")
+            else -> return SourceChoice("official", "官方")
         }
         val results = java.util.concurrent.ConcurrentHashMap<String, Long>()
         val threads = candidates.map { (key, address) ->
             Thread { probeSpeed(address)?.let { results[key] = it } }.also { it.start() }
         }
         threads.forEach { it.join(12000) }
-        val best = results.maxByOrNull { it.value } ?: return SourceChoice("official", "官方源（测速均失败）")
-        val label = (if (best.key == "bmclapi") "BMCLAPI 镜像" else "官方源") + "（约 ${best.value / 1024} KB/s）"
+        val best = results.maxByOrNull { it.value } ?: return SourceChoice("official", "官方（测速均失败）")
+        val label = (if (best.key == "bmclapi") DownloadSources.tagged("BMCLAPI", true) else "官方") + "（约 ${best.value / 1024} KB/s）"
         return SourceChoice(best.key, label)
     }
 
