@@ -110,6 +110,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LocalCafe
@@ -409,6 +410,62 @@ private fun MCServerOneHome(
     val javaSizes = remember { androidx.compose.runtime.mutableStateMapOf<Int, Long>() }
     var javaDeleteTarget by remember { mutableStateOf<Int?>(null) }
     var javaMenuFor by remember { mutableStateOf<Int?>(null) }
+    // In-app update: check (GitHub stable releases) -> download + verify -> system installer.
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateDialog by remember { mutableStateOf(false) }
+    var updateNote by remember { mutableStateOf("") }
+    var updateProgress by remember { mutableStateOf<Float?>(null) }
+    var updateProgressText by remember { mutableStateOf("") }
+    var updateFile by remember { mutableStateOf<File?>(null) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    fun checkForUpdate() {
+        if (updateChecking || updateProgress != null) return
+        updateChecking = true
+        updateNote = "正在检查更新…"
+        scope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) { UpdateManager.checkLatest(BuildConfig.VERSION_NAME, globalSource) }
+                if (found == null) {
+                    updateInfo = null
+                    updateNote = "已是最新正式版"
+                    AppSnackbar.show("已是最新正式版")
+                } else {
+                    if (updateInfo?.tag != found.tag) { updateFile = null; updateError = null }
+                    updateInfo = found
+                    updateNote = "发现新版本 ${found.tag}"
+                    updateDialog = true
+                }
+            } catch (error: Exception) {
+                updateNote = "检查失败：${error.message ?: "未知错误"}"
+                AppSnackbar.show(updateNote)
+            } finally {
+                updateChecking = false
+            }
+        }
+    }
+    fun startUpdateDownload() {
+        val info = updateInfo ?: return
+        if (updateProgress != null) return
+        updateError = null
+        updateProgress = 0f
+        updateProgressText = "准备下载…"
+        scope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    UpdateManager.download(context, info, globalSource) { value, text ->
+                        scope.launch { updateProgress = value; updateProgressText = text }
+                    }
+                }
+                updateFile = file
+                updateProgressText = "已下载并通过校验，可以安装"
+            } catch (error: Exception) {
+                updateError = error.message ?: "下载失败"
+            } finally {
+                updateProgress = null
+            }
+        }
+    }
     var selectedJavaSource by remember { mutableStateOf(DownloadSources.normalize(preferences.getString("java_download_source", "auto"))) }
     var instanceIds by remember {
         mutableStateOf((preferences.getStringSet("instance_ids", emptySet()) ?: emptySet()).toList().sorted().also {
@@ -2898,6 +2955,12 @@ private fun MCServerOneHome(
             SettingsLabel("关于")
             SettingsGroup {
                 SettingsItem(icons.Info, "MC Server One", "${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）· 面向 Android ARM64 的 Minecraft Java 服务端管理工具", null, null)
+                SettingsItem(
+                    icons.SystemUpdate, "检查更新",
+                    updateNote.ifBlank { "仅检查比当前版本更新的正式版" },
+                    if (updateChecking) "检查中…" else "检查",
+                    { if (updateInfo != null) updateDialog = true else checkForUpdate() }
+                )
                 SettingsItem(icons.Link, "项目地址", "github.com/MinaseShiu/McServerOne", null, {
                     runCatching {
                         context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/MinaseShiu/McServerOne")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -2907,6 +2970,65 @@ private fun MCServerOneHome(
                 Spacer(Modifier.height(8.dp))
                 Text("MC Server One · Android Edition · $appVersionLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        val pendingUpdate = updateInfo
+        if (updateDialog && pendingUpdate != null) {
+            AlertDialog(
+                onDismissRequest = { if (updateProgress == null) updateDialog = false },
+                title = { Text("发现新版本 ${pendingUpdate.tag}") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("当前版本 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (pendingUpdate.notes.isNotBlank()) {
+                            Text(
+                                pendingUpdate.notes.replace(Regex("(?m)^#+\\s*"), "").replace("**", "").take(1200),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        updateProgress?.let { value ->
+                            LinearProgressIndicator(progress = { value }, modifier = Modifier.fillMaxWidth())
+                        }
+                        if (updateProgress != null || updateFile != null) {
+                            Text(updateProgressText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        updateError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                        if (pendingUpdate.apkUrl == null) {
+                            Text("这个版本没有附带 APK，请前往 GitHub 查看。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pendingUpdate.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) {
+                            Text("在 GitHub 查看 / 手动下载")
+                        }
+                    }
+                },
+                confirmButton = {
+                    val ready = updateFile
+                    Button(
+                        enabled = updateProgress == null && pendingUpdate.apkUrl != null,
+                        onClick = {
+                            if (ready != null) {
+                                if (ServerRuntimeState.running) {
+                                    updateError = "服务器正在运行，请先停止服务器再安装更新。"
+                                } else {
+                                    updateError = null
+                                    runCatching { UpdateManager.install(context, ready) }
+                                        .onSuccess { opened -> if (!opened) updateProgressText = "请先允许“安装未知应用”，返回后再点一次安装" }
+                                        .onFailure { updateError = "无法调起安装器：${it.message}" }
+                                }
+                            } else startUpdateDownload()
+                        }
+                    ) {
+                        Text(
+                            when {
+                                updateProgress != null -> "下载中 ${((updateProgress ?: 0f) * 100).toInt()}%"
+                                ready != null -> "安装"
+                                updateError != null -> "重试下载"
+                                else -> "下载并安装"
+                            }
+                        )
+                    }
+                },
+                dismissButton = { TextButton(enabled = updateProgress == null, onClick = { updateDialog = false }) { Text("稍后") } }
+            )
         }
         javaDeleteTarget?.let { major ->
             AlertDialog(
