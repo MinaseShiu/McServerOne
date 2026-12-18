@@ -712,9 +712,20 @@ private fun ServerIconRow(treeUri: Uri?, folderName: String) {
             Text("服务器图标", fontWeight = FontWeight.SemiBold)
             Text("仅支持 PNG，会自动缩放为 64×64，显示在多人游戏列表", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        OutlinedButton(onClick = { picker.launch(arrayOf("image/png")) }, enabled = iconFile != null) { Text("选择") }
-        if (bitmap != null) TextButton(onClick = {
-            iconFile?.delete(); version++; AppSnackbar.show("已移除服务器图标")
-        }) { Text("移除") }
+        // Same layout with or without an icon: one fixed button; with an icon it opens a small menu instead.
+        var iconMenu by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(
+                onClick = { if (bitmap != null) iconMenu = true else picker.launch(arrayOf("image/png")) },
+                enabled = iconFile != null
+            ) { Text(if (bitmap != null) "更换" else "选择") }
+            androidx.compose.material3.DropdownMenu(expanded = iconMenu, onDismissRequest = { iconMenu = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("选择新图片") }, onClick = { iconMenu = false; picker.launch(arrayOf("image/png")) })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("移除图标") }, onClick = {
+                    iconMenu = false
+                    iconFile?.delete(); version++; AppSnackbar.show("已移除服务器图标")
+                })
+            }
+        }
     }
 }

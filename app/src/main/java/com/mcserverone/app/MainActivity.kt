@@ -2855,7 +2855,7 @@ private fun MCServerOneHome(
 
             SettingsLabel("外观")
             SettingsGroup {
-                SettingsItem(icons.Palette, "主题与显示", null, "${themeColorInfo.first} · $themeModeLabel", { selectionSheet = "appearance" }, valueDot = themeColorInfo.second)
+                SettingsItem(icons.Palette, "主题与显示", null, themeModeLabel, { selectionSheet = "appearance" }, valueDot = themeColorInfo.second)
             }
             SettingsLabel("存储与运行")
             SettingsGroup {
@@ -4760,7 +4760,7 @@ private fun SettingsItem(
         if (trailing != null) trailing()
         else if (value != null || onClick != null) {
             if (valueDot != null) Box(Modifier.size(14.dp).clip(androidx.compose.foundation.shape.CircleShape).background(valueDot))
-            if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
             if (onClick != null) androidx.compose.material3.Icon(
                 Icons.Filled.ChevronRight, contentDescription = null,
                 modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant
