@@ -439,7 +439,7 @@ private fun MCServerOneHome(
                     updateDialog = true
                 }
             } catch (error: Exception) {
-                updateNote = "检查失败：${error.message ?: "未知错误"}"
+                updateNote = tr(R.string.update_check_failed, error.message ?: tr(R.string.common_unknown_error))
                 AppSnackbar.show(updateNote)
             } finally {
                 updateChecking = false
@@ -638,7 +638,7 @@ private fun MCServerOneHome(
                             preferences.edit().putString("instance_folder_$id", id).apply()
                             null
                         } catch (error: Exception) {
-                            "$id：${error.message ?: "目录迁移失败"}"
+                            tr(R.string.instance_migrate_failed_item, id, error.message ?: tr(R.string.instance_migrate_failed_default))
                         }
                     }
                 }
@@ -1014,8 +1014,8 @@ private fun MCServerOneHome(
                 status = tr(R.string.main_activity_031, major)
                 AppSnackbar.show(tr(R.string.main_activity_032, major))
             } catch (error: Exception) {
-                javaInstallMessages[major] = "安装失败：${error.message ?: "未知错误"}"
-                AppSnackbar.show("Java $major 安装失败：${error.message ?: "未知错误"}")
+                javaInstallMessages[major] = tr(R.string.java_install_failed, error.message ?: tr(R.string.common_unknown_error))
+                AppSnackbar.show(tr(R.string.java_install_failed_snackbar, major, error.message ?: tr(R.string.common_unknown_error)))
             } finally {
                 javaInstallProgresses.remove(major)
                 detectJavaRuntimes()
@@ -1054,7 +1054,7 @@ private fun MCServerOneHome(
             if (core == "Arclight" && ServerCoreCatalog.arclightSiteNote.isNotBlank()) versionLoadMessage += tr(R.string.main_activity_040, ServerCoreCatalog.arclightSiteNote)
             if (versions.isEmpty()) status = versionLoadMessage
         } catch (error: Exception) {
-            versionLoadMessage = "获取 $core 版本列表失败：${error.message ?: "网络错误"}"
+            versionLoadMessage = tr(R.string.version_list_failed, core, error.message ?: tr(R.string.common_network_error))
             status = versionLoadMessage
         } finally {
             isLoadingVersions = false
@@ -1072,9 +1072,9 @@ private fun MCServerOneHome(
                 }
                 loaderVersions = versions
                 selectedLoaderVersion = (versions.firstOrNull { isStableLoaderVersion(it) } ?: versions.firstOrNull()).orEmpty()
-                if (versions.isEmpty()) status = "$core 在 Minecraft $selectedVersion 暂无可用${if (core == "Forge" || core == "NeoForge" || core == "Arclight") "" else "加载器"}版本。"
+                if (versions.isEmpty()) status = tr(R.string.versions_none_for_mc, core, selectedVersion, if (core == "Forge" || core == "NeoForge" || core == "Arclight") "" else tr(R.string.loader_word))
             } catch (error: Exception) {
-                status = "获取 $core ${if (core == "Forge" || core == "NeoForge" || core == "Arclight") "" else "加载器"}版本失败：${error.message ?: "网络错误"}"
+                status = tr(R.string.versions_fetch_failed, core, if (core == "Forge" || core == "NeoForge" || core == "Arclight") "" else tr(R.string.loader_word), error.message ?: tr(R.string.common_network_error))
             } finally {
                 isLoadingLoaderVersions = false
             }
@@ -1303,7 +1303,7 @@ private fun MCServerOneHome(
                     }
                 } catch (error: Exception) {
                     startPending = false
-                    status = "准备启动失败：${error.message ?: "无法访问实例目录"}"
+                    status = tr(R.string.prepare_start_failed, error.message ?: tr(R.string.instance_dir_inaccessible))
                     AppSnackbar.show(status)
                 }
             }
@@ -1339,7 +1339,7 @@ private fun MCServerOneHome(
         AlertDialog(
             onDismissRequest = { javaPromptRecommended = null },
             title = { Text(tr(R.string.main_activity_059)) },
-            text = { Text("Minecraft ${versionFor(selectedInstanceId) ?: "当前版本"} 不兼容 Java $current，推荐使用 Java $recommended。是否改用 Java $recommended 并启动？") },
+            text = { Text(tr(R.string.java_incompatible_prompt, versionFor(selectedInstanceId) ?: tr(R.string.common_current_version), current, recommended)) },
             confirmButton = {
                 TextButton(onClick = {
                     preferences.edit().remove("java_user_set_$selectedInstanceId").putInt("java_major_$selectedInstanceId", recommended).apply()
@@ -1690,9 +1690,9 @@ private fun MCServerOneHome(
                     selectedIsActive && ServerRuntimeState.isOnline -> tr(R.string.main_activity_076)
                     else -> tr(R.string.main_activity_077)
                 }
-                val selectedStatusColor = when (selectedStatus) {
-                    "启动中" -> Color(0xFF9AA0A6)
-                    "在线" -> Color(0xFF20C96B)
+                val selectedStatusColor = when {
+                    selectedIsActive && ServerRuntimeState.isStarting -> Color(0xFF9AA0A6)
+                    selectedIsActive && ServerRuntimeState.isOnline -> Color(0xFF20C96B)
                     else -> Color(0xFFE34B4B)
                 }
                 Row(
@@ -1701,7 +1701,7 @@ private fun MCServerOneHome(
                     horizontalArrangement = Arrangement.End
                 ) {
                     // "启动中" breathes (dot scale + glow + text alpha) until the server is online.
-                    val breathing = selectedStatus == "启动中"
+                    val breathing = selectedIsActive && ServerRuntimeState.isStarting
                     val breath by androidx.compose.animation.core.rememberInfiniteTransition(label = "status-breath").animateFloat(
                         initialValue = 0f, targetValue = 1f,
                         animationSpec = androidx.compose.animation.core.infiniteRepeatable(
@@ -1798,7 +1798,7 @@ private fun MCServerOneHome(
                         else -> {
                             val statusText = runtimeStatusFor(selectedInstanceId)
                             val statusIsError = listOf(tr(R.string.main_activity_092), tr(R.string.main_activity_093), tr(R.string.main_activity_094), tr(R.string.main_activity_095)).any { statusText.contains(it) } ||
-                                (statusText.contains("退出（代码") && !statusText.contains("代码 0）"))
+                                (statusText.contains(tr(R.string.server_runtime_service_037, "").trimEnd(')', '）')) && statusText != tr(R.string.server_runtime_service_037, 0))
                             val runtimeBelongsToSelectedInstance = ServerRuntimeState.activeInstanceId == selectedInstanceId
                             val serverOnline = runtimeBelongsToSelectedInstance && ServerRuntimeState.isOnline
                             val serverStarting = runtimeBelongsToSelectedInstance &&
@@ -1828,6 +1828,8 @@ private fun MCServerOneHome(
                                 startPending || serverStarting || (serverBusy && !serverOnline) -> tr(R.string.main_activity_075)
                                 else -> tr(R.string.main_activity_099)
                             }
+                            val startStopBusy = (ServerRuntimeState.killing && runtimeBelongsToSelectedInstance) || effectiveStopPending ||
+                                (!restartPending && !serverOnline && (startPending || serverStarting || serverBusy))
                             val showForceClose = serverBusy || startPending || restartPending || effectiveStopPending
                             val showRestart = (serverOnline && !effectiveStopPending) || restartPending
                             Row(
@@ -1874,7 +1876,7 @@ private fun MCServerOneHome(
                                     Box(Modifier.padding(start = 6.dp)) {
                                     val buttonColor by androidx.compose.animation.animateColorAsState(
                                         when {
-                                            startStopLabel == "启动中" || startStopLabel == "停止中" || startStopLabel == "关闭中" -> MaterialTheme.colorScheme.outlineVariant
+                                            startStopBusy -> MaterialTheme.colorScheme.outlineVariant
                                             serverOnline || effectiveStopPending -> MaterialTheme.colorScheme.error
                                             else -> Color(0xFF2E9E5B)
                                         },
@@ -1903,8 +1905,8 @@ private fun MCServerOneHome(
                                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                                             containerColor = buttonColor,
                                             contentColor = if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.onError else Color.White,
-                                            disabledContainerColor = if (startStopLabel == "启动中" || startStopLabel == "停止中" || startStopLabel == "关闭中") buttonColor else buttonColor.copy(alpha = 0.55f),
-                                            disabledContentColor = if (startStopLabel == "启动中" || startStopLabel == "停止中" || startStopLabel == "关闭中") MaterialTheme.colorScheme.onSurfaceVariant
+                                            disabledContainerColor = if (startStopBusy) buttonColor else buttonColor.copy(alpha = 0.55f),
+                                            disabledContentColor = if (startStopBusy) MaterialTheme.colorScheme.onSurfaceVariant
                                                 else if (serverOnline || effectiveStopPending) MaterialTheme.colorScheme.onError.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.8f)
                                         )
                                     ) {
@@ -1920,7 +1922,7 @@ private fun MCServerOneHome(
                                         ) { label ->
                                             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 androidx.compose.material3.Icon(
-                                                    if (label == "启动") Icons.Filled.PlayArrow else Icons.Filled.Stop,
+                                                    if (label == tr(R.string.main_activity_099)) Icons.Filled.PlayArrow else Icons.Filled.Stop,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -2634,7 +2636,7 @@ private fun MCServerOneHome(
                     // Back to the server list, unless the user already moved on to another page meanwhile.
                     if (selectedTab == "downloads") selectedTab = "instances"
                 } catch (error: Exception) {
-                    status = "安装失败：${error.message ?: "网络或存储错误"}"
+                    status = tr(R.string.java_install_failed, error.message ?: tr(R.string.network_or_storage_error))
                     installFailureMessage = (preferences.getString("instance_name_$target", target) ?: target) + "\n" + status
                 } finally {
                     downloads.remove(target)
@@ -2661,7 +2663,7 @@ private fun MCServerOneHome(
             AlertDialog(
                 onDismissRequest = { javaMissingPrompt = null },
                 title = { Text(tr(R.string.main_activity_193)) },
-                text = { Text("该核心运行${if (core == "Forge" || core == "NeoForge" || core == "Quilt") "和安装" else ""}需要 $names，当前尚未下载。是否一并下载 $names 并继续安装核心？") },
+                text = { Text(tr(R.string.core_requires_java_prompt, if (core == "Forge" || core == "NeoForge" || core == "Quilt") tr(R.string.and_install) else "", names)) },
                 confirmButton = { TextButton(onClick = { javaMissingPrompt = null; beginCoreDownload(missing) }) { Text(tr(R.string.main_activity_194)) } },
                 dismissButton = {
                     Row {
@@ -2924,7 +2926,7 @@ private fun MCServerOneHome(
                 )
                 SettingsItem(
                     icons.Download, tr(R.string.main_activity_264), tr(R.string.main_activity_265),
-                    DownloadSources.label(globalSource).removeSuffix("（推荐）"), { selectionSheet = "globalSource" }
+                    DownloadSources.shortLabel(globalSource), { selectionSheet = "globalSource" }
                 )
             }
             SettingsLabel(tr(R.string.main_activity_266))
@@ -3247,7 +3249,7 @@ private fun MCServerOneHome(
                                         status = tr(R.string.main_activity_326, targets.size)
                                         AppSnackbar.show(status)
                                     } catch (error: Exception) {
-                                        status = "批量删除失败：${error.message ?: "存储错误"}"
+                                        status = tr(R.string.batch_delete_failed, error.message ?: tr(R.string.common_storage_error))
                                         AppSnackbar.show(status)
                                     } finally {
                                         isCheckingDirectory = false
@@ -3519,7 +3521,7 @@ private fun MCServerOneHome(
                                 Text(javaInstallMessages[major].orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else if (!installed) {
                                 val msg = javaInstallMessages[major].orEmpty()
-                                if (msg.startsWith("安装失败")) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                if (msg.startsWith(tr(R.string.java_install_failed, ""))) Text(msg, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -3533,7 +3535,7 @@ private fun MCServerOneHome(
                             Row(Modifier.padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Text(tr(R.string.main_activity_264), Modifier.weight(1f))
                                 Text(
-                                    DownloadSources.label(selectedJavaSource).removeSuffix("（推荐）"),
+                                    DownloadSources.shortLabel(selectedJavaSource),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium
                                 )
                                 androidx.compose.material3.Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -3630,7 +3632,7 @@ private fun MCServerOneHome(
                                             .putString("java_download_source", globalSource)
                                             .putString("mod_source", globalSource)
                                             .apply()
-                                        AppSnackbar.show(tr(R.string.main_activity_377) + DownloadSources.label(globalSource).removeSuffix("（推荐）"))
+                                        AppSnackbar.show(tr(R.string.main_activity_377) + DownloadSources.shortLabel(globalSource))
                                     }
                                     "java" -> Regex("Java (\\d+)").find(choice)?.groupValues?.get(1)?.toIntOrNull()?.let { major ->
                                         configuredJavaMajor = major
@@ -4517,7 +4519,7 @@ private fun writeServerInfo(context: Context, parent: DocumentFile, content: Str
             output.flush()
         } ?: throw IOException(tr(R.string.main_activity_439))
     } catch (error: Exception) {
-        throw IOException("服务端已下载，但写入安装信息失败：${error.message ?: "存储错误"}", error)
+        throw IOException(tr(R.string.server_downloaded_but_meta_failed, error.message ?: tr(R.string.common_storage_error)), error)
     }
 }
 
@@ -4836,9 +4838,9 @@ internal fun isStableLoaderVersion(version: String): Boolean =
 
 /** Maps a picker label ("自动（推荐）", "官方", "镜像", "自定义下载地址模板") to its stored key. */
 private fun sourceKeyOf(choice: String): String = when {
-    choice.startsWith("官方") -> DownloadSources.OFFICIAL
-    choice.startsWith("镜像") -> DownloadSources.MIRROR
-    choice.startsWith("自定义") -> "custom"
+    choice.startsWith(tr(R.string.download_sources_001)) -> DownloadSources.OFFICIAL
+    choice.startsWith(tr(R.string.download_sources_002)) -> DownloadSources.MIRROR
+    choice == tr(R.string.main_activity_233) -> "custom"
     else -> DownloadSources.AUTO
 }
 

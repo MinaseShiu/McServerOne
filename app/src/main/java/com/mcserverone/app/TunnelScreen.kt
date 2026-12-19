@@ -474,7 +474,7 @@ internal fun TunnelScreen(
                 ) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("${t.name.ifBlank { "隧道" }}  #${t.id}", fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.tunnel_title_with_id, t.name.ifBlank { tr(R.string.common_tunnel) }, t.id), fontWeight = FontWeight.SemiBold)
                             Text(
                                 listOfNotNull(
                                     t.type.takeIf { it.isNotBlank() },

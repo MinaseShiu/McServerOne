@@ -114,7 +114,7 @@ private fun smokeTestJavaRuntime(context: Context, runtime: File, major: Int) {
         try {
             smokeTestJavaRuntimeOnce(context, runtime, major)
         } catch (error: IOException) {
-            if (error.message?.contains("没有返回版本信息") != true) throw error
+            if (error !is NoVersionOutputException) throw error
             Thread.sleep(300)
             smokeTestJavaRuntimeOnce(context, runtime, major)
         }
@@ -166,7 +166,7 @@ private fun smokeTestJavaRuntimeOnce(context: Context, runtime: File, major: Int
         if (process.exitValue() != 0) {
             throw IOException(tr(R.string.java_runtime_manager_009, major, process.exitValue(), log.takeLast(1600)))
         }
-        if (log.isBlank()) throw IOException(tr(R.string.java_runtime_manager_010, major))
+        if (log.isBlank()) throw NoVersionOutputException(tr(R.string.java_runtime_manager_010, major))
     } finally {
         output.delete()
     }
@@ -385,3 +385,6 @@ internal suspend fun installJava21(
     context: Context,
     onProgress: (Float, String) -> Unit
 ) = installJavaRuntime(context, 21, onProgress)
+
+/** JVM 自检没有输出版本信息（可重试一次）。 */
+private class NoVersionOutputException(message: String) : IOException(message)

@@ -148,7 +148,7 @@ internal fun ModManagerScreen(
             results.addAll(page.filter { p -> results.none { it.id == p.id } })
             canLoadMore = page.size >= 20
         } catch (e: Exception) {
-            searchError = "搜索失败：${e.message ?: "网络错误"}"
+            searchError = tr(R.string.mod_search_failed, e.message ?: tr(R.string.common_network_error))
             if (offset == 0) results.clear()
             canLoadMore = false
         } finally {
@@ -183,7 +183,7 @@ internal fun ModManagerScreen(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(tr(R.string.mod_screens_008), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(
-                        "$core · Minecraft ${mcVersion ?: "未知"} · 仅显示严格匹配的模组",
+                        tr(R.string.mod_filter_note, core, mcVersion ?: tr(R.string.common_unknown)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
                     )
@@ -398,7 +398,7 @@ private fun ModDetailPage(
             versions = list
             chosen = repo.recommended(list)
         } catch (e: Exception) {
-            versionError = "读取版本失败：${e.message ?: "网络错误"}"
+            versionError = tr(R.string.mod_version_read_failed, e.message ?: tr(R.string.common_network_error))
             versions = emptyList()
         }
     }
@@ -411,7 +411,7 @@ private fun ModDetailPage(
             plan = withContext(Dispatchers.IO) { repo.buildPlan(c, mcVersion, loaders, installedModKeys(dir), dir) }
             optionalChecked.clear()
         } catch (e: Exception) {
-            versionError = "分析前置模组失败：${e.message ?: "网络错误"}"
+            versionError = tr(R.string.mod_deps_failed, e.message ?: tr(R.string.common_network_error))
         } finally {
             planLoading = false
         }
@@ -635,7 +635,7 @@ private fun InstalledModsPanel(
                             repo.applyUpdate(u, dir, mcVersion, loaders) { text, p -> status = tr(R.string.mod_screens_047, done + 1, targets.size, text); progress = p }
                             done++
                         } catch (e: Exception) {
-                            failed.add("${u.record.title}：${e.message ?: "失败"}")
+                            failed.add(tr(R.string.mod_update_failed_item, u.record.title, e.message ?: tr(R.string.common_failed)))
                         }
                     }
                 }

@@ -353,7 +353,7 @@ internal fun WorldDownloadScreen(
                     Text(tr(R.string.world_download_017), style = MaterialTheme.typography.bodySmall)
                     Text(tr(R.string.world_download_018), style = MaterialTheme.typography.bodySmall)
                     if (mcVersion != null && chosen.gameVersions.isNotEmpty() && mcVersion !in chosen.gameVersions) {
-                        Text("注意：这个世界标注的版本是 ${chosen.gameVersions.joinToString("、")}，与服务器的 $mcVersion 不一致。世界只能向新版本升级，不能在更旧的服务器上打开。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Text(tr(R.string.world_version_mismatch, chosen.gameVersions.joinToString(tr(R.string.list_separator)), mcVersion), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
             },

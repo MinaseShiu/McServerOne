@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 手工整理：带默认值/条件片段的模板、被代码当作判断依据的文本 -->
+    <string name="common_unknown_error">未知错误</string>
+    <string name="common_network_error">网络错误</string>
+    <string name="common_storage_error">存储错误</string>
+    <string name="common_failed">失败</string>
+    <string name="common_unknown">未知</string>
+    <string name="common_tunnel">隧道</string>
+    <string name="common_current_version">当前版本</string>
+    <string name="update_check_failed">检查失败：%1$s</string>
+    <string name="instance_migrate_failed_item">%1$s：%2$s</string>
+    <string name="instance_migrate_failed_default">目录迁移失败</string>
+    <string name="version_list_failed">获取 %1$s 版本列表失败：%2$s</string>
+    <string name="loader_word">加载器</string>
+    <string name="versions_none_for_mc">%1$s 在 Minecraft %2$s 暂无可用%3$s版本。</string>
+    <string name="versions_fetch_failed">获取 %1$s %2$s版本失败：%3$s</string>
+    <string name="prepare_start_failed">准备启动失败：%1$s</string>
+    <string name="instance_dir_inaccessible">无法访问实例目录</string>
+    <string name="java_incompatible_prompt">Minecraft %1$s 不兼容 Java %2$s，推荐使用 Java %3$s。是否改用 Java %3$s 并启动？</string>
+    <string name="java_install_failed">安装失败：%1$s</string>
+    <string name="java_install_failed_snackbar">Java %1$s 安装失败：%2$s</string>
+    <string name="network_or_storage_error">网络或存储错误</string>
+    <string name="core_requires_java_prompt">该核心运行%1$s需要 %2$s，当前尚未下载。是否一并下载 %2$s 并继续安装核心？</string>
+    <string name="and_install">和安装</string>
+    <string name="batch_delete_failed">批量删除失败：%1$s</string>
+    <string name="server_downloaded_but_meta_failed">服务端已下载，但写入安装信息失败：%1$s</string>
+    <string name="source_auto_short">自动</string>
+    <string name="source_custom_template">自定义下载地址模板</string>
+    <string name="source_tagged">%1$s（%2$s）</string>
+    <string name="mod_search_failed">搜索失败：%1$s</string>
+    <string name="mod_filter_note">%1$s · Minecraft %2$s · 仅显示严格匹配的模组</string>
+    <string name="mod_version_read_failed">读取版本失败：%1$s</string>
+    <string name="mod_deps_failed">分析前置模组失败：%1$s</string>
+    <string name="mod_update_failed_item">%1$s：%2$s</string>
+    <string name="world_version_mismatch">注意：这个世界标注的版本是 %1$s，与服务器的 %2$s 不一致。世界只能向新版本升级，不能在更旧的服务器上打开。</string>
+    <string name="list_separator">、</string>
+    <string name="tunnel_title_with_id">%1$s  #%2$s</string>
+</resources>

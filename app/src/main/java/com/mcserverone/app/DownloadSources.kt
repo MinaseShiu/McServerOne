@@ -34,5 +34,13 @@ internal object DownloadSources {
     }
 
     /** Short tag shown next to concrete sources, e.g. "BMCLAPI（镜像）". */
-    fun tagged(name: String, mirror: Boolean): String = "$name（${if (mirror) "镜像" else "官方"}）"
+    fun tagged(name: String, mirror: Boolean): String =
+        tr(R.string.source_tagged, name, tr(if (mirror) R.string.download_sources_002 else R.string.download_sources_001))
+
+    /** 不带“（推荐）”的简短名称。 */
+    fun shortLabel(mode: String): String = when (normalize(mode)) {
+        OFFICIAL -> tr(R.string.download_sources_001)
+        MIRROR -> tr(R.string.download_sources_002)
+        else -> tr(R.string.source_auto_short)
+    }
 }
