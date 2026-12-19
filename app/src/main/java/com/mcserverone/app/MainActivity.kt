@@ -536,11 +536,11 @@ private fun MCServerOneHome(
     var selectedLoaderVersion by remember { mutableStateOf("") }
     var isLoadingLoaderVersions by remember { mutableStateOf(false) }
     var loaderMenuExpanded by remember { mutableStateOf(false) }
-    // 官方/镜像/自动 (+ "custom" template). Legacy "bmclapi" becomes 镜像. 自动 follows [globalSource].
+    // 官方/镜像/自动 (+ "custom" template). Legacy "bmclapi" becomes 镜像. Picking a global source writes it here too.
     var downloadSource by remember { mutableStateOf(preferences.getString("source", "auto").let { if (it == "custom") it else DownloadSources.normalize(it) }) }
     fun resolvedCoreSource(forCore: String): String {
         if (downloadSource == "custom") return "custom"
-        return when (if (DownloadSources.normalize(downloadSource) != DownloadSources.AUTO) DownloadSources.normalize(downloadSource) else globalSource) {
+        return when (DownloadSources.normalize(downloadSource)) {
             DownloadSources.OFFICIAL -> "official"
             DownloadSources.MIRROR -> if (forCore in listOf("Vanilla", "Forge", "NeoForge")) "bmclapi" else "official"
             else -> "auto"
@@ -2823,8 +2823,7 @@ private fun MCServerOneHome(
 
                 Text("下载源", fontWeight = FontWeight.Medium)
                 OutlinedButton(onClick = { selectionSheet = "source" }, enabled = !targetDownloading, modifier = Modifier.fillMaxWidth()) {
-                    Text("当前下载源：" + when (downloadSource) { "custom" -> "自定义下载地址模板"; else -> DownloadSources.label(downloadSource) } +
-                        if (downloadSource == DownloadSources.AUTO) "（跟随全局：${DownloadSources.label(globalSource).removeSuffix("（推荐）")}）" else "")
+                    Text("当前下载源：" + when (downloadSource) { "custom" -> "自定义下载地址模板"; else -> DownloadSources.label(downloadSource) })
                     Spacer(Modifier.weight(1f))
                     androidx.compose.material3.Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "选择下载源")
                 }
@@ -2853,7 +2852,7 @@ private fun MCServerOneHome(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (resolvedNow == "auto" || (globalSource == DownloadSources.MIRROR && downloadSource == DownloadSources.AUTO && core !in listOf("Vanilla", "Forge", "NeoForge"))) {
+                if (resolvedNow == "auto" || (downloadSource == DownloadSources.MIRROR && core !in listOf("Vanilla", "Forge", "NeoForge"))) {
                     Text(
                         if (core in listOf("Vanilla", "Forge", "NeoForge")) "下载前会测试官方和 BMCLAPI（镜像）的速度，自动使用更快的一个。" else "$core 只有官方来源，没有镜像，将使用官方下载。",
                         style = MaterialTheme.typography.bodySmall,
@@ -3350,7 +3349,7 @@ private fun MCServerOneHome(
     run {
         BottomSelectionSheet(
             visible = selectionSheet.isNotEmpty(),
-            subtitle = if (sheetKey == "javaManage") "已占用 " + formatSize(javaSizes.values.sum()) else if (sheetKey == "globalSource") "对核心、模组、Java 生效。下载页里另选官方或镜像时，以下载页为准。" else null,
+            subtitle = if (sheetKey == "javaManage") "已占用 " + formatSize(javaSizes.values.sum()) else if (sheetKey == "globalSource") "选择后会同步到核心、模组、Java 的下载页；之后在各下载页里仍可单独修改。" else null,
             title = when (sheetKey) {
                 "core" -> "选择服务端核心"
                 "version" -> "选择 Minecraft 版本"
@@ -3534,8 +3533,7 @@ private fun MCServerOneHome(
                             Row(Modifier.padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Text("下载来源", Modifier.weight(1f))
                                 Text(
-                                    DownloadSources.label(selectedJavaSource).removeSuffix("（推荐）") +
-                                        if (selectedJavaSource == DownloadSources.AUTO) "（跟随全局：${DownloadSources.label(globalSource).removeSuffix("（推荐）")}）" else "",
+                                    DownloadSources.label(selectedJavaSource).removeSuffix("（推荐）"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium
                                 )
                                 androidx.compose.material3.Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -3623,7 +3621,16 @@ private fun MCServerOneHome(
                                     }
                                     "globalSource" -> {
                                         globalSource = sourceKeyOf(choice)
-                                        preferences.edit().putString(DownloadSources.GLOBAL_PREF, globalSource).apply()
+                                        // Broadcast: every download page switches to the global choice (their own picks can still differ later).
+                                        downloadSource = globalSource
+                                        selectedJavaSource = globalSource
+                                        preferences.edit()
+                                            .putString(DownloadSources.GLOBAL_PREF, globalSource)
+                                            .putString("source", globalSource)
+                                            .putString("java_download_source", globalSource)
+                                            .putString("mod_source", globalSource)
+                                            .apply()
+                                        AppSnackbar.show("核心、模组、Java 的下载源已统一为：" + DownloadSources.label(globalSource).removeSuffix("（推荐）"))
                                     }
                                     "java" -> Regex("Java (\\d+)").find(choice)?.groupValues?.get(1)?.toIntOrNull()?.let { major ->
                                         configuredJavaMajor = major
@@ -3683,7 +3690,7 @@ private fun MCServerOneHome(
                                             "official" -> "直连官方服务器（Mojang / GitHub / Modrinth 等）"
                                             "mirror" -> "BMCLAPI、GH-Proxy、MCIM 等镜像，国内通常更快"
                                             "custom" -> "按你填写的地址模板下载"
-                                            else -> if (sheetKey == "globalSource") "优先镜像，失败时回退官方；下载页另选时以下载页为准" else "跟随设置里的全局选择"
+                                            else -> if (sheetKey == "globalSource") "同步到所有下载页" else "按各来源速度自动选择"
                                         }
                                         Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }

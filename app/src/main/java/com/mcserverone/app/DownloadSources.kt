@@ -4,8 +4,7 @@ import android.content.SharedPreferences
 
 /**
  * One vocabulary for every download (server cores, mods, Java): 自动 / 官方 / 镜像.
- * The global choice lives in Settings; each download page may override it with 官方 or 镜像.
- * A page left on 自动 follows the global choice.
+ * Choosing a global source in Settings writes it into every download page; each page can then be changed on its own.
  */
 internal object DownloadSources {
     const val AUTO = "auto"
@@ -22,11 +21,11 @@ internal object DownloadSources {
 
     fun global(preferences: SharedPreferences): String = normalize(preferences.getString(GLOBAL_PREF, AUTO))
 
-    /** A page-level 官方/镜像 wins; 自动 falls back to the global choice. */
-    fun effective(pageValue: String?, preferences: SharedPreferences): String {
-        val page = normalize(pageValue)
-        return if (page != AUTO) page else global(preferences)
-    }
+    /**
+     * What a download actually uses: the page's own choice. Picking a global source in Settings writes it into every page's
+     * choice, so there is no hidden fallback — what the page shows is what it does.
+     */
+    fun effective(pageValue: String?, @Suppress("UNUSED_PARAMETER") preferences: SharedPreferences): String = normalize(pageValue)
 
     fun label(mode: String): String = when (normalize(mode)) {
         OFFICIAL -> "官方"
