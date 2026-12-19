@@ -517,6 +517,7 @@ private fun MCServerOneHome(
     }
     var selectedDeleteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
+    var backupBeforeDelete by remember { mutableStateOf(true) }
     var isCheckingDirectory by remember { mutableStateOf(false) }
     var isDeletingInstances by remember { mutableStateOf(false) }
     var createInstanceDialog by remember { mutableStateOf(false) }
@@ -2396,6 +2397,13 @@ private fun MCServerOneHome(
                 folderName = preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId,
                 instanceId = configInstanceId,
                 mcVersion = preferences.getString("mc_version_$configInstanceId", null)?.takeIf { it.isNotBlank() },
+                onInstanceRestored = { folder, display ->
+                    // 还原出的新实例：登记到实例列表，不改变当前选中的实例。
+                    val updated = (instanceIds + folder).distinct().sorted()
+                    instanceIds = updated
+                    preferences.edit().putStringSet("instance_ids", updated.toSet())
+                        .putString("instance_name_$folder", display).putString("instance_folder_$folder", folder).apply()
+                },
                 onBack = { selectedTab = "detail" }
             )
         }
@@ -3231,7 +3239,18 @@ private fun MCServerOneHome(
             AlertDialog(
                 onDismissRequest = { showBatchDeleteDialog = false },
                 title = { Text(tr(R.string.main_activity_322)) },
-                text = { Text(tr(R.string.main_activity_323, selectedDeleteIds.size)) },
+                text = {
+                    Column {
+                        Text(tr(R.string.main_activity_323, selectedDeleteIds.size))
+                        Row(
+                            Modifier.fillMaxWidth().clickable { backupBeforeDelete = !backupBeforeDelete }.padding(top = 8.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Checkbox(checked = backupBeforeDelete, onCheckedChange = { backupBeforeDelete = it })
+                            Text(tr(R.string.ib_backup_before_delete), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                },
                 confirmButton = {
                     Button(
                         onClick = {
@@ -3247,6 +3266,29 @@ private fun MCServerOneHome(
                                 scope.launch {
                                     isCheckingDirectory = true
                                     try {
+                                        if (backupBeforeDelete) {
+                                            // 删除前先把每个实例备份到 instance-backups（不含核心和日志）；备份失败就取消删除。
+                                            try {
+                                                withContext(Dispatchers.IO) {
+                                                    targets.forEach { id ->
+                                                        val folder = preferences.getString("instance_folder_$id", id) ?: id
+                                                        val name = preferences.getString("instance_name_$id", id) ?: id
+                                                        status = tr(R.string.ib_backing_up_before_delete, name)
+                                                        val root = resolveServerDirectory(context, tree, folder)
+                                                        try {
+                                                            createInstanceBackup(root, InstanceBackupOptions(), "predelete", { _, _ -> }) { false }
+                                                        } catch (e: IOException) {
+                                                            // 空实例（还没有任何文件）无需备份。
+                                                            if (e.message != tr(R.string.world_manager_007)) throw e
+                                                        }
+                                                    }
+                                                }
+                                            } catch (error: Exception) {
+                                                status = tr(R.string.ib_backup_before_delete_failed, error.message ?: tr(R.string.common_storage_error))
+                                                AppSnackbar.show(status)
+                                                return@launch
+                                            }
+                                        }
                                         withContext(Dispatchers.IO) { targets.forEach { id -> deleteServerInstance(context, tree, id) } }
                                         clearFavoriteInstances(targets)
                                         val remaining = instanceIds.filterNot { it in targets }

@@ -76,6 +76,7 @@ internal fun WorldManagerScreen(
     folderName: String,
     instanceId: String,
     mcVersion: String? = null,
+    onInstanceRestored: (folder: String, displayName: String) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
     var page by remember { mutableStateOf("main") }
@@ -93,6 +94,7 @@ internal fun WorldManagerScreen(
     var tab by remember { mutableStateOf(0) }
     var worlds by remember { mutableStateOf<List<WorldInfo>>(emptyList()) }
     var backups by remember { mutableStateOf<List<BackupInfo>>(emptyList()) }
+    var instanceBackups by remember { mutableStateOf<List<InstanceBackupInfo>>(emptyList()) }
     var sizes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var activeLevel by remember { mutableStateOf("world") }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -125,6 +127,7 @@ internal fun WorldManagerScreen(
             worlds = ws
             activeLevel = withContext(Dispatchers.IO) { readActiveLevelName(r) }
             backups = withContext(Dispatchers.IO) { listBackups(r) }
+            instanceBackups = withContext(Dispatchers.IO) { listInstanceBackups(r) }
             error = null
             loading = false
             // Sizes are slow over SAF, so they fill in one world at a time.
@@ -307,7 +310,7 @@ internal fun WorldManagerScreen(
             detectHorizontalDragGestures(
                 onDragStart = { total = 0f },
                 onDragCancel = { total = 0f },
-                onDragEnd = { if (total < -120f) tab = 1 else if (total > 120f) tab = 0 }
+                onDragEnd = { if (total < -120f) tab = minOf(tab + 1, 2) else if (total > 120f) tab = maxOf(tab - 1, 0) }
             ) { _, amount -> total += amount }
         },
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -321,7 +324,8 @@ internal fun WorldManagerScreen(
 
         TabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0; selectedBackups.clear() }, text = { Text(tr(R.string.world_screen_036, worlds.size)) })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(tr(R.string.world_screen_002, backups.size)) })
+            Tab(selected = tab == 1, onClick = { tab = 1; selectedBackups.clear() }, text = { Text(tr(R.string.tab_world_backups, backups.size), maxLines = 1, softWrap = false) })
+            Tab(selected = tab == 2, onClick = { tab = 2; selectedBackups.clear() }, text = { Text(tr(R.string.tab_instance_backups, instanceBackups.size), maxLines = 1, softWrap = false) })
         }
 
         if (loading) {
@@ -394,7 +398,7 @@ internal fun WorldManagerScreen(
                     }
                 }
             }
-        } else {
+        } else if (currentTab == 1) {
             Column(Modifier.fillMaxSize()) {
             androidx.compose.animation.AnimatedVisibility(visible = selectedBackups.isNotEmpty()) {
                 Column {
@@ -452,6 +456,16 @@ internal fun WorldManagerScreen(
                 }
             }
             }
+        } else {
+            InstanceBackupTab(
+                instanceId = instanceId,
+                backups = instanceBackups,
+                busy = busy,
+                locked = locked,
+                online = online,
+                rootOrThrow = { rootOrThrow() },
+                onInstanceRestored = onInstanceRestored
+            )
         }
           }
         }
