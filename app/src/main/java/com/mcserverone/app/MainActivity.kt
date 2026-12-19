@@ -3365,11 +3365,13 @@ private fun MCServerOneHome(
     }
     }
     var lastSheetKey by remember { mutableStateOf("") }
-    val sheetKey = if (selectionSheet.isNotEmpty()) selectionSheet else lastSheetKey
+    val currentSheetKey = if (selectionSheet.isNotEmpty()) selectionSheet else lastSheetKey
     SideEffect { if (selectionSheet.isNotEmpty()) lastSheetKey = selectionSheet }
-    run {
+    // Java 下载源选择器叠在 Java 管理面板之上（共存），不再替换它。
+    var javaSourceOpen by remember { mutableStateOf(false) }
+    val renderSheet: @Composable (String, Boolean, () -> Unit) -> Unit = { sheetKey, sheetVisible, dismissSheet ->
         BottomSelectionSheet(
-            visible = selectionSheet.isNotEmpty(),
+            visible = sheetVisible,
             subtitle = if (sheetKey == "javaManage") tr(R.string.main_activity_336) + formatSize(javaSizes.values.sum()) else if (sheetKey == "globalSource") tr(R.string.main_activity_337) else null,
             title = when (sheetKey) {
                 "core" -> tr(R.string.main_activity_338)
@@ -3385,7 +3387,7 @@ private fun MCServerOneHome(
                 "downloads" -> tr(R.string.main_activity_342)
                 else -> tr(R.string.main_activity_234)
             },
-            onDismiss = { selectionSheet = if (sheetKey == "javaSource") "javaManage" else "" },
+            onDismiss = dismissSheet,
             pinnedContent = {
                 when (sheetKey) {
                     "version" -> Column {
@@ -3574,7 +3576,7 @@ private fun MCServerOneHome(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Surface(
-                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { selectionSheet = "javaSource" },
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { javaSourceOpen = true },
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), shape = MaterialTheme.shapes.medium
                         ) {
                             Row(Modifier.padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -3690,7 +3692,7 @@ private fun MCServerOneHome(
                                         preferences.edit().putString("source", downloadSource).apply()
                                     }
                                 }
-                                selectionSheet = if (sheetKey == "javaSource") "javaManage" else ""
+                                dismissSheet()
                             },
                             color = if (isCurrentSource(choice)) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             shape = MaterialTheme.shapes.medium
@@ -3754,6 +3756,8 @@ private fun MCServerOneHome(
             }
         }
     }
+    renderSheet(currentSheetKey, selectionSheet.isNotEmpty()) { selectionSheet = "" }
+    renderSheet("javaSource", javaSourceOpen) { javaSourceOpen = false }
     if (showConsoleFullscreen) {
         Dialog(onDismissRequest = { showConsoleFullscreen = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Surface(
