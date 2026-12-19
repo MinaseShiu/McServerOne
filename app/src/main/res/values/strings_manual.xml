@@ -36,4 +36,9 @@
     <string name="world_version_mismatch">注意：这个世界标注的版本是 %1$s，与服务器的 %2$s 不一致。世界只能向新版本升级，不能在更旧的服务器上打开。</string>
     <string name="list_separator">、</string>
     <string name="tunnel_title_with_id">%1$s  #%2$s</string>
+    <string name="settings_language">语言</string>
+    <string name="language_system">跟随系统</string>
+    <string name="language_zh">简体中文</string>
+    <string name="language_en">English</string>
+    <string name="language_note">切换后界面立即刷新；尚未翻译的文字会暂时显示中文。</string>
 </resources>

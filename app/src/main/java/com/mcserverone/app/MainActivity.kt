@@ -110,6 +110,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Folder
@@ -199,6 +200,10 @@ private fun effectiveJavaMajor(prefs: android.content.SharedPreferences, instanc
 }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A fresh app entry starts a new visible console session; this only clears the in-memory UI buffer,
@@ -2915,6 +2920,15 @@ private fun MCServerOneHome(
             SettingsLabel(tr(R.string.main_activity_254))
             SettingsGroup {
                 SettingsItem(icons.Palette, tr(R.string.main_activity_255), null, themeModeLabel, { selectionSheet = "appearance" }, valueDot = themeColorInfo.second)
+                SettingsItem(
+                    icons.Language, tr(R.string.settings_language), null,
+                    when (AppLanguage.saved(context)) {
+                        AppLanguage.ZH -> tr(R.string.language_zh)
+                        AppLanguage.EN -> tr(R.string.language_en)
+                        else -> tr(R.string.language_system)
+                    },
+                    { selectionSheet = "language" }
+                )
             }
             SettingsLabel(tr(R.string.main_activity_256))
             SettingsGroup {
@@ -3360,6 +3374,7 @@ private fun MCServerOneHome(
                 "java" -> tr(R.string.main_activity_141)
                 "javaSource" -> tr(R.string.main_activity_340)
                 "appearance" -> tr(R.string.main_activity_255)
+                "language" -> tr(R.string.settings_language)
                 "javaManage" -> tr(R.string.main_activity_138)
                 "globalSource" -> tr(R.string.main_activity_341)
                 "downloads" -> tr(R.string.main_activity_342)
@@ -3454,6 +3469,31 @@ private fun MCServerOneHome(
                                 }
                             }
                         }
+                    }
+                }
+            } else if (sheetKey == "language") {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOf(
+                            AppLanguage.SYSTEM to tr(R.string.language_system),
+                            AppLanguage.ZH to tr(R.string.language_zh),
+                            AppLanguage.EN to tr(R.string.language_en)
+                        ).forEach { (key, label) ->
+                            androidx.compose.material3.FilterChip(
+                                selected = AppLanguage.saved(context) == key,
+                                onClick = {
+                                    if (AppLanguage.saved(context) != key) {
+                                        AppLanguage.save(context, key)
+                                        McApp.refresh()
+                                        selectionSheet = ""
+                                        (context as? android.app.Activity)?.recreate()
+                                    }
+                                },
+                                label = { Text(label) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Text(tr(R.string.language_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             } else if (sheetKey == "javaManage") {

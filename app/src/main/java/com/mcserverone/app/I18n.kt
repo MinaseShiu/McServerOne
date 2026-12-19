@@ -2,18 +2,56 @@ package com.mcserverone.app
 
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
+import java.util.Locale
+
+/** 应用语言：跟随系统 / 简体中文 / English。保存在 download_settings 偏好里。 */
+object AppLanguage {
+    const val PREF = "app_language"
+    const val SYSTEM = "system"
+    const val ZH = "zh"
+    const val EN = "en"
+
+    fun saved(context: Context): String =
+        context.getSharedPreferences("download_settings", Context.MODE_PRIVATE).getString(PREF, SYSTEM) ?: SYSTEM
+
+    fun save(context: Context, value: String) {
+        context.getSharedPreferences("download_settings", Context.MODE_PRIVATE).edit().putString(PREF, value).apply()
+    }
+
+    /** 按所选语言包装上下文；跟随系统时原样返回。 */
+    fun wrap(base: Context, value: String = saved(base)): Context {
+        val locale = when (value) {
+            ZH -> Locale.SIMPLIFIED_CHINESE
+            EN -> Locale.ENGLISH
+            else -> return base
+        }
+        val config = Configuration(base.resources.configuration)
+        config.setLocale(locale)
+        return base.createConfigurationContext(config)
+    }
+}
 
 /** 应用级上下文，供 Composable、Service、object 等任意位置读取字符串资源。 */
 class McApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        appContext = applicationContext
+        base = applicationContext
+        refresh()
     }
 
     companion object {
+        private var base: Context? = null
+
         @Volatile
         var appContext: Context? = null
             private set
+
+        /** 语言切换后刷新用于读取字符串的上下文。 */
+        fun refresh() {
+            val b = base ?: return
+            appContext = AppLanguage.wrap(b)
+        }
     }
 }
 
