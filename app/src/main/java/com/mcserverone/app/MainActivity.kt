@@ -1843,7 +1843,7 @@ private fun MCServerOneHome(
                                 ),
                                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                             ) {
-                                Text(tr(R.string.main_activity_100), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
+                                Text(tr(R.string.main_activity_100), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
                                 // Startup/shutdown escape hatch stays immediately to the left of the main control.
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = showForceClose,
@@ -1867,7 +1867,7 @@ private fun MCServerOneHome(
                                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error)
-                                    ) { Text(if (ServerRuntimeState.killing && runtimeBelongsToSelectedInstance) tr(R.string.main_activity_101) else tr(R.string.main_activity_102), style = MaterialTheme.typography.labelLarge) }
+                                    ) { Text(if (ServerRuntimeState.killing && runtimeBelongsToSelectedInstance) tr(R.string.main_activity_101) else tr(R.string.main_activity_102), style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false) }
                                     }
                                 }
                                 // Main start/stop control remains the rightmost control except during restart.
@@ -1931,7 +1931,7 @@ private fun MCServerOneHome(
                                                     contentDescription = null,
                                                     modifier = Modifier.size(18.dp)
                                                 )
-                                                Text(label, style = MaterialTheme.typography.labelLarge)
+                                                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                                             }
                                         }
                                     }
@@ -1971,7 +1971,7 @@ private fun MCServerOneHome(
                                     ) {
                                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             androidx.compose.material3.Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = restartSpin.value })
-                                            Text(if (restartPending) tr(R.string.main_activity_103) else tr(R.string.main_activity_104), style = MaterialTheme.typography.labelLarge)
+                                            Text(if (restartPending) tr(R.string.main_activity_103) else tr(R.string.main_activity_104), style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                                         }
                                     }
                                     }

@@ -909,7 +909,7 @@
     <string name="main_activity_099">Start</string>
     <string name="main_activity_100">Console</string>
     <string name="main_activity_101">Closing…</string>
-    <string name="main_activity_102">Force close</string>
+    <string name="main_activity_102">Kill</string>
     <string name="main_activity_103">Restarting</string>
     <string name="main_activity_104">Restart</string>
     <string name="main_activity_105">Copy all</string>
