@@ -12,11 +12,13 @@ class McApp : Application() {
 
     companion object {
         @Volatile
-        lateinit var appContext: Context
+        var appContext: Context? = null
             private set
     }
 }
 
-/** 读取字符串资源（支持 %1$s 形式的位置参数）。 */
-fun tr(id: Int, vararg args: Any?): String =
-    if (args.isEmpty()) McApp.appContext.getString(id) else McApp.appContext.getString(id, *args)
+/** 读取字符串资源（支持 %1$s 形式的位置参数）。单元测试等没有应用上下文时返回资源 ID 占位。 */
+fun tr(id: Int, vararg args: Any?): String {
+    val context = McApp.appContext ?: return "string#$id"
+    return if (args.isEmpty()) context.getString(id) else context.getString(id, *args)
+}
