@@ -314,7 +314,7 @@ internal fun WorldManagerScreen(
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(tr(R.string.world_screen_035), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            TextButton(onClick = onBack) { Text(tr(R.string.mod_screens_009)) }
+            BackIconButton(onClick = onBack)
         }
 
         WorldTaskCard(instanceId)

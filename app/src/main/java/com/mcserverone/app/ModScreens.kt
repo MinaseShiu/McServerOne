@@ -194,7 +194,7 @@ internal fun ModManagerScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
                     )
                 }
-                TextButton(onClick = onBack) { Text(tr(R.string.mod_screens_009)) }
+                BackIconButton(onClick = onBack)
             }
         }
 
@@ -429,7 +429,7 @@ private fun ModDetailPage(
                 Text(project.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("${project.source.label} · Minecraft $mcVersion", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = onBack, enabled = !installing) { Text(tr(R.string.mod_screens_009)) }
+            BackIconButton(onClick = onBack, enabled = !installing)
         }
         Text(project.summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
         versionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }

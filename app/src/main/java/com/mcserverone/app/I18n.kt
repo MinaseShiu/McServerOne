@@ -3,6 +3,7 @@ package com.mcserverone.app
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import java.util.Locale
 
 /** 应用语言：跟随系统 / 简体中文 / English。保存在 download_settings 偏好里。 */
@@ -59,4 +60,15 @@ class McApp : Application() {
 fun tr(id: Int, vararg args: Any?): String {
     val context = McApp.appContext ?: return "string#$id"
     return if (args.isEmpty()) context.getString(id) else context.getString(id, *args)
+}
+
+/** 统一的“返回”图标按钮（取代各页面文字形式的“返回/Back”，避免英文换行）。 */
+@androidx.compose.runtime.Composable
+fun BackIconButton(onClick: () -> Unit, enabled: Boolean = true, description: String = tr(R.string.mod_screens_009)) {
+    androidx.compose.material3.IconButton(onClick = onClick, enabled = enabled) {
+        androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = description
+        )
+    }
 }

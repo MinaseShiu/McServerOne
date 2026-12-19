@@ -180,7 +180,7 @@ internal fun TunnelScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             trailing?.invoke()
-            TextButton(onClick = { page = TunnelPage.Main }) { Text(tr(R.string.tunnel_screen_013)) }
+            BackIconButton(onClick = { page = TunnelPage.Main })
         }
     }
 
@@ -215,13 +215,13 @@ internal fun TunnelScreen(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Surface(
                         shape = androidx.compose.foundation.shape.CircleShape,
-                        color = if (TunnelState.status == tr(R.string.tunnel_manager_058)) green else if (running) Color(0xFFE0A030) else MaterialTheme.colorScheme.outline,
+                        color = if (TunnelState.isConnectedStatus()) green else if (running) Color(0xFFE0A030) else MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(10.dp)
                     ) {}
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(tr(R.string.tunnel_screen_018), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(TunnelState.status, style = MaterialTheme.typography.bodySmall, color = if (TunnelState.status == tr(R.string.tunnel_manager_058)) green else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(TunnelState.status, style = MaterialTheme.typography.bodySmall, color = if (TunnelState.isConnectedStatus()) green else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Button(
                         onClick = { if (running) TunnelService.stop(context) else TunnelService.start(context, instanceId) },

@@ -45,8 +45,8 @@ internal object SakuraProvider : TunnelProvider {
     override val id = SAKURA_ID
     override val displayName = "SakuraFrp"
     override val siteUrl = "https://www.natfrp.com/"
-    override val keyLabel = tr(R.string.tunnel_providers_001)
-    override val keyGuide = tr(R.string.tunnel_providers_002)
+    override val keyLabel get() = tr(R.string.tunnel_providers_001)
+    override val keyGuide get() = tr(R.string.tunnel_providers_002)
     override fun createGuide(localPort: Int) =
         tr(R.string.tunnel_providers_003, localPort)
     override fun fetchTunnels(key: String) = fetchSakuraTunnels(key)
@@ -59,8 +59,8 @@ internal object OpenFrpProvider : TunnelProvider {
     override val id = OPENFRP_ID
     override val displayName = "OpenFrp"
     override val siteUrl = "https://console.openfrp.net/"
-    override val keyLabel = tr(R.string.tunnel_providers_004)
-    override val keyGuide = tr(R.string.tunnel_providers_005)
+    override val keyLabel get() = tr(R.string.tunnel_providers_004)
+    override val keyGuide get() = tr(R.string.tunnel_providers_005)
     override fun createGuide(localPort: Int) =
         tr(R.string.tunnel_providers_006, localPort)
 

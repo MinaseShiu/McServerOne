@@ -472,7 +472,7 @@ internal fun AdvancedServerSettingsScreen(
     }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(if (selected == null) tr(R.string.server_file_tools_147) else selected?.name?.let { configFileTitle(it) } ?: tr(R.string.server_file_tools_148), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            TextButton(onClick = { if (selected != null) selected = null else onBack() }) { Text(tr(R.string.mod_screens_009)) }
+            BackIconButton(onClick = { if (selected != null) selected = null else onBack() })
         }
         Text(tr(R.string.server_file_tools_149), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (locked) Text(tr(R.string.server_file_tools_150), color = MaterialTheme.colorScheme.error)

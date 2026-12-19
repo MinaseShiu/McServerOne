@@ -266,7 +266,12 @@ internal fun smokeTestFrpc(file: File): String {
 
 internal object TunnelState {
     var running by mutableStateOf(false)
-    var status by mutableStateOf(tr(R.string.tunnel_manager_013))
+    // 状态保存为资源 ID（而非已翻译的文字），这样切换语言后会自动显示新语言。
+    private var statusId by mutableStateOf(R.string.tunnel_manager_013)
+    private var statusArgs by mutableStateOf<List<Any?>>(emptyList())
+    val status: String get() = tr(statusId, *statusArgs.toTypedArray())
+    fun isConnectedStatus(): Boolean = statusId == R.string.tunnel_manager_058
+    fun setStatus(id: Int, vararg args: Any?) { statusId = id; statusArgs = args.toList() }
     val log = mutableStateListOf<String>()
     val addresses = mutableStateListOf<String>()
     var autoEnabled by mutableStateOf(false)
@@ -480,7 +485,7 @@ class TunnelService : Service() {
         TunnelState.secret = key
         android.os.Handler(android.os.Looper.getMainLooper()).post { TunnelState.addresses.clear() }
         TunnelState.running = true
-        TunnelState.status = tr(R.string.tunnel_manager_042)
+        TunnelState.setStatus(R.string.tunnel_manager_042)
         try {
             wakeLock = getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "McServerOne:tunnel")
                 ?.apply { setReferenceCounted(false); acquire() }
@@ -523,11 +528,11 @@ class TunnelService : Service() {
                         break
                     }
                     val wait = minOf(5L shl (attempt - 1), 60L)
-                    TunnelState.status = tr(R.string.tunnel_manager_048, attempt)
+                    TunnelState.setStatus(R.string.tunnel_manager_048, attempt)
                     TunnelState.append(tr(R.string.tunnel_manager_049, wait, attempt, MAX_RETRIES))
                     var waited = 0L
                     while (!TunnelState.stopRequested && (waited < wait || !hasNetwork(this))) {
-                        if (!hasNetwork(this)) TunnelState.status = tr(R.string.tunnel_manager_050)
+                        if (!hasNetwork(this)) TunnelState.setStatus(R.string.tunnel_manager_050)
                         Thread.sleep(1000); waited++
                         if (waited > 600) break
                     }
@@ -539,7 +544,7 @@ class TunnelService : Service() {
                 if (TunnelState.stopRequested) TunnelState.setProblem(null) // a stop asked for by the app is not a failure
                 TunnelState.process = null
                 TunnelState.running = false
-                TunnelState.status = tr(R.string.tunnel_manager_013)
+                TunnelState.setStatus(R.string.tunnel_manager_013)
                 TunnelState.secret = ""
                 android.os.Handler(android.os.Looper.getMainLooper()).post { TunnelState.addresses.clear() }
                 try { wakeLock?.takeIf { it.isHeld }?.release() } catch (_: Exception) {}
@@ -554,7 +559,7 @@ class TunnelService : Service() {
 
     /** Runs frpc once and returns its exit code. A watchdog kills a session that never connects. */
     private fun runFrpcOnce(bin: File, provider: TunnelProvider, key: String, ids: String): Int {
-        TunnelState.status = tr(R.string.tunnel_manager_042)
+        TunnelState.setStatus(R.string.tunnel_manager_042)
         val args = try { provider.launchArgs(this, key, ids) } catch (e: Exception) {
             val reason = (e.message ?: e.javaClass.simpleName).replace(key, "****")
             TunnelState.append(tr(R.string.tunnel_manager_053, reason))
@@ -586,7 +591,7 @@ class TunnelService : Service() {
         }
         child.inputStream.bufferedReader().forEachLine { line ->
             if (line.contains("启动成功") || line.contains("start proxy success", true)) {
-                TunnelState.status = tr(R.string.tunnel_manager_058); TunnelState.connected = true; TunnelState.setProblem(null)
+                TunnelState.setStatus(R.string.tunnel_manager_058); TunnelState.connected = true; TunnelState.setProblem(null)
                 TunnelState.publishKnownAddresses()
             } else {
                 if (!TunnelState.stopRequested) classifyTunnelLine(line, provider)?.let { TunnelState.setProblem(it.message, it.fatal) }

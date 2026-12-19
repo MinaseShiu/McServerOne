@@ -207,7 +207,7 @@ private fun CommonSettingsPage(
     Column(Modifier.fillMaxSize().clearFocusOnTap(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(tr(R.string.simple_server_settings_005), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            TextButton(onClick = onBack) { Text(tr(R.string.mod_screens_009)) }
+            BackIconButton(onClick = onBack)
         }
         if (locked) Text(tr(R.string.simple_server_settings_006), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 
@@ -598,7 +598,7 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
     Column(Modifier.fillMaxSize().clearFocusOnTap(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            TextButton(onClick = onBack) { Text(tr(R.string.mod_screens_009)) }
+            BackIconButton(onClick = onBack)
         }
         Text(
             if (online) tr(R.string.simple_server_settings_059) else if (locked) tr(R.string.simple_server_settings_060) else tr(R.string.simple_server_settings_061),

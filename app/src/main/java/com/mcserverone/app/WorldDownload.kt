@@ -371,7 +371,7 @@ internal fun WorldDownloadScreen(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(if (project == null) tr(R.string.world_download_022) else project.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            TextButton(onClick = { if (project != null) { onOpenedChange(null); files = null } else onBack() }) { Text(tr(R.string.world_download_023)) }
+            BackIconButton(onClick = { if (project != null) { onOpenedChange(null); files = null } else onBack() })
         }
         WorldTaskCard(instanceId)
         if (locked) Text(tr(R.string.world_download_024), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
