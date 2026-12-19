@@ -81,19 +81,19 @@ private fun installBundledJavaRuntimeLibraries(context: Context, major: Int, run
     val assetPath = "java-libs/arm64-v8a/libc++_shared.so"
     val target = File(runtime, "lib/libc++_shared.so")
     if (!target.parentFile.exists() && !target.parentFile.mkdirs()) {
-        throw IOException("无法创建 Java 25 原生运行库目录")
+        throw IOException(tr(R.string.java_runtime_manager_001))
     }
     val bytes = try {
         context.assets.open(assetPath).use { it.readBytes() }
     } catch (error: Exception) {
-        throw IOException("Java 25 缺少随应用提供的 ARM64 C++ 运行库（libc++_shared.so）", error)
+        throw IOException(tr(R.string.java_runtime_manager_002), error)
     }
     val temp = File(target.parentFile, "libc++_shared.so.tmp")
     try {
         temp.writeBytes(bytes)
-        if (!isArm64Elf(temp)) throw IOException("随应用提供的 libc++_shared.so 不是有效的 ARM64 ELF 文件")
-        if (target.exists() && !target.delete()) throw IOException("无法替换 Java 25 的 libc++_shared.so")
-        if (!temp.renameTo(target)) throw IOException("无法安装 Java 25 的 libc++_shared.so")
+        if (!isArm64Elf(temp)) throw IOException(tr(R.string.java_runtime_manager_003))
+        if (target.exists() && !target.delete()) throw IOException(tr(R.string.java_runtime_manager_004))
+        if (!temp.renameTo(target)) throw IOException(tr(R.string.java_runtime_manager_005))
         target.setReadable(true, false)
     } finally {
         temp.delete()
@@ -123,7 +123,7 @@ private fun smokeTestJavaRuntime(context: Context, runtime: File, major: Int) {
 
 private fun smokeTestJavaRuntimeOnce(context: Context, runtime: File, major: Int) {
     val java = File(runtime, "bin/java")
-    if (!java.isFile) throw IOException("Java $major 缺少 bin/java，无法执行启动自检")
+    if (!java.isFile) throw IOException(tr(R.string.java_runtime_manager_006, major))
     val output = File(context.cacheDir, "java-$major-smoke-test.log")
     output.delete()
     val command = buildList {
@@ -155,18 +155,18 @@ private fun smokeTestJavaRuntimeOnce(context: Context, runtime: File, major: Int
         builder.start()
     } catch (error: Exception) {
         output.delete()
-        throw IOException("Java $major JVM 启动自检无法启动：${error.message ?: error.javaClass.simpleName}", error)
+        throw IOException(tr(R.string.java_runtime_manager_007, major, error.message ?: error.javaClass.simpleName), error)
     }
     try {
         if (!process.waitFor(20, TimeUnit.SECONDS)) {
             process.destroyForcibly()
-            throw IOException("Java $major JVM 启动自检超时（20 秒），已拒绝安装")
+            throw IOException(tr(R.string.java_runtime_manager_008, major))
         }
         val log = output.takeIf { it.isFile }?.readText(Charsets.UTF_8).orEmpty().trim()
         if (process.exitValue() != 0) {
-            throw IOException("Java $major JVM 启动自检失败（退出码 ${process.exitValue()}）：${log.takeLast(1600)}")
+            throw IOException(tr(R.string.java_runtime_manager_009, major, process.exitValue(), log.takeLast(1600)))
         }
-        if (log.isBlank()) throw IOException("Java $major JVM 启动自检没有返回版本信息")
+        if (log.isBlank()) throw IOException(tr(R.string.java_runtime_manager_010, major))
     } finally {
         output.delete()
     }
@@ -174,26 +174,26 @@ private fun smokeTestJavaRuntimeOnce(context: Context, runtime: File, major: Int
 
 internal fun describeJavaRuntime(context: Context, major: Int): String {
     val result = runCatching { verifyInstalledJava(context, major) }
-    val status = result.getOrNull() ?: result.exceptionOrNull()?.message ?: "尚未安装"
-    return "Java $major：$status"
+    val status = result.getOrNull() ?: result.exceptionOrNull()?.message ?: tr(R.string.java_runtime_manager_011)
+    return tr(R.string.java_runtime_manager_012, major, status)
 }
 
 internal fun verifyInstalledJava(context: Context, major: Int = 21): String? {
-    require(major in SUPPORTED_JAVA_VERSIONS) { "不支持的 Java 版本：$major" }
+    require(major in SUPPORTED_JAVA_VERSIONS) { tr(R.string.java_runtime_manager_013, major) }
     val runtime = javaRuntimeDirectory(context, major)
     val java = File(runtime, "bin/java")
     val release = File(runtime, "release")
     if (!java.isFile || !release.isFile) return null
-    if (!isArm64Elf(java)) throw IOException("Java $major 启动文件不是有效的 Android ARM64 ELF 程序")
+    if (!isArm64Elf(java)) throw IOException(tr(R.string.java_runtime_manager_014, major))
     val versionLine = release.readLines().firstOrNull { it.startsWith("JAVA_VERSION=") }
-        ?: throw IOException("Java $major 运行环境缺少版本信息")
+        ?: throw IOException(tr(R.string.java_runtime_manager_015, major))
     val version = versionLine.substringAfter('=').trim().trim('"')
-    if (javaMajor(version) != major) throw IOException("检测到 Java 版本不匹配：期望 $major，实际 $version")
+    if (javaMajor(version) != major) throw IOException(tr(R.string.java_runtime_manager_016, major, version))
     val vm = runtime.walkTopDown().firstOrNull { it.isFile && it.name == "libjvm.so" }
-        ?: throw IOException("Java $major 运行环境缺少 JVM")
-    if (!isArm64Elf(vm)) throw IOException("Java $major JVM 不是有效的 Android ARM64 ELF 文件")
+        ?: throw IOException(tr(R.string.java_runtime_manager_017, major))
+    if (!isArm64Elf(vm)) throw IOException(tr(R.string.java_runtime_manager_018, major))
     smokeTestJavaRuntime(context, runtime, major)
-    return "Java $version（Android ARM64，JVM 启动自检通过）"
+    return tr(R.string.java_runtime_manager_019, version)
 }
 
 /**
@@ -206,11 +206,11 @@ internal suspend fun installJavaRuntime(
     onProgress: (Float, String) -> Unit
 ) {
     if (Build.VERSION.SDK_INT < 29) {
-        throw IOException("此 Android Java 运行环境要求 Android 10 或更新版本")
+        throw IOException(tr(R.string.java_runtime_manager_020))
     }
-    val spec = JAVA_RUNTIME_SPECS[major] ?: throw IOException("暂不支持 Java $major")
+    val spec = JAVA_RUNTIME_SPECS[major] ?: throw IOException(tr(R.string.java_runtime_manager_021, major))
     val runtimeParent = File(context.filesDir, "runtimes")
-    if (!runtimeParent.exists() && !runtimeParent.mkdirs()) throw IOException("无法创建 Java 运行环境目录")
+    if (!runtimeParent.exists() && !runtimeParent.mkdirs()) throw IOException(tr(R.string.java_runtime_manager_022))
 
     val archive = File(runtimeParent, "java$major-runtime.tar.xz")
     val partial = File(runtimeParent, "java$major-runtime.tar.xz.part")
@@ -233,7 +233,7 @@ internal suspend fun installJavaRuntime(
     var downloadedFrom: String? = null
     for ((sourceName, downloadUrl) in sources) {
         partial.delete()
-        onProgress(0f, "正在尝试 $sourceName 下载 Java $major Android ARM64 运行环境")
+        onProgress(0f, tr(R.string.java_runtime_manager_023, sourceName, major))
         val connection = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 20000
@@ -260,37 +260,37 @@ internal suspend fun installJavaRuntime(
                         downloaded += count
                         if (downloaded - lastProgressBytes >= 512 * 1024 || (total > 0 && downloaded >= total)) {
                             val fraction = if (total > 0) downloaded.toFloat() / total else 0f
-                            onProgress((fraction * 0.45f).coerceIn(0f, 0.45f), "$sourceName：Java $major ${(fraction * 100).toInt()}%")
+                            onProgress((fraction * 0.45f).coerceIn(0f, 0.45f), tr(R.string.java_runtime_manager_024, sourceName, major, (fraction * 100).toInt()))
                             lastProgressBytes = downloaded
                         }
                     }
                     output.fd.sync()
                 }
             }
-            if (downloaded == 0L) throw IOException("下载文件为空")
+            if (downloaded == 0L) throw IOException(tr(R.string.java_runtime_manager_025))
             val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
             if (!actualHash.equals(spec.sha256, ignoreCase = true)) {
-                throw IOException("SHA-256 校验失败，文件已拒绝")
+                throw IOException(tr(R.string.java_runtime_manager_026))
             }
             if (archive.exists()) archive.delete()
-            if (!partial.renameTo(archive)) throw IOException("无法保存安装包")
+            if (!partial.renameTo(archive)) throw IOException(tr(R.string.java_runtime_manager_027))
             downloadedFrom = sourceName
             break
         } catch (error: Exception) {
             partial.delete()
-            failures.add("$sourceName：${error.message ?: error.javaClass.simpleName}")
+            failures.add(tr(R.string.java_runtime_manager_028, sourceName, error.message ?: error.javaClass.simpleName))
         } finally {
             connection.disconnect()
         }
     }
     if (downloadedFrom == null) {
-        throw IOException("Java $major 所有下载源均失败：\n" + failures.joinToString("\n"))
+        throw IOException(tr(R.string.java_runtime_manager_029, major) + failures.joinToString("\n"))
     }
-    onProgress(0.46f, "已通过 SHA-256 校验（来源：$downloadedFrom）")
+    onProgress(0.46f, tr(R.string.java_runtime_manager_030, downloadedFrom))
 
-    onProgress(0.48f, "Java $major 下载完成，正在解压")
+    onProgress(0.48f, tr(R.string.java_runtime_manager_031, major))
     staging.deleteRecursively()
-    if (!staging.mkdirs()) throw IOException("无法创建 Java 解压目录")
+    if (!staging.mkdirs()) throw IOException(tr(R.string.java_runtime_manager_032))
     try {
         TarArchiveInputStream(
             XZCompressorInputStream(BufferedInputStream(FileInputStream(archive)))
@@ -299,28 +299,28 @@ internal suspend fun installJavaRuntime(
                 val entry = tar.nextTarEntry ?: break
                 val name = entry.name.replace('\\', '/')
                 if (name.isBlank() || name.startsWith("/") || name.split('/').any { it == ".." }) {
-                    throw IOException("Java 压缩包包含不安全的文件路径")
+                    throw IOException(tr(R.string.java_runtime_manager_033))
                 }
                 val output = File(staging, name)
                 val rootPath = staging.canonicalFile.toPath()
                 val outputPath = output.canonicalFile.toPath()
-                if (!outputPath.startsWith(rootPath)) throw IOException("Java 压缩包文件超出安装目录")
+                if (!outputPath.startsWith(rootPath)) throw IOException(tr(R.string.java_runtime_manager_034))
                 when {
                     entry.isDirectory -> {
-                        if (!output.exists() && !output.mkdirs()) throw IOException("无法创建 Java 目录：$name")
+                        if (!output.exists() && !output.mkdirs()) throw IOException(tr(R.string.java_runtime_manager_035, name))
                     }
                     entry.isSymbolicLink -> {
                         val linkName = entry.linkName
-                        if (File(linkName).isAbsolute) throw IOException("Java 压缩包包含绝对符号链接")
+                        if (File(linkName).isAbsolute) throw IOException(tr(R.string.java_runtime_manager_036))
                         val target = File(output.parentFile, linkName).canonicalFile.toPath()
-                        if (!target.startsWith(rootPath)) throw IOException("Java 符号链接超出安装目录")
+                        if (!target.startsWith(rootPath)) throw IOException(tr(R.string.java_runtime_manager_037))
                         output.parentFile?.mkdirs()
                         Files.createSymbolicLink(output.toPath(), Paths.get(linkName))
                     }
                     entry.isLink -> {
                         val target = File(staging, entry.linkName).canonicalFile
                         if (!target.toPath().startsWith(rootPath) || !target.exists()) {
-                            throw IOException("Java 压缩包包含无效硬链接")
+                            throw IOException(tr(R.string.java_runtime_manager_038))
                         }
                         output.parentFile?.mkdirs()
                         Files.createLink(output.toPath(), target.toPath())
@@ -331,41 +331,41 @@ internal suspend fun installJavaRuntime(
                             tar.copyTo(stream, 64 * 1024)
                         }
                     }
-                    else -> throw IOException("Java 压缩包包含不支持的文件类型：$name")
+                    else -> throw IOException(tr(R.string.java_runtime_manager_039, name))
                 }
             }
         }
 
         val releaseFile = staging.walkTopDown().firstOrNull { it.isFile && it.name == "release" }
-            ?: throw IOException("Java $major 安装包缺少 release 版本文件")
+            ?: throw IOException(tr(R.string.java_runtime_manager_040, major))
         val extractedRuntime = releaseFile.parentFile
-            ?: throw IOException("Java $major 安装包结构不完整")
+            ?: throw IOException(tr(R.string.java_runtime_manager_041, major))
         val extractedJava = File(extractedRuntime, "bin/java")
         val extractedVm = extractedRuntime.walkTopDown().firstOrNull { it.isFile && it.name == "libjvm.so" }
         val versionLine = releaseFile.readLines().firstOrNull { it.startsWith("JAVA_VERSION=") }
-            ?: throw IOException("Java $major 安装包缺少版本信息")
+            ?: throw IOException(tr(R.string.java_runtime_manager_042, major))
         val extractedVersion = versionLine.substringAfter('=').trim().trim('"')
-        if (javaMajor(extractedVersion) != major) throw IOException("Java 安装包版本不符：期望 $major，实际 $extractedVersion")
-        if (!extractedJava.isFile || extractedVm == null) throw IOException("Java $major 安装包结构不完整")
+        if (javaMajor(extractedVersion) != major) throw IOException(tr(R.string.java_runtime_manager_043, major, extractedVersion))
+        if (!extractedJava.isFile || extractedVm == null) throw IOException(tr(R.string.java_runtime_manager_041, major))
         if (!isArm64Elf(extractedJava) || !isArm64Elf(extractedVm)) {
-            throw IOException("Java $major 安装包不是 Android ARM64 架构")
+            throw IOException(tr(R.string.java_runtime_manager_044, major))
         }
         if (!extractedJava.canExecute() && !extractedJava.setExecutable(true, false)) {
-            throw IOException("无法设置 Java $major 启动文件权限")
+            throw IOException(tr(R.string.java_runtime_manager_045, major))
         }
 
         installBundledJavaRuntimeLibraries(context, major, extractedRuntime)
 
         val backup = File(runtimeParent, "jre-$major-backup")
         backup.deleteRecursively()
-        if (installed.exists() && !installed.renameTo(backup)) throw IOException("无法备份现有 Java $major")
+        if (installed.exists() && !installed.renameTo(backup)) throw IOException(tr(R.string.java_runtime_manager_046, major))
         if (!extractedRuntime.renameTo(installed)) {
             if (backup.exists()) backup.renameTo(installed)
-            throw IOException("无法安装 Java $major 到应用目录")
+            throw IOException(tr(R.string.java_runtime_manager_047, major))
         }
         try {
-            onProgress(0.92f, "正在验证 Java $major 并执行 JVM 启动自检")
-            if (verifyInstalledJava(context, major) == null) throw IOException("Java $major 安装后未检测到完整运行环境")
+            onProgress(0.92f, tr(R.string.java_runtime_manager_048, major))
+            if (verifyInstalledJava(context, major) == null) throw IOException(tr(R.string.java_runtime_manager_049, major))
         } catch (error: Exception) {
             installed.deleteRecursively()
             if (backup.exists()) backup.renameTo(installed)
@@ -373,7 +373,7 @@ internal suspend fun installJavaRuntime(
         }
         backup.deleteRecursively()
         archive.delete()
-        onProgress(1f, "Java $major 已安装，ARM64 文件与 JVM 启动自检通过")
+        onProgress(1f, tr(R.string.java_runtime_manager_050, major))
     } catch (error: Exception) {
         staging.deleteRecursively()
         archive.delete()

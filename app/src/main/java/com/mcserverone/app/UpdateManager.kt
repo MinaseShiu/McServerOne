@@ -76,7 +76,7 @@ internal object UpdateManager {
         val errors = mutableListOf<String>()
         for (address in candidates) {
             try {
-                body = httpGetText(address, mapOf("Accept" to "application/vnd.github+json"), connectMs = 8000, readMs = 15000, errorPrefix = "GitHub 返回")
+                body = httpGetText(address, mapOf("Accept" to "application/vnd.github+json"), connectMs = 8000, readMs = 15000, errorPrefix = tr(R.string.update_manager_001))
                 JSONArray(body)
                 break
             } catch (error: Exception) {
@@ -84,7 +84,7 @@ internal object UpdateManager {
                 errors.add(error.message ?: error.javaClass.simpleName)
             }
         }
-        if (body == null) throw IOException("无法连接 GitHub：" + errors.firstOrNull().orEmpty())
+        if (body == null) throw IOException(tr(R.string.update_manager_002) + errors.firstOrNull().orEmpty())
         val releases = JSONArray(body)
         var best: Pair<List<Int>, org.json.JSONObject>? = null
         for (i in 0 until releases.length()) {
@@ -120,7 +120,7 @@ internal object UpdateManager {
 
     /** Downloads the APK (mirrors/official per [mode]), verifies SHA-256 when known, then verifies package + signature. */
     fun download(context: Context, info: UpdateInfo, mode: String, onProgress: (Float, String) -> Unit): File {
-        val url = info.apkUrl ?: throw IOException("这个版本没有可下载的 APK，请前往 GitHub")
+        val url = info.apkUrl ?: throw IOException(tr(R.string.update_manager_003))
         val dir = updatesDir(context)
         dir.listFiles()?.forEach { it.delete() }
         val name = (info.apkName ?: "update.apk").replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -136,7 +136,7 @@ internal object UpdateManager {
         var from: String? = null
         for ((sourceName, address) in sourcesFor(mode, url)) {
             partial.delete()
-            onProgress(0f, "正在尝试 $sourceName 下载")
+            onProgress(0f, tr(R.string.update_manager_004, sourceName))
             val connection = (URL(address).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 30000
@@ -163,31 +163,31 @@ internal object UpdateManager {
                             if (downloaded - lastReport >= 256 * 1024) {
                                 lastReport = downloaded
                                 val fraction = if (total > 0) (downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f
-                                onProgress(fraction, "$sourceName：${formatSize(downloaded)}" + if (total > 0) " / ${formatSize(total)}" else "")
+                                onProgress(fraction, tr(R.string.java_runtime_manager_028, sourceName, formatSize(downloaded)) + if (total > 0) " / ${formatSize(total)}" else "")
                             }
                         }
                         output.fd.sync()
                     }
                 }
-                if (downloaded == 0L) throw IOException("下载文件为空")
-                if (info.apkSize > 0 && downloaded != info.apkSize) throw IOException("文件大小不符（${downloaded} / ${info.apkSize}）")
+                if (downloaded == 0L) throw IOException(tr(R.string.java_runtime_manager_025))
+                if (info.apkSize > 0 && downloaded != info.apkSize) throw IOException(tr(R.string.update_manager_005, downloaded, info.apkSize))
                 val actual = digest.digest().joinToString("") { "%02x".format(it) }
-                if (expectedSha != null && !actual.equals(expectedSha, ignoreCase = true)) throw IOException("SHA-256 校验失败，文件已拒绝")
+                if (expectedSha != null && !actual.equals(expectedSha, ignoreCase = true)) throw IOException(tr(R.string.java_runtime_manager_026))
                 if (target.exists()) target.delete()
-                if (!partial.renameTo(target)) throw IOException("无法保存安装包")
+                if (!partial.renameTo(target)) throw IOException(tr(R.string.java_runtime_manager_027))
                 from = sourceName
                 break
             } catch (error: Exception) {
                 partial.delete()
-                failures.add("$sourceName：${error.message ?: error.javaClass.simpleName}")
+                failures.add(tr(R.string.java_runtime_manager_028, sourceName, error.message ?: error.javaClass.simpleName))
             } finally {
                 connection.disconnect()
             }
         }
-        if (from == null) throw IOException("所有下载源均失败：\n" + failures.joinToString("\n"))
-        onProgress(1f, "正在校验安装包（来源：$from）")
+        if (from == null) throw IOException(tr(R.string.update_manager_006) + failures.joinToString("\n"))
+        onProgress(1f, tr(R.string.update_manager_007, from))
         verifyApk(context, target)
-        onProgress(1f, "下载完成并通过校验（来源：$from" + if (expectedSha == null) "；该版本未提供哈希，仅校验了签名）" else "；SHA-256 与签名均一致）")
+        onProgress(1f, tr(R.string.update_manager_008, from) + if (expectedSha == null) tr(R.string.update_manager_009) else tr(R.string.update_manager_010))
         return target
     }
 
@@ -207,15 +207,15 @@ internal object UpdateManager {
     fun verifyApk(context: Context, file: File) {
         val pm = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
-        val archive = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: throw IOException("安装包无法解析，已拒绝")
-        if (archive.packageName != context.packageName) throw IOException("安装包的应用包名不一致，已拒绝")
+        val archive = pm.getPackageArchiveInfo(file.absolutePath, flags) ?: throw IOException(tr(R.string.update_manager_011))
+        if (archive.packageName != context.packageName) throw IOException(tr(R.string.update_manager_012))
         val installed = pm.getPackageInfo(context.packageName, flags)
         val newSigners = signerHashes(archive)
         if (newSigners.isEmpty() || newSigners != signerHashes(installed)) {
-            throw IOException("安装包签名与当前应用不一致，已拒绝（可能是测试签名的构建）")
+            throw IOException(tr(R.string.update_manager_013))
         }
         if (versionCodeOf(archive) <= versionCodeOf(installed)) {
-            throw IOException("新版本的构建号（${versionCodeOf(archive)}）不高于当前已安装的（${versionCodeOf(installed)}），系统会拒绝覆盖安装。请前往 GitHub 手动处理")
+            throw IOException(tr(R.string.update_manager_014, versionCodeOf(archive), versionCodeOf(installed)))
         }
     }
 

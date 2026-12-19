@@ -53,7 +53,7 @@ internal fun runLoaderInstaller(
     javaMajor: Int,
     onLine: (String) -> Unit
 ): String {
-    if (verifyInstalledJava(context, javaMajor) == null) throw IOException("请先在设置中安装 Java $javaMajor（安装器需要它）")
+    if (verifyInstalledJava(context, javaMajor) == null) throw IOException(tr(R.string.core_installer_001, javaMajor))
     val runtime = javaRuntimeDirectory(context, javaMajor)
     val temp = File(context.filesDir, "server-runtime/tmp").apply { mkdirs() }
     val home = File(context.filesDir, "server-runtime/home").apply { mkdirs() }
@@ -68,11 +68,11 @@ internal fun runLoaderInstaller(
         "--installServer"
     ).directory(directory).redirectErrorStream(true)
     configureJavaEnvironment(context, builder.environment(), runtime, home, temp, isJava8Runtime(runtime)) { }
-    val log = startInstallerLog(directory, "命令：" + builder.command().joinToString(" ") + "\n工作目录：" + directory.absolutePath)
+    val log = startInstallerLog(directory, tr(R.string.core_installer_002) + builder.command().joinToString(" ") + tr(R.string.core_installer_003) + directory.absolutePath)
     val wakeLock = acquireInstallerWakeLock(context)
     val process = try { builder.start() } catch (error: Exception) {
         wakeLock?.release()
-        throw IOException("无法启动安装器：${error.message ?: error.javaClass.simpleName}", error)
+        throw IOException(tr(R.string.core_installer_004, error.message ?: error.javaClass.simpleName), error)
     }
     val watchdog = Thread {
         try {
@@ -91,15 +91,15 @@ internal fun runLoaderInstaller(
             }
         }
         val exit = process.waitFor()
-        log.appendInstallerLine("退出码：$exit")
-        if (exit != 0) throw IOException(installerNetworkHint(tail.toString() + installerOwnLogTail(directory, installerName)) + "安装器退出码 $exit。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + installerOwnLogTail(directory, installerName) + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
+        log.appendInstallerLine(tr(R.string.core_installer_005, exit))
+        if (exit != 0) throw IOException(installerNetworkHint(tail.toString() + installerOwnLogTail(directory, installerName)) + tr(R.string.core_installer_006, exit) + tail.toString().ifBlank { tr(R.string.core_installer_007) } + installerOwnLogTail(directory, installerName) + tr(R.string.core_installer_008, INSTALLER_LOG_NAME))
     } finally {
         watchdog.interrupt()
         process.destroy()
         wakeLock?.release()
     }
     return findLaunchTarget(directory)
-        ?: throw IOException("安装器退出码为 0，但目录 ${directory.absolutePath} 中没有找到可启动文件（unix_args.txt 或 forge-*.jar）。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
+        ?: throw IOException(tr(R.string.core_installer_009, directory.absolutePath) + tail.toString().ifBlank { tr(R.string.core_installer_007) } + tr(R.string.core_installer_008, INSTALLER_LOG_NAME))
 }
 
 
@@ -117,7 +117,7 @@ internal fun runQuiltInstaller(
     onLine: (String) -> Unit
 ): String {
     if (verifyInstalledJava(context, 17) == null) {
-        throw IOException("Quilt 官方安装器需要 Java 17。请先在设置中安装 Java 17；服务器运行时仍可按 Minecraft 版本选择其他 Java。")
+        throw IOException(tr(R.string.core_installer_010))
     }
     val runtime = javaRuntimeDirectory(context, 17)
     val temp = File(context.filesDir, "server-runtime/tmp").apply { mkdirs() }
@@ -134,11 +134,11 @@ internal fun runQuiltInstaller(
         "--download-server", "--install-dir=."
     ).directory(directory).redirectErrorStream(true)
     configureJavaEnvironment(context, builder.environment(), runtime, home, temp, isJava8Runtime(runtime)) { }
-    val log = startInstallerLog(directory, "命令：" + builder.command().joinToString(" ") + "\n工作目录：" + directory.absolutePath)
+    val log = startInstallerLog(directory, tr(R.string.core_installer_002) + builder.command().joinToString(" ") + tr(R.string.core_installer_003) + directory.absolutePath)
     val wakeLock = acquireInstallerWakeLock(context)
     val process = try { builder.start() } catch (error: Exception) {
         wakeLock?.release()
-        throw IOException("无法启动 Quilt 安装器：${error.message ?: error.javaClass.simpleName}", error)
+        throw IOException(tr(R.string.core_installer_011, error.message ?: error.javaClass.simpleName), error)
     }
     val watchdog = Thread {
         try {
@@ -157,8 +157,8 @@ internal fun runQuiltInstaller(
             }
         }
         val exit = process.waitFor()
-        log.appendInstallerLine("退出码：$exit")
-        if (exit != 0) throw IOException(installerNetworkHint(tail.toString()) + "Quilt 安装器退出码 $exit。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
+        log.appendInstallerLine(tr(R.string.core_installer_005, exit))
+        if (exit != 0) throw IOException(installerNetworkHint(tail.toString()) + tr(R.string.core_installer_012, exit) + tail.toString().ifBlank { tr(R.string.core_installer_007) } + tr(R.string.core_installer_008, INSTALLER_LOG_NAME))
     } finally {
         wakeLock?.release()
         watchdog.interrupt()
@@ -168,10 +168,10 @@ internal fun runQuiltInstaller(
     val vanillaServer = File(directory, "server.jar")
     val libraries = File(directory, "libraries")
     if (!launcher.isFile || !vanillaServer.isFile || !libraries.isDirectory) {
-        throw IOException("Quilt 安装器退出码为 0，但目录 ${directory.absolutePath} 缺少文件：" +
+        throw IOException(tr(R.string.core_installer_013, directory.absolutePath) +
             listOf(launcher to "quilt-server-launch.jar", vanillaServer to "server.jar", libraries to "libraries/")
                 .filter { (f, _) -> !(f.isFile || f.isDirectory) }.joinToString { it.second } +
-            "。最后输出：\n" + tail.toString().ifBlank { "（无输出）" } + "\n完整日志：实例目录/$INSTALLER_LOG_NAME")
+            tr(R.string.core_installer_014) + tail.toString().ifBlank { tr(R.string.core_installer_007) } + tr(R.string.core_installer_008, INSTALLER_LOG_NAME))
     }
     return launcher.name
 }
@@ -200,8 +200,8 @@ internal fun installerNetworkHint(log: String): String {
     if (!networkFailure) return ""
     val fakeIp = Regex("""\b198\.1[89]\.\d+\.\d+\b""").containsMatchIn(log)
     return buildString {
-        append("【网络问题，不是核心文件损坏】安装器无法连接 Mojang / Forge 服务器。\n")
-        if (fakeIp) append("日志里的 198.18.x.x 是 VPN/代理（如 Clash 的 Fake-IP 模式）分配的虚拟地址，说明流量被代理接管但连接被拒绝。\n")
-        append("请尝试：关闭 VPN/代理后重试；或在代理软件里给本应用设为直连/全局，并放行 launchermeta.mojang.com、files.minecraftforge.net、maven.minecraftforge.net；切换网络（Wi-Fi/移动数据）后重试。\n\n")
+        append(tr(R.string.core_installer_015))
+        if (fakeIp) append(tr(R.string.core_installer_016))
+        append(tr(R.string.core_installer_017))
     }
 }

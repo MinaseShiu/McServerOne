@@ -30,7 +30,7 @@ internal object ServerCoreCatalog {
         "Arclight" -> arclightGameVersions()
         "Forge" -> forgeGameVersions(source)
         "NeoForge" -> neoForgeVersionMap(source).keys.sortedWith(minecraftVersionComparator().reversed())
-        else -> throw IOException("暂不支持查询 $core 的游戏版本")
+        else -> throw IOException(tr(R.string.server_core_catalog_001, core))
     }
 
     fun loaderVersions(core: String, minecraftVersion: String, source: String = "auto"): List<String> {
@@ -41,7 +41,7 @@ internal object ServerCoreCatalog {
         val address = when (core) {
             "Fabric" -> "https://meta.fabricmc.net/v2/versions/loader/$minecraftVersion"
             "Quilt" -> "https://meta.quiltmc.org/v3/versions/loader/$minecraftVersion"
-            else -> throw IOException("$core 不需要或暂不支持此加载器版本查询")
+            else -> throw IOException(tr(R.string.server_core_catalog_002, core))
         }
         val json = JSONArray(httpGet(address))
         val versions = mutableListOf<String>()
@@ -63,19 +63,19 @@ internal object ServerCoreCatalog {
                 val installer = (0 until installers.length()).map { installers.getJSONObject(it) }
                     .firstOrNull { it.optBoolean("stable", false) }
                     ?.optString("version").orEmpty()
-                if (installer.isBlank()) throw IOException("Fabric 暂无可用的稳定安装器版本")
+                if (installer.isBlank()) throw IOException(tr(R.string.server_core_catalog_003))
                 ServerCoreArtifact(
                     "https://meta.fabricmc.net/v2/versions/loader/$minecraftVersion/$loaderVersion/$installer/server/jar",
                     "fabric-server-mc$minecraftVersion-loader$loaderVersion.jar",
                     loaderVersion
                 )
             }
-            "Quilt" -> throw IOException("Quilt 需要使用官方安装器完成服务端安装")
+            "Quilt" -> throw IOException(tr(R.string.server_core_catalog_004))
             "Arclight" -> arclightVariants(minecraftVersion)[loaderVersion]
-                ?: throw IOException("Arclight 暂无 Minecraft $minecraftVersion（$loaderVersion）的官方构建")
+                ?: throw IOException(tr(R.string.server_core_catalog_005, minecraftVersion, loaderVersion))
             "CatServer" -> catServerArtifacts()[minecraftVersion]
-                ?: throw IOException("CatServer 暂无 Minecraft $minecraftVersion 的官方构建")
-            else -> throw IOException("$core 需要专用安装器，当前 Android 安装执行引擎尚未接入")
+                ?: throw IOException(tr(R.string.server_core_catalog_006, minecraftVersion))
+            else -> throw IOException(tr(R.string.server_core_catalog_007, core))
         }
     }
 
@@ -83,13 +83,13 @@ internal object ServerCoreCatalog {
     fun installerArtifact(core: String, loaderVersion: String, source: String): ServerCoreArtifact {
         requireSafeVersion(loaderVersion)
         if (core == "Quilt") {
-            if (source != "official") throw IOException("Quilt 当前仅支持官方安装器下载源")
+            if (source != "official") throw IOException(tr(R.string.server_core_catalog_008))
             val versions = JSONArray(httpGet("https://meta.quiltmc.org/v3/versions/installer"))
-            if (versions.length() == 0) throw IOException("Quilt 官方暂未返回安装器版本")
+            if (versions.length() == 0) throw IOException(tr(R.string.server_core_catalog_009))
             val latest = versions.getJSONObject(0)
             val installerVersion = latest.optString("version")
             val url = latest.optString("url")
-            if (installerVersion.isBlank() || url.isBlank()) throw IOException("Quilt 安装器元数据不完整")
+            if (installerVersion.isBlank() || url.isBlank()) throw IOException(tr(R.string.server_core_catalog_010))
             val sha256 = latest.optJSONObject("hashes")?.optString("sha256").orEmpty()
             return ServerCoreArtifact(url, "quilt-installer-$installerVersion.jar", loaderVersion, sha256, if (sha256.isBlank()) "" else "SHA-256")
         }
@@ -97,7 +97,7 @@ internal object ServerCoreCatalog {
             "Forge" -> "net/minecraftforge/forge" to "forge"
             // 1.20.1 builds ("1.20.1-47.1.106") are published as net.neoforged:forge
             "NeoForge" -> if (loaderVersion.startsWith("1.")) "net/neoforged/forge" to "forge" else "net/neoforged/neoforge" to "neoforge"
-            else -> throw IOException("$core 不是安装器类核心")
+            else -> throw IOException(tr(R.string.server_core_catalog_011, core))
         }
         val file = "$prefix-$loaderVersion-installer.jar"
         val base = if (source == "bmclapi") "https://bmclapi2.bangbang93.com/maven"
@@ -127,7 +127,7 @@ internal object ServerCoreCatalog {
             val fileName = asset.optString("name")
             if (url.isNotBlank() && fileName.isNotBlank()) result[minecraftVersion] = ServerCoreArtifact(url, fileName, "")
         }
-        if (result.isEmpty()) throw IOException("CatServer 官方 Releases 暂无可用的服务端 JAR")
+        if (result.isEmpty()) throw IOException(tr(R.string.server_core_catalog_012))
         catServerCache = result
         result
     }
@@ -135,7 +135,7 @@ internal object ServerCoreCatalog {
     fun catServerArtifact(minecraftVersion: String): ServerCoreArtifact {
         requireSafeVersion(minecraftVersion)
         return catServerArtifacts()[minecraftVersion]
-            ?: throw IOException("CatServer 暂无 Minecraft $minecraftVersion 的官方构建")
+            ?: throw IOException(tr(R.string.server_core_catalog_006, minecraftVersion))
     }
 
     private const val ARCLIGHT_SITE = "https://files.hypertention.cn/v1/files/arclight"
@@ -159,12 +159,12 @@ internal object ServerCoreCatalog {
                 val name = item.optString("name").ifBlank { item.optString("key").substringAfterLast('/') }
                 if (Regex("[A-Za-z0-9._+-]+").matches(name) && name.any { it.isDigit() }) versions.add(name)
             }
-            arclightSiteNote = "官方下载站返回 ${items.size} 项，可用 ${versions.size} 个版本"
+            arclightSiteNote = tr(R.string.server_core_catalog_013, items.size, versions.size)
         } catch (e: Exception) {
-            arclightSiteNote = "官方下载站读取失败：${e.message ?: e.javaClass.simpleName}，已使用 GitHub 备用"
+            arclightSiteNote = tr(R.string.server_core_catalog_014, e.message ?: e.javaClass.simpleName)
         }
         try { versions.addAll(arclightGithubArtifacts().keys) } catch (_: Exception) {}
-        if (versions.isEmpty()) throw IOException("无法从 Arclight 官方下载站或 GitHub 获取版本列表")
+        if (versions.isEmpty()) throw IOException(tr(R.string.server_core_catalog_015))
         return versions.sortedWith(minecraftVersionComparator().reversed())
     }
 
@@ -197,7 +197,7 @@ internal object ServerCoreCatalog {
             }
         } catch (_: Exception) {}
         try { arclightGithubArtifacts()[minecraftVersion]?.forEach { (k, v) -> result.putIfAbsent(k, v) } } catch (_: Exception) {}
-        if (result.isEmpty()) throw IOException("Arclight 暂无 Minecraft $minecraftVersion 的官方构建")
+        if (result.isEmpty()) throw IOException(tr(R.string.server_core_catalog_016, minecraftVersion))
         arclightVariantCache[minecraftVersion] = result
         return result
     }
@@ -241,7 +241,7 @@ internal object ServerCoreCatalog {
                 result.getOrPut(minecraft) { LinkedHashMap() }.putIfAbsent(label, ServerCoreArtifact(url, fileName, label))
             }
         }
-        if (result.isEmpty()) throw IOException("Arclight 官方 Releases 暂无可用的服务端 JAR")
+        if (result.isEmpty()) throw IOException(tr(R.string.server_core_catalog_017))
         arclightGithubCache = result
         result
     }
@@ -268,7 +268,7 @@ internal object ServerCoreCatalog {
     private fun forgeMirrorGameVersions(): List<String> {
         val array = JSONArray(httpGet("$MIRROR/forge/minecraft", 8000, 12000))
         return (0 until array.length()).map { array.getString(it) }.filter { it.matches(Regex("[A-Za-z0-9._+-]+")) }
-            .also { if (it.isEmpty()) throw IOException("镜像的 Forge 版本清单为空") }
+            .also { if (it.isEmpty()) throw IOException(tr(R.string.server_core_catalog_018)) }
     }
 
     private fun forgeMirrorLoaderVersions(mc: String): List<String> {
@@ -290,7 +290,7 @@ internal object ServerCoreCatalog {
     private fun forgeLoaderVersions(mc: String, source: String): List<String> = when (source) {
         "official" -> forgeOfficialMap()[mc].orEmpty()
         "bmclapi" -> forgeMirrorLoaderVersions(mc)
-        else -> firstSuccessful({ forgeOfficialMap()[mc].orEmpty().ifEmpty { throw IOException("无此版本") } }, { forgeMirrorLoaderVersions(mc) })
+        else -> firstSuccessful({ forgeOfficialMap()[mc].orEmpty().ifEmpty { throw IOException(tr(R.string.server_core_catalog_019)) } }, { forgeMirrorLoaderVersions(mc) })
     }
 
     private fun groupNeoForge(all: List<String>): Map<String, List<String>> {
@@ -308,7 +308,7 @@ internal object ServerCoreCatalog {
 
     private fun neoForgeOfficialMap(): Map<String, List<String>> {
         val json = JSONObject(httpGet("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge", 8000, 12000))
-        val array = json.optJSONArray("versions") ?: throw IOException("NeoForge 版本清单格式无效")
+        val array = json.optJSONArray("versions") ?: throw IOException(tr(R.string.server_core_catalog_020))
         val legacy = runCatching {
             val old = JSONObject(httpGet("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/forge", 8000, 12000)).optJSONArray("versions")
             if (old == null) emptyList() else (0 until old.length()).map { old.getString(it) }
@@ -338,7 +338,7 @@ internal object ServerCoreCatalog {
             }
             val result = LinkedHashMap<String, List<String>>()
             jobs.forEach { job -> job.get()?.let { (mc, v) -> if (v.isNotEmpty()) result[mc] = v.sortedWith(minecraftVersionComparator().reversed()) } }
-            if (result.isEmpty()) throw IOException("镜像没有返回 NeoForge 版本")
+            if (result.isEmpty()) throw IOException(tr(R.string.server_core_catalog_021))
             return result
         } finally {
             pool.shutdownNow()
@@ -348,7 +348,7 @@ internal object ServerCoreCatalog {
     private fun neoForgeMirrorMetadataMap(): Map<String, List<String>> {
         val xml = httpGet("$MIRROR/maven/net/neoforged/neoforge/maven-metadata.xml", 8000, 12000)
         val versions = Regex("<version>([^<]+)</version>").findAll(xml).map { it.groupValues[1].trim() }.toList()
-        if (versions.isEmpty()) throw IOException("镜像的 NeoForge 版本清单为空")
+        if (versions.isEmpty()) throw IOException(tr(R.string.server_core_catalog_022))
         val legacy = runCatching {
             Regex("<version>([^<]+)</version>").findAll(httpGet("$MIRROR/maven/net/neoforged/forge/maven-metadata.xml", 8000, 12000))
                 .map { it.groupValues[1].trim() }.toList()
@@ -364,7 +364,7 @@ internal object ServerCoreCatalog {
             "bmclapi" -> firstSuccessful({ neoForgeMirrorMetadataMap() }, { neoForgeMirrorMap() })
             else -> firstSuccessful({ neoForgeOfficialMap() }, { neoForgeMirrorMetadataMap() }, { neoForgeMirrorMap() })
         }
-        if (map.isEmpty()) throw IOException("NeoForge 版本清单为空")
+        if (map.isEmpty()) throw IOException(tr(R.string.server_core_catalog_023))
         neoForgeCache[key] = map
         return map
     }
@@ -379,7 +379,7 @@ internal object ServerCoreCatalog {
             repeat(tasks.size) {
                 try { return completion.take().get() } catch (e: Exception) { last = e }
             }
-            throw IOException("所有来源都无法连接（" + (last?.cause?.message ?: last?.message ?: "网络错误") + "）")
+            throw IOException(tr(R.string.server_core_catalog_024) + (last?.cause?.message ?: last?.message ?: tr(R.string.mod_repository_020)) + tr(R.string.server_core_catalog_025))
         } finally {
             pool.shutdownNow()
         }
@@ -431,15 +431,15 @@ internal object ServerCoreCatalog {
                 "official" to "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json",
                 "bmclapi" to "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json"
             )
-            else -> return SourceChoice("official", "官方")
+            else -> return SourceChoice("official", tr(R.string.server_core_catalog_026))
         }
         val results = java.util.concurrent.ConcurrentHashMap<String, Long>()
         val threads = candidates.map { (key, address) ->
             Thread { probeSpeed(address)?.let { results[key] = it } }.also { it.start() }
         }
         threads.forEach { it.join(12000) }
-        val best = results.maxByOrNull { it.value } ?: return SourceChoice("official", "官方（测速均失败）")
-        val label = (if (best.key == "bmclapi") DownloadSources.tagged("BMCLAPI", true) else "官方") + "（约 ${best.value / 1024} KB/s）"
+        val best = results.maxByOrNull { it.value } ?: return SourceChoice("official", tr(R.string.server_core_catalog_027))
+        val label = (if (best.key == "bmclapi") DownloadSources.tagged("BMCLAPI", true) else tr(R.string.server_core_catalog_026)) + tr(R.string.server_core_catalog_028, best.value / 1024)
         return SourceChoice(best.key, label)
     }
 
@@ -456,12 +456,12 @@ internal object ServerCoreCatalog {
 
     private fun requireSafeVersion(value: String) {
         if (value.isBlank() || !value.matches(Regex("[A-Za-z0-9._+-]+"))) {
-            throw IOException("服务端版本号格式无效")
+            throw IOException(tr(R.string.server_core_catalog_029))
         }
     }
 
     private fun httpGet(address: String, connectMs: Int = 15000, readMs: Int = 25000): String =
-        httpGetText(address, connectMs = connectMs, readMs = readMs, errorPrefix = "版本服务器返回", userAgent = USER_AGENT)
+        httpGetText(address, connectMs = connectMs, readMs = readMs, errorPrefix = tr(R.string.server_core_catalog_030), userAgent = USER_AGENT)
 }
 
 /**

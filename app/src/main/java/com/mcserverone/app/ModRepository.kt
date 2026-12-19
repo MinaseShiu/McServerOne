@@ -44,10 +44,10 @@ internal data class ModCategory(val id: String, val label: String)
 internal data class ModUpdate(val record: InstalledModRecord, val latest: ModFileVersion)
 
 private val MODRINTH_CATEGORY_LABELS = mapOf(
-    "adventure" to "冒险", "cursed" to "诅咒", "decoration" to "装饰", "economy" to "经济", "equipment" to "装备",
-    "food" to "食物", "game-mechanics" to "游戏机制", "library" to "前置库", "magic" to "魔法", "management" to "管理",
-    "minigame" to "小游戏", "mobs" to "生物", "optimization" to "优化", "social" to "社交", "storage" to "存储",
-    "technology" to "科技", "transportation" to "交通", "utility" to "实用", "worldgen" to "世界生成"
+    "adventure" to tr(R.string.mod_repository_001), "cursed" to tr(R.string.mod_repository_002), "decoration" to tr(R.string.mod_repository_003), "economy" to tr(R.string.mod_repository_004), "equipment" to tr(R.string.mod_repository_005),
+    "food" to tr(R.string.mod_repository_006), "game-mechanics" to tr(R.string.mod_repository_007), "library" to tr(R.string.mod_repository_008), "magic" to tr(R.string.mod_repository_009), "management" to tr(R.string.mod_repository_010),
+    "minigame" to tr(R.string.mod_repository_011), "mobs" to tr(R.string.mod_repository_012), "optimization" to tr(R.string.mod_repository_013), "social" to tr(R.string.mod_repository_014), "storage" to tr(R.string.mod_repository_015),
+    "technology" to tr(R.string.mod_repository_016), "transportation" to tr(R.string.mod_repository_017), "utility" to tr(R.string.mod_repository_018), "worldgen" to tr(R.string.mod_repository_019)
 )
 
 internal data class ModPlanEntry(val project: ModProject?, val version: ModFileVersion)
@@ -121,14 +121,14 @@ internal class ModRepository(private val curseForgeKey: String) {
         for (candidate in candidates(address)) {
             try { return getOnce(candidate, headers) } catch (e: Exception) { last = e }
         }
-        throw last ?: IOException("网络错误")
+        throw last ?: IOException(tr(R.string.mod_repository_020))
     }
 
     private fun getOnce(address: String, headers: Map<String, String>): String =
-        httpGetText(address, headers + ("Accept" to "application/json"), errorPrefix = "接口返回")
+        httpGetText(address, headers + ("Accept" to "application/json"), errorPrefix = tr(R.string.mod_repository_021))
 
     private fun cfGet(path: String): JSONObject {
-        if (!curseForgeAvailable) throw IOException("此版本没有内置 CurseForge API Key")
+        if (!curseForgeAvailable) throw IOException(tr(R.string.mod_repository_022))
         return JSONObject(get("https://api.curseforge.com/v1$path", mapOf("x-api-key" to curseForgeKey)))
     }
 
@@ -340,12 +340,12 @@ internal class ModRepository(private val curseForgeKey: String) {
                 val key = modKey(source, depId)
                 when (dep.kind) {
                     DepKind.INCOMPATIBLE -> if (key in installedKeys) {
-                        warnings.add("已安装的「${projectInfo(source, depId)?.title ?: depId}」与「${current.fileName}」不兼容，请手动处理。")
+                        warnings.add(tr(R.string.mod_repository_023, projectInfo(source, depId)?.title ?: depId, current.fileName))
                     }
                     DepKind.REQUIRED -> if (seen.add(key)) {
                         val info = projectInfo(source, depId)
                         val rec = recommended(versionsFor(source, depId, mcVersion, loaders))
-                        if (rec == null) warnings.add("缺少必要前置「${info?.title ?: depId}」：没有适配 $mcVersion 与当前核心的版本，安装后可能无法启动。")
+                        if (rec == null) warnings.add(tr(R.string.mod_repository_024, info?.title ?: depId, mcVersion))
                         else {
                             required.add(ModPlanEntry(info, rec))
                             if (depth < 3) queue.add(rec to depth + 1)
@@ -362,7 +362,7 @@ internal class ModRepository(private val curseForgeKey: String) {
             if (main.projectId != apiId && !hasFile && seen.add(modKey(source, apiId))) {
                 val rec = try { recommended(versionsFor(source, apiId, mcVersion, loaders)) } catch (_: Exception) { null }
                 if (rec != null) required.add(ModPlanEntry(projectInfo(source, apiId), rec))
-                else warnings.add("未找到适配 $mcVersion 的 Fabric API，Fabric 模组可能无法启动。")
+                else warnings.add(tr(R.string.mod_repository_025, mcVersion))
             }
         }
         for (dep in main.dependencies) {
@@ -395,8 +395,8 @@ internal class ModRepository(private val curseForgeKey: String) {
         val queue = listOf(ModPlanEntry(null, update.latest)) + plan.required
         val modsDir = File(serverDir, "mods")
         queue.forEachIndexed { index, entry ->
-            onProgress("正在下载 ${index + 1}/${queue.size}：${entry.version.fileName}", 0f)
-            download(entry.version, modsDir) { onProgress("正在下载 ${index + 1}/${queue.size}：${entry.version.fileName}", it) }
+            onProgress(tr(R.string.mod_repository_026, index + 1, queue.size, entry.version.fileName), 0f)
+            download(entry.version, modsDir) { onProgress(tr(R.string.mod_repository_026, index + 1, queue.size, entry.version.fileName), it) }
             val title = if (index == 0) update.record.title else (entry.project?.title ?: entry.version.fileName)
             recordInstalledMod(serverDir, InstalledModRecord(entry.version.source.name, entry.version.projectId, entry.version.versionId, title, entry.version.fileName))
         }
@@ -410,18 +410,18 @@ internal class ModRepository(private val curseForgeKey: String) {
 
     fun download(version: ModFileVersion, modsDir: File, onProgress: (Float) -> Unit) {
         val url = resolveDownloadUrl(version)
-            ?: throw IOException("「${version.fileName}」的作者禁止第三方下载，请到 ${version.source.label} 网站手动下载。")
+            ?: throw IOException(tr(R.string.mod_repository_027, version.fileName, version.source.label))
         var last: Exception? = null
         for (candidate in candidates(url)) {
             try { downloadOnce(version, candidate, modsDir, onProgress); return } catch (e: Exception) { last = e }
         }
-        throw last ?: IOException("下载失败")
+        throw last ?: IOException(tr(R.string.mod_repository_028))
     }
 
     private fun downloadOnce(version: ModFileVersion, url: String, modsDir: File, onProgress: (Float) -> Unit) {
-        if (!modsDir.isDirectory && !modsDir.mkdirs()) throw IOException("无法创建 mods 目录")
+        if (!modsDir.isDirectory && !modsDir.mkdirs()) throw IOException(tr(R.string.mod_repository_029))
         val safeName = File(version.fileName).name
-        if (safeName.isBlank() || !safeName.endsWith(".jar", ignoreCase = true)) throw IOException("不是有效的模组文件：${version.fileName}")
+        if (safeName.isBlank() || !safeName.endsWith(".jar", ignoreCase = true)) throw IOException(tr(R.string.mod_repository_030, version.fileName))
         val target = File(modsDir, safeName)
         val part = File(modsDir, "$safeName.part")
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -432,7 +432,7 @@ internal class ModRepository(private val curseForgeKey: String) {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IOException("下载失败：HTTP $code")
+            if (code !in 200..299) throw IOException(tr(R.string.mod_repository_031, code))
             val total = connection.contentLengthLong
             val digest = when {
                 version.sha512 != null -> MessageDigest.getInstance("SHA-512")
@@ -458,11 +458,11 @@ internal class ModRepository(private val curseForgeKey: String) {
                 val expected = (version.sha512 ?: version.sha1).orEmpty()
                 if (!actual.equals(expected, ignoreCase = true)) {
                     part.delete()
-                    throw IOException("文件校验失败：${version.fileName}")
+                    throw IOException(tr(R.string.mod_repository_032, version.fileName))
                 }
             }
             if (target.exists()) target.delete()
-            if (!part.renameTo(target)) throw IOException("无法保存 ${version.fileName}")
+            if (!part.renameTo(target)) throw IOException(tr(R.string.mod_repository_033, version.fileName))
             onProgress(1f)
         } catch (e: Exception) {
             part.delete()

@@ -50,13 +50,13 @@ internal data class BackupInfo(val name: String, val size: Long, val modified: L
 internal object Nbt {
     fun readRoot(input: InputStream): Map<String, Any?> {
         val d = DataInputStream(BufferedInputStream(input))
-        if (d.readUnsignedByte() != 10) throw IOException("不是有效的 NBT 文件")
+        if (d.readUnsignedByte() != 10) throw IOException(tr(R.string.world_manager_001))
         d.readUTF()
         return readCompound(d, 0)
     }
 
     private fun readCompound(d: DataInputStream, depth: Int): Map<String, Any?> {
-        if (depth > 32) throw IOException("NBT 层级过深")
+        if (depth > 32) throw IOException(tr(R.string.world_manager_002))
         val map = HashMap<String, Any?>()
         while (true) {
             val type = d.readUnsignedByte()
@@ -86,7 +86,7 @@ internal object Nbt {
         10 -> readCompound(d, depth)
         11 -> { skip(d, d.readInt() * 4L); null }
         12 -> { skip(d, d.readInt() * 8L); null }
-        else -> throw IOException("未知的 NBT 标签 $type")
+        else -> throw IOException(tr(R.string.world_manager_003, type))
     }
 
     private fun skip(d: DataInputStream, count: Long) {
@@ -181,7 +181,7 @@ internal fun runWorldTask(title: String, instanceId: String, block: suspend (rep
     if (WorldTaskState.running) return false
     WorldTaskState.running = true
     WorldTaskState.title = title
-    WorldTaskState.detail = "准备中…"
+    WorldTaskState.detail = tr(R.string.world_manager_004)
     WorldTaskState.progress = -1f
     WorldTaskState.result = null
     WorldTaskState.instanceId = instanceId
@@ -190,9 +190,9 @@ internal fun runWorldTask(title: String, instanceId: String, block: suspend (rep
         val message = try {
             block { p, d -> WorldTaskState.progress = p; WorldTaskState.detail = d }
         } catch (e: CancellationException) {
-            "已取消"
+            tr(R.string.world_download_002)
         } catch (e: Exception) {
-            "失败：" + (e.message ?: e.javaClass.simpleName)
+            tr(R.string.world_manager_005) + (e.message ?: e.javaClass.simpleName)
         }
         WorldTaskState.result = message
         WorldTaskState.running = false
@@ -214,18 +214,18 @@ internal fun zipDirsTo(
     report: (Float, String) -> Unit,
     cancelled: () -> Boolean
 ) {
-    report(-1f, "正在统计文件…")
+    report(-1f, tr(R.string.world_manager_006))
     val files = ArrayList<FileEntry>()
     for (d in dirs) {
         val dir = File(root, d).takeIf { it.isDirectory } ?: continue
         for (f in dir.walkTopDown()) {
-            if (cancelled()) throw CancellationException("已取消")
+            if (cancelled()) throw CancellationException(tr(R.string.world_download_002))
             if (f.isFile && f.name != "session.lock") {
                 files.add(FileEntry(f, "$d/" + f.relativeTo(dir).path.replace(File.separatorChar, '/')))
             }
         }
     }
-    if (files.isEmpty()) throw IOException("没有找到可备份的文件")
+    if (files.isEmpty()) throw IOException(tr(R.string.world_manager_007))
     val total = files.sumOf { it.file.length() }.coerceAtLeast(1L)
     var done = 0L
     var lastReport = 0L
@@ -233,7 +233,7 @@ internal fun zipDirsTo(
     ZipOutputStream(BufferedOutputStream(output, 128 * 1024)).use { zip ->
         zip.setLevel(Deflater.BEST_SPEED)
         files.forEachIndexed { index, entry ->
-            if (cancelled()) throw CancellationException("已取消")
+            if (cancelled()) throw CancellationException(tr(R.string.world_download_002))
             val input = try { FileInputStream(entry.file) } catch (_: IOException) { return@forEachIndexed }
             input.use { stream ->
                 zip.putNextEntry(ZipEntry(entry.path))
@@ -266,7 +266,7 @@ internal fun createBackup(
     cancelled: () -> Boolean
 ): String {
     val dir = backupsDirectory(root)
-    if (!dir.isDirectory && !dir.mkdirs()) throw IOException("无法创建 backups 目录")
+    if (!dir.isDirectory && !dir.mkdirs()) throw IOException(tr(R.string.world_manager_008))
     val target = File(dir, name + (tag?.let { "-$it" } ?: "") + "-" + timestamp() + ".zip")
     try {
         FileOutputStream(target).use { zipDirsTo(root, dirs, it, report, cancelled) }
@@ -347,9 +347,9 @@ internal fun extractWorlds(
     targetBase: String? = null,
     cancelled: () -> Boolean
 ): List<String> {
-    report(-1f, "正在分析压缩包…")
+    report(-1f, tr(R.string.world_manager_009))
     val worlds = planWorlds(openZip, sanitizeFolderName(fallbackBase))
-    if (worlds.isEmpty()) throw IOException("压缩包里没有找到世界（缺少 level.dat）")
+    if (worlds.isEmpty()) throw IOException(tr(R.string.world_manager_010))
 
     val rules = ArrayList<Pair<String, String>>()
     val written = ArrayList<String>()
@@ -361,7 +361,7 @@ internal fun extractWorlds(
         if (overwrite) {
             val existing = listOf(dest, "${dest}_nether", "${dest}_the_end").filter { File(root, it).isDirectory }
             if (existing.isNotEmpty()) {
-                report(-1f, "还原前先备份当前的 $dest …")
+                report(-1f, tr(R.string.world_manager_011, dest))
                 createBackup(root, dest, existing, "prerestore", report, cancelled)
                 existing.forEach { File(root, it).deleteRecursively() }
             }
@@ -385,7 +385,7 @@ internal fun extractWorlds(
         ZipInputStream(counting).use { z ->
             var count = 0
             while (true) {
-                if (cancelled()) throw CancellationException("已取消")
+                if (cancelled()) throw CancellationException(tr(R.string.world_download_002))
                 val entry = z.nextEntry ?: break
                 val name = safeEntryName(entry.name) ?: continue
                 val rule = ordered.firstOrNull { name.startsWith(it.first) } ?: continue
@@ -406,7 +406,7 @@ internal fun extractWorlds(
                 val now = System.currentTimeMillis()
                 if (now - lastReport > 200) {
                     lastReport = now
-                    report((counting.count.toFloat() / total).coerceIn(0f, 1f), "已写入 $count 个文件 · ${target.name}")
+                    report((counting.count.toFloat() / total).coerceIn(0f, 1f), tr(R.string.world_manager_012, count, target.name))
                 }
             }
         }
@@ -420,7 +420,7 @@ internal fun extractWorlds(
 }
 
 internal fun deleteWorldDirs(root: File, dirs: List<String>) {
-    dirs.forEach { n -> File(root, n).let { if (it.exists() && !it.deleteRecursively()) throw IOException("无法删除 $n") } }
+    dirs.forEach { n -> File(root, n).let { if (it.exists() && !it.deleteRecursively()) throw IOException(tr(R.string.world_manager_013, n)) } }
 }
 
 /** Points the server at [name] (level-name in server.properties). Creates the file if it is missing. */

@@ -45,10 +45,10 @@ internal object SakuraProvider : TunnelProvider {
     override val id = SAKURA_ID
     override val displayName = "SakuraFrp"
     override val siteUrl = "https://www.natfrp.com/"
-    override val keyLabel = "访问密钥"
-    override val keyGuide = "1. 点下面的按钮打开 SakuraFrp 官网并登录\n2. 在“用户信息”里找到“访问密钥”并复制\n3. 回到这里点“设置”粘贴。密钥经系统密钥库加密，只保存在本机。"
+    override val keyLabel = tr(R.string.tunnel_providers_001)
+    override val keyGuide = tr(R.string.tunnel_providers_002)
     override fun createGuide(localPort: Int) =
-        "在官网的隧道页面新建隧道：类型选 TCP，本地地址填 127.0.0.1，本地端口填 $localPort（当前服务器的 server-port），节点任选一个可用的。创建后回到这里点“刷新”，再勾选它。"
+        tr(R.string.tunnel_providers_003, localPort)
     override fun fetchTunnels(key: String) = fetchSakuraTunnels(key)
     override fun check(key: String) = checkSakuraKey(key)
     override fun launchArgs(context: Context, key: String, ids: String) = listOf("-f", "$key:$ids")
@@ -59,10 +59,10 @@ internal object OpenFrpProvider : TunnelProvider {
     override val id = OPENFRP_ID
     override val displayName = "OpenFrp"
     override val siteUrl = "https://console.openfrp.net/"
-    override val keyLabel = "用户密钥"
-    override val keyGuide = "1. 点下面的按钮打开 OpenFrp 控制台并登录\n2. 在个人中心找到“用户密钥”（32 位字符）并复制\n3. 回到这里点“设置”粘贴。OpenFrp 已不再支持直接用密钥换登录凭证，所以这里只用密钥读取隧道、启动 frpc。密钥经系统密钥库加密，只保存在本机。"
+    override val keyLabel = tr(R.string.tunnel_providers_004)
+    override val keyGuide = tr(R.string.tunnel_providers_005)
     override fun createGuide(localPort: Int) =
-        "在控制台的“隧道列表”里新建隧道：类型选 TCP（Minecraft Java 版），本地地址填 127.0.0.1，本地端口填 $localPort（当前服务器的 server-port），选一个可用节点。创建后回到这里点“刷新”，再勾选它。"
+        tr(R.string.tunnel_providers_006, localPort)
 
     override fun fetchTunnels(key: String): List<TunnelInfo> {
         val conn = URL("https://api.openfrp.net/api?action=getallproxies&user=" + java.net.URLEncoder.encode(key, "UTF-8")).openConnection() as HttpURLConnection
@@ -71,11 +71,11 @@ internal object OpenFrpProvider : TunnelProvider {
         val code = conn.responseCode
         val body = runCatching { (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText() }.getOrNull().orEmpty()
         if (code !in 200..299) error("HTTP $code ${body.take(120)}")
-        val root = runCatching { JSONObject(body) }.getOrNull() ?: error("返回内容无法解析")
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: error(tr(R.string.tunnel_providers_007))
         if (!root.optBoolean("success", false)) {
             // The docs list no error format; a refused key is the only realistic failure of this call.
             val status = root.optInt("status", 401)
-            if (status in 500..599) error(root.optString("message").ifBlank { "OpenFrp 服务异常" })
+            if (status in 500..599) error(root.optString("message").ifBlank { tr(R.string.tunnel_providers_008) })
             error("HTTP 401 ${root.optString("message")}")
         }
         val nodes = root.optJSONArray("data") ?: return emptyList()
