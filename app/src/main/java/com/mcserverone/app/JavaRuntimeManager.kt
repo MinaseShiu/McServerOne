@@ -72,6 +72,34 @@ private fun isArm64Elf(file: File): Boolean {
     return elfMagic && is64Bit && isLittleEndian && machine == 183
 }
 
+/**
+ * Java 25 Android builds may need the NDK's shared C++ runtime.
+ * Bundle the ARM64 library with MSO and install it beside the runtime libraries.
+ */
+private fun installBundledJavaRuntimeLibraries(context: Context, major: Int, runtime: File) {
+    if (major != 25) return
+    val assetPath = "java-libs/arm64-v8a/libc++_shared.so"
+    val target = File(runtime, "lib/libc++_shared.so")
+    if (!target.parentFile.exists() && !target.parentFile.mkdirs()) {
+        throw IOException("无法创建 Java 25 原生运行库目录")
+    }
+    val bytes = try {
+        context.assets.open(assetPath).use { it.readBytes() }
+    } catch (error: Exception) {
+        throw IOException("Java 25 缺少随应用提供的 ARM64 C++ 运行库（libc++_shared.so）", error)
+    }
+    val temp = File(target.parentFile, "libc++_shared.so.tmp")
+    try {
+        temp.writeBytes(bytes)
+        if (!isArm64Elf(temp)) throw IOException("随应用提供的 libc++_shared.so 不是有效的 ARM64 ELF 文件")
+        if (target.exists() && !target.delete()) throw IOException("无法替换 Java 25 的 libc++_shared.so")
+        if (!temp.renameTo(target)) throw IOException("无法安装 Java 25 的 libc++_shared.so")
+        target.setReadable(true, false)
+    } finally {
+        temp.delete()
+    }
+}
+
 private fun javaMajor(version: String): Int? {
     val normalized = version.trim().trim('"')
     if (normalized.startsWith("1.8")) return 8
@@ -325,6 +353,8 @@ internal suspend fun installJavaRuntime(
         if (!extractedJava.canExecute() && !extractedJava.setExecutable(true, false)) {
             throw IOException("无法设置 Java $major 启动文件权限")
         }
+
+        installBundledJavaRuntimeLibraries(context, major, extractedRuntime)
 
         val backup = File(runtimeParent, "jre-$major-backup")
         backup.deleteRecursively()
