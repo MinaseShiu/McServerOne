@@ -427,19 +427,19 @@ private class TunnelProblem(val message: String, val fatal: Boolean)
 private fun classifyTunnelLine(raw: String, provider: TunnelProvider): TunnelProblem? {
     val l = raw.lowercase()
     return when {
-        "token" in l && ("invalid" in l || "auth" in l) || tr(R.string.tunnel_manager_018) in l && (tr(R.string.tunnel_manager_019) in l || tr(R.string.tunnel_manager_020) in l) || tr(R.string.tunnel_manager_021) in l || tr(R.string.tunnel_manager_022) in l && tr(R.string.tunnel_manager_023) in l ->
+        "token" in l && ("invalid" in l || "auth" in l) || "访问密钥" in l && ("错误" in l || "无效" in l) || "认证失败" in l || "登录失败" in l && "密钥" in l ->
             TunnelProblem(tr(R.string.tunnel_manager_024, provider.keyLabel, provider.displayName, provider.keyLabel), true)
-        tr(R.string.tunnel_manager_025) in l || "tunnel not found" in l || tr(R.string.tunnel_manager_026) in l && tr(R.string.tunnel_manager_027) in l ->
+        "隧道不存在" in l || "tunnel not found" in l || "不存在" in l && "隧道" in l ->
             TunnelProblem(tr(R.string.tunnel_manager_028), true)
-        tr(R.string.tunnel_manager_029) in l || "already" in l && ("online" in l || "in use" in l || "exist" in l) || tr(R.string.tunnel_manager_030) in l ->
+        "已在线" in l || "already" in l && ("online" in l || "in use" in l || "exist" in l) || "已被使用" in l ->
             TunnelProblem(tr(R.string.tunnel_manager_031), true)
-        tr(R.string.tunnel_manager_032) in l || tr(R.string.tunnel_manager_033) in l || "traffic" in l && "limit" in l || tr(R.string.tunnel_manager_034) in l ->
+        "实名" in l || "流量不足" in l || "traffic" in l && "limit" in l || "未购买" in l ->
             TunnelProblem(tr(R.string.tunnel_manager_035, provider.displayName), true)
         "no such host" in l || "lookup " in l && "server misbehaving" in l || "dns" in l && ("fail" in l || "error" in l) ->
             TunnelProblem(tr(R.string.tunnel_manager_036), false)
         "network is unreachable" in l || "i/o timeout" in l || "dial tcp" in l && "127.0.0.1" !in l || "connection reset" in l || "eof" in l && "login" in l ->
             TunnelProblem(tr(R.string.tunnel_manager_037), false)
-        "127.0.0.1" in l && ("refused" in l || tr(R.string.tunnel_manager_038) in l) || "connect to local service" in l ->
+        "127.0.0.1" in l && ("refused" in l || "拒绝" in l) || "connect to local service" in l ->
             TunnelProblem(tr(R.string.tunnel_manager_039), false)
         else -> null
     }

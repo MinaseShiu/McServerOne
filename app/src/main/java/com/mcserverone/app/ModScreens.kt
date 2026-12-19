@@ -87,10 +87,16 @@ private fun channelLabel(channel: String) = when (channel) {
     else -> tr(R.string.mod_screens_003)
 }
 
-private fun formatCount(n: Long): String = when {
-    n >= 100_000_000 -> tr(R.string.mod_screens_004).format(n / 100_000_000.0)
-    n >= 10_000 -> tr(R.string.mod_screens_005).format(n / 10_000.0)
-    else -> n.toString()
+private fun formatCount(n: Long): String {
+    // 中文按 亿/万 进位，其他语言按 M/K。
+    val chinese = McApp.appContext?.resources?.configuration?.locales?.get(0)?.language == "zh"
+    return when {
+        chinese && n >= 100_000_000 -> tr(R.string.mod_screens_004).format(n / 100_000_000.0)
+        chinese && n >= 10_000 -> tr(R.string.mod_screens_005).format(n / 10_000.0)
+        !chinese && n >= 1_000_000 -> "%.1fM".format(java.util.Locale.US, n / 1_000_000.0)
+        !chinese && n >= 1_000 -> "%.1fK".format(java.util.Locale.US, n / 1_000.0)
+        else -> n.toString()
+    }
 }
 
 @Composable
