@@ -93,12 +93,13 @@ internal fun TunnelScreen(
     var working by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(-1f) }
     fun verifiedId(k: String) = "$providerId|$k"
-    val cacheHit = TunnelState.verifiedKey != null && TunnelState.verifiedKey == verifiedId(key)
-    var tunnels by remember(providerId) { mutableStateOf<List<TunnelInfo>?>(if (cacheHit) TunnelState.cachedTunnels else null) }
+    // 先显示本次运行或上次保存的结果，避免每次进入页面都闪一下“验证中/空白”，后台再静默刷新。
+    val initialTunnels = remember(providerId, key) { if (key.isBlank()) null else TunnelState.verified[verifiedId(key)] ?: loadTunnelCache(prefs, providerId) }
+    var tunnels by remember(providerId) { mutableStateOf<List<TunnelInfo>?>(initialTunnels) }
     var loadingTunnels by remember { mutableStateOf(false) }
     var tunnelError by remember { mutableStateOf<String?>(null) }
     // null = not verified yet, true = the provider accepted the key, false = rejected
-    var keyValid by remember(providerId) { mutableStateOf<Boolean?>(if (cacheHit) true else null) }
+    var keyValid by remember(providerId) { mutableStateOf<Boolean?>(if (initialTunnels != null) true else null) }
     var checkId by remember { mutableStateOf(0) }
     var keyDialog by remember { mutableStateOf(false) }
     var auto by remember { mutableStateOf(prefs.getBoolean(TUNNEL_AUTO_PREF, false)) }
@@ -135,20 +136,22 @@ internal fun TunnelScreen(
             when (result) {
                 is KeyCheck.Valid -> {
                     keyValid = true
-                    TunnelState.verifiedKey = verifiedId(k); TunnelState.cachedTunnels = result.tunnels
+                    TunnelState.verified[verifiedId(k)] = result.tunnels; saveTunnelCache(prefs, p.id, result.tunnels)
                     tunnels = result.tunnels
                     TunnelState.warning = portMismatchWarning(serverPort, result.tunnels, ids.split(',', '，', ' ').filter { x -> x.isNotBlank() }, p.displayName)
                 }
-                KeyCheck.Invalid -> { keyValid = false; tunnels = null; tunnelError = tr(R.string.tunnel_screen_003, p.keyLabel); TunnelState.verifiedKey = null; TunnelState.cachedTunnels = null }
+                KeyCheck.Invalid -> { keyValid = false; tunnels = null; tunnelError = tr(R.string.tunnel_screen_003, p.keyLabel); TunnelState.verified.remove(verifiedId(k)); saveTunnelCache(prefs, p.id, null) }
                 is KeyCheck.Failed -> tunnelError = result.message
             }
         }
     }
     // Whenever the key changes, forget everything that belonged to the old one, then verify the new key.
     LaunchedEffect(providerId, key) {
-        if (key.isNotBlank() && verifiedId(key) == TunnelState.verifiedKey && keyValid == true) return@LaunchedEffect // already verified in this session
-        tunnels = null; tunnelError = null; keyValid = null
-        if (key.isNotBlank()) refreshTunnels() else { checkId++; loadingTunnels = false }
+        if (key.isNotBlank() && TunnelState.verified.containsKey(verifiedId(key)) && keyValid == true) return@LaunchedEffect // already verified in this session
+        if (key.isBlank()) { tunnels = null; tunnelError = null; keyValid = null; checkId++; loadingTunnels = false; return@LaunchedEffect }
+        // 有缓存时保留已显示的内容，仅在后台静默校验；没有缓存才显示“验证中”。
+        if (tunnels == null) { tunnelError = null; keyValid = null }
+        refreshTunnels()
     }
     // Another server has its own selection, so its port check starts over.
     LaunchedEffect(instanceId, tunnels) {
@@ -543,7 +546,7 @@ internal fun TunnelScreen(
             confirmButton = {
                 TextButton(enabled = !verifying, onClick = {
                     if (draft.isBlank()) {
-                        saveTunnelKey(prefs, providerId, "")
+                        saveTunnelKey(prefs, providerId, ""); saveTunnelCache(prefs, providerId, null)
                         key = ""
                         keyDialog = false
                     } else {
@@ -555,7 +558,7 @@ internal fun TunnelScreen(
                             when (result) {
                                 is KeyCheck.Valid -> {
                                     if (saveTunnelKey(prefs, p.id, draft)) {
-                                        TunnelState.verifiedKey = "${p.id}|$draft"; TunnelState.cachedTunnels = result.tunnels
+                                        TunnelState.verified["${p.id}|$draft"] = result.tunnels; saveTunnelCache(prefs, p.id, result.tunnels)
                                         tunnels = result.tunnels; tunnelError = null; keyValid = true
                                         key = draft; keyDialog = false
                                     }

@@ -290,8 +290,8 @@ internal object TunnelState {
         fatal = isFatal
     }
     /** Last access key SakuraFrp accepted in this process, with its tunnels, so reopening the page does not verify again. */
-    @Volatile var verifiedKey: String? = null
-    @Volatile var cachedTunnels: List<TunnelInfo>? = null
+    /** 本次运行已验证过的“服务商|密钥” → 隧道列表，切换服务商/回到页面时不必重复验证。 */
+    val verified = java.util.concurrent.ConcurrentHashMap<String, List<TunnelInfo>>()
     @Volatile var process: Process? = null
     @Volatile var secret: String = ""
     /** Addresses of the selected tunnels from the provider's API, used when the frpc log does not print one. */
@@ -644,4 +644,29 @@ class TunnelService : Service() {
             context.startService(Intent(context, TunnelService::class.java).setAction(ACTION_STOP))
         }
     }
+}
+
+
+// 隧道列表（不含密钥）的本地缓存：下次打开页面时先显示上次的结果，再在后台静默刷新。
+private fun tunnelCachePref(providerId: String) = "tunnel_cache_$providerId"
+
+internal fun loadTunnelCache(prefs: android.content.SharedPreferences, providerId: String): List<TunnelInfo>? = runCatching {
+    val text = prefs.getString(tunnelCachePref(providerId), null) ?: return null
+    val array = org.json.JSONArray(text)
+    (0 until array.length()).map {
+        val o = array.getJSONObject(it)
+        TunnelInfo(o.getInt("id"), o.getString("name"), o.getString("type"), o.getString("port"), o.optString("address").ifBlank { null }, o.optString("node"))
+    }
+}.getOrNull()
+
+internal fun saveTunnelCache(prefs: android.content.SharedPreferences, providerId: String, tunnels: List<TunnelInfo>?) {
+    val edit = prefs.edit()
+    if (tunnels == null) edit.remove(tunnelCachePref(providerId)) else {
+        val array = org.json.JSONArray()
+        tunnels.forEach {
+            array.put(org.json.JSONObject().put("id", it.id).put("name", it.name).put("type", it.type).put("port", it.localPort).put("address", it.address ?: "").put("node", it.node))
+        }
+        edit.putString(tunnelCachePref(providerId), array.toString())
+    }
+    edit.apply()
 }

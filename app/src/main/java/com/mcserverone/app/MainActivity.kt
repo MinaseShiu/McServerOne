@@ -411,7 +411,12 @@ private fun MCServerOneHome(
     var javaRuntimeStatus by remember { mutableStateOf(tr(R.string.main_activity_009)) }
     val javaInstallProgresses = remember { androidx.compose.runtime.mutableStateMapOf<Int, Float>() }
     val javaInstallMessages = remember { androidx.compose.runtime.mutableStateMapOf<Int, String>() }
-    val javaInstalled = remember { androidx.compose.runtime.mutableStateMapOf<Int, Boolean>() }
+    // 先同步做一次很快的存在性检查，避免设置页先闪“尚未安装”；体积等耗时检测仍在后台进行。
+    val javaInstalled = remember {
+        androidx.compose.runtime.mutableStateMapOf<Int, Boolean>().also { map ->
+            SUPPORTED_JAVA_VERSIONS.forEach { major -> map[major] = File(javaRuntimeDirectory(context, major), "bin/java").isFile }
+        }
+    }
     val javaSizes = remember { androidx.compose.runtime.mutableStateMapOf<Int, Long>() }
     var javaDeleteTarget by remember { mutableStateOf<Int?>(null) }
     var javaMenuFor by remember { mutableStateOf<Int?>(null) }
@@ -3380,7 +3385,7 @@ private fun MCServerOneHome(
                 "downloads" -> tr(R.string.main_activity_342)
                 else -> tr(R.string.main_activity_234)
             },
-            onDismiss = { selectionSheet = "" },
+            onDismiss = { selectionSheet = if (sheetKey == "javaSource") "javaManage" else "" },
             pinnedContent = {
                 when (sheetKey) {
                     "version" -> Column {
