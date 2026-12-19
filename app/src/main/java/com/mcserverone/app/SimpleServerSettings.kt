@@ -299,12 +299,17 @@ private fun CommonSettingsPage(
                         Text(tr(R.string.simple_server_settings_037), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     SectionCard(tr(R.string.simple_server_settings_038)) {
-                        val off = (d.values["max-tick-time"] == "-1")
+                        val watchdogPrefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
+                        var watchdogChosen by remember(instanceId) { mutableStateOf(watchdogPrefs.getBoolean("watchdog_user_set_$instanceId", false)) }
+                        // 默认视为“已禁用看门狗”（启动时自动应用）；用户手动切换过之后以实际配置为准。
+                        val off = if (watchdogChosen) d.values["max-tick-time"] == "-1" else true
                         ToggleRow(
                             tr(R.string.simple_server_settings_039),
                             tr(R.string.simple_server_settings_040),
                             off, !locked
                         ) { enable ->
+                            watchdogPrefs.edit().putBoolean("watchdog_user_set_$instanceId", true).apply()
+                            watchdogChosen = true
                             scope.launch {
                                 try {
                                     withContext(Dispatchers.IO) {

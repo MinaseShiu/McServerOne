@@ -418,6 +418,23 @@ class ServerRuntimeService : Service() {
         }
         val backupInstance = ServerRuntimeState.activeInstanceId
         val backupPrefs = getSharedPreferences("download_settings", MODE_PRIVATE)
+        // 看门狗默认禁用：用户没有手动改过时，启动前把 max-tick-time 设为 -1（手机偶发卡顿不会被误判为卡死）。
+        if (backupInstance != null && !backupPrefs.getBoolean("watchdog_user_set_$backupInstance", false)) {
+            runCatching {
+                val props = File(working, "server.properties")
+                if (props.isFile) {
+                    val text = props.readText()
+                    val updated = setProperty(text, "max-tick-time", "-1")
+                    if (updated != text) props.writeText(updated)
+                }
+                val spigot = File(working, "spigot.yml")
+                if (spigot.isFile) {
+                    val yml = spigot.readText()
+                    val updated = Regex("(?m)^(\\s*)timeout-time:\\s*\\S+").replace(yml) { "${it.groupValues[1]}timeout-time: 86400" }
+                    if (updated != yml) spigot.writeText(updated)
+                }
+            }
+        }
         val startCfg = backupInstance?.let { autoBackupSettings(backupPrefs, it) }
         if (startCfg != null && startCfg.enabled && startCfg.onStart) {
             ServerRuntimeState.append(tr(R.string.server_runtime_service_017))
@@ -479,6 +496,7 @@ class ServerRuntimeService : Service() {
             val isJava8 = runtime.name == "jre-8" ||
                 File(runtime, "release").let { it.isFile && it.readText().contains("JAVA_VERSION=\"1.8") }
             val userChoseGc = jvmArgs.any { Regex("^-XX:[+-]Use[A-Za-z0-9]+GC$", RegexOption.IGNORE_CASE).matches(it) }
+            var autoConfirmFml = false
             val command = buildList {
                 add(java.absolutePath)
                 add("-Xms$xms")
@@ -488,6 +506,14 @@ class ServerRuntimeService : Service() {
                 add("-Djava.io.tmpdir=${temp.absolutePath}")
                 add("-Duser.home=${home.absolutePath}")
                 add("-Djava.awt.headless=true")
+                // Forge 1.12–1.16 在世界与模组不一致时会要求在控制台输入 /fml confirm。启动前已自动备份世界时，
+                // 直接自动确认，省去手动输入（数据有备份可回滚）。
+                if (!jarName.startsWith("@") && startCfg != null && startCfg.enabled && startCfg.onStart &&
+                    jvmArgs.none { it.startsWith("-Dfml.queryResult") }
+                ) {
+                    add("-Dfml.queryResult=confirm")
+                    autoConfirmFml = true
+                }
                 if (jarName.startsWith("@")) {
                     // Modern Forge/NeoForge: java [jvm args] @libraries/.../unix_args.txt [server args]
                     add(jarName)
@@ -498,6 +524,7 @@ class ServerRuntimeService : Service() {
                 addAll(serverArgs)
             }
             ServerRuntimeState.append(tr(R.string.server_runtime_service_027) + command.joinToString(" "))
+            if (autoConfirmFml) ServerRuntimeState.append(tr(R.string.fml_auto_confirm))
             // Helps diagnose "missing dependency" crashes: show exactly which mods the process will see.
             runCatching {
                 val mods = File(working, "mods").listFiles()?.map { it.name }?.filter { it.endsWith(".jar") || it.endsWith(".jar.disabled") }?.sorted().orEmpty()
