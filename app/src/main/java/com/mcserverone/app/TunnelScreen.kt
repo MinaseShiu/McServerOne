@@ -350,9 +350,9 @@ internal fun TunnelScreen(
                     }
                 }
             }
-            Text(tr(R.string.tunnel_manager_027), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr(R.string.common_tunnel), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             NavCard(
-                title = if (instanceId == null) tr(R.string.tunnel_manager_027) else tr(R.string.tunnel_screen_044, instanceName), summary = tunnelSummary,
+                title = if (instanceId == null) tr(R.string.common_tunnel) else tr(R.string.tunnel_screen_044, instanceName), summary = tunnelSummary,
                 badge = tunnels?.let { tr(R.string.tunnel_screen_045, it.size) }
             ) { page = TunnelPage.Tunnels }
             Spacer(Modifier.height(24.dp))
@@ -433,7 +433,7 @@ internal fun TunnelScreen(
 
     @Composable
     fun androidx.compose.foundation.layout.ColumnScope.TunnelsPage() {
-        SubHeader(if (instanceId == null) tr(R.string.tunnel_manager_027) else tr(R.string.tunnel_screen_044, instanceName)) {
+        SubHeader(if (instanceId == null) tr(R.string.common_tunnel) else tr(R.string.tunnel_screen_044, instanceName)) {
             TextButton(onClick = { refreshTunnels() }, enabled = key.isNotBlank() && !loadingTunnels) { Text(tr(R.string.tunnel_screen_063)) }
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {

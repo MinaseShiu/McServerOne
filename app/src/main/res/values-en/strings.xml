@@ -952,8 +952,8 @@
     <string name="main_activity_142">After a core is installed, Java is recommended by Minecraft version.</string>
     <string name="main_activity_143">Minecraft %1$s recommends Java %2$s; follows it automatically by default.</string>
     <string name="main_activity_144">Max memory</string>
-    <string name="main_activity_145">%d MB (%.1f GB)</string>
-    <string name="main_activity_146">Device memory is about %.1f GB. Keep the max at or below %.1f GB; a larger value may get the app killed by the system.</string>
+    <string name="main_activity_145">%1$d MB (%2$.1f GB)</string>
+    <string name="main_activity_146">Device memory is about %1$.1f GB. Keep the max at or below %2$.1f GB; a larger value may get the app killed by the system.</string>
     <string name="main_activity_147">Advanced launch arguments</string>
     <string name="main_activity_148">Min memory Xms (M)</string>
     <string name="main_activity_149">Enter a number; the unit is fixed to M.</string>

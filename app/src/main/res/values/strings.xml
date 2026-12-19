@@ -976,8 +976,8 @@
     <string name="main_activity_142">安装核心后会按 Minecraft 版本推荐 Java。</string>
     <string name="main_activity_143">Minecraft %1$s 推荐 Java %2$s，默认自动跟随。</string>
     <string name="main_activity_144">最大内存</string>
-    <string name="main_activity_145">%d MB（%.1f GB）</string>
-    <string name="main_activity_146">设备内存约 %.1f GB，建议最大不超过 %.1f GB，过大可能被系统强制结束。</string>
+    <string name="main_activity_145">%1$d MB（%2$.1f GB）</string>
+    <string name="main_activity_146">设备内存约 %1$.1f GB，建议最大不超过 %2$.1f GB，过大可能被系统强制结束。</string>
     <string name="main_activity_147">高级启动参数</string>
     <string name="main_activity_148">最小内存 Xms（M）</string>
     <string name="main_activity_149">请填写数字，单位固定为 M。</string>
