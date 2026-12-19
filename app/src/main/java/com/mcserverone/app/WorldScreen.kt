@@ -113,12 +113,12 @@ internal fun WorldManagerScreen(
     val busy = WorldTaskState.running
 
     fun rootOrThrow(): File {
-        val uri = treeUri ?: throw IOException("请先选择服务器存储位置")
+        val uri = treeUri ?: throw IOException(tr(R.string.mod_screens_006))
         return resolveServerDirectory(appContext, uri, folderName)
     }
 
     LaunchedEffect(treeUri, folderName, WorldTaskState.doneCounter) {
-        if (treeUri == null) { error = "请先选择服务器存储位置"; loading = false; return@LaunchedEffect }
+        if (treeUri == null) { error = tr(R.string.mod_screens_006); loading = false; return@LaunchedEffect }
         try {
             val r = withContext(Dispatchers.IO) { resolveServerDirectory(appContext, treeUri, folderName) }
             val ws = withContext(Dispatchers.IO) { listWorlds(r) }
@@ -133,40 +133,40 @@ internal fun WorldManagerScreen(
                 sizes = sizes + (w.folder to size)
             }
         } catch (e: Exception) {
-            error = e.message ?: "读取世界失败"
+            error = e.message ?: tr(R.string.world_screen_001)
             loading = false
         }
     }
 
     fun backupWorld(w: WorldInfo) {
-        val started = runWorldTask("备份 ${w.folder}", instanceId) { report ->
+        val started = runWorldTask(tr(R.string.world_screen_002, w.folder), instanceId) { report ->
             val r = rootOrThrow()
             val live = online && w.folder == activeLevel
             if (live) {
-                report(-1f, "正在让服务器保存世界…")
+                report(-1f, tr(R.string.world_screen_003))
                 sendServerCommand(appContext, "save-off")
                 sendServerCommand(appContext, "save-all flush")
                 delay(4000)
             }
             try {
                 val name = createBackup(r, w.folder, w.dirs, null, report) { WorldTaskState.cancelRequested }
-                "已备份：backups/$name"
+                tr(R.string.world_screen_004, name)
             } finally {
                 if (live) sendServerCommand(appContext, "save-on")
             }
         }
-        if (!started) AppSnackbar.show("已有任务正在进行")
+        if (!started) AppSnackbar.show(tr(R.string.world_screen_005))
     }
 
     val exportWorldLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val w = pendingExportWorld
         pendingExportWorld = null
         if (uri != null && w != null) {
-            runWorldTask("导出 ${w.folder}", instanceId) { report ->
+            runWorldTask(tr(R.string.world_screen_006, w.folder), instanceId) { report ->
                 val r = rootOrThrow()
-                val out = appContext.contentResolver.openOutputStream(uri) ?: throw IOException("无法写入目标文件")
+                val out = appContext.contentResolver.openOutputStream(uri) ?: throw IOException(tr(R.string.world_screen_007))
                 zipDirsTo(r, w.dirs, out, report) { WorldTaskState.cancelRequested }
-                "已导出 ${w.folder}.zip"
+                tr(R.string.world_screen_008, w.folder)
             }
         }
     }
@@ -174,15 +174,15 @@ internal fun WorldManagerScreen(
         val b = pendingExportBackup
         pendingExportBackup = null
         if (uri != null && b != null) {
-            runWorldTask("导出 ${b.name}", instanceId) { report ->
+            runWorldTask(tr(R.string.world_screen_006, b.name), instanceId) { report ->
                 val r = rootOrThrow()
-                val src = File(backupsDirectory(r), b.name).takeIf { it.isFile } ?: throw IOException("备份文件不存在")
-                report(-1f, "正在复制…")
+                val src = File(backupsDirectory(r), b.name).takeIf { it.isFile } ?: throw IOException(tr(R.string.world_screen_009))
+                report(-1f, tr(R.string.world_screen_010))
                 src.inputStream().use { input ->
                     appContext.contentResolver.openOutputStream(uri)?.use { output -> input.copyTo(output) }
-                        ?: throw IOException("无法写入目标文件")
+                        ?: throw IOException(tr(R.string.world_screen_007))
                 }
-                "已导出 ${b.name}"
+                tr(R.string.world_screen_011, b.name)
             }
         }
     }
@@ -194,8 +194,8 @@ internal fun WorldManagerScreen(
         val doc = DocumentFile.fromSingleUri(appContext, uri)
         val displayName = (doc?.name ?: "imported-world").removeSuffix(".zip").removeSuffix(".ZIP")
         val size = doc?.length() ?: 1L
-        launchImportTask("导入世界", instanceId, { rootOrThrow() }, mode) { _ ->
-            ImportSource({ appContext.contentResolver.openInputStream(uri) ?: throw IOException("无法读取压缩包") }, size, displayName)
+        launchImportTask(tr(R.string.world_screen_012), instanceId, { rootOrThrow() }, mode) { _ ->
+            ImportSource({ appContext.contentResolver.openInputStream(uri) ?: throw IOException(tr(R.string.world_screen_013)) }, size, displayName)
         }
     }
 
@@ -204,23 +204,23 @@ internal fun WorldManagerScreen(
     if (confirm == WorldConfirm.IMPORT_CHOICE && importUri != null) {
         AlertDialog(
             onDismissRequest = { confirm = null; pendingImportUri = null },
-            title = { Text("导入后怎么处理？") },
+            title = { Text(tr(R.string.world_screen_014)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("服务器同一时间只会使用一个世界（当前：$activeLevel）。")
-                    Text("• 设为当前世界：与现有世界共存，导入后服务器改用它。", style = MaterialTheme.typography.bodySmall)
-                    Text("• 替换当前世界：用它覆盖“$activeLevel”，覆盖前自动备份。", style = MaterialTheme.typography.bodySmall)
-                    Text("• 仅导入：只放进服务器，不切换。", style = MaterialTheme.typography.bodySmall)
+                    Text(tr(R.string.world_screen_015, activeLevel))
+                    Text(tr(R.string.world_screen_016), style = MaterialTheme.typography.bodySmall)
+                    Text(tr(R.string.world_screen_017, activeLevel), style = MaterialTheme.typography.bodySmall)
+                    Text(tr(R.string.world_screen_018), style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { confirm = null; pendingImportUri = null; startImport(importUri, "switch") }) { Text("设为当前世界") }
-                    TextButton(onClick = { confirm = null; pendingImportUri = null; startImport(importUri, "replace") }) { Text("替换当前世界") }
-                    TextButton(onClick = { confirm = null; pendingImportUri = null; startImport(importUri, "only") }) { Text("仅导入") }
+                    TextButton(onClick = { confirm = null; pendingImportUri = null; startImport(importUri, "switch") }) { Text(tr(R.string.world_screen_019)) }
+                    TextButton(onClick = { confirm = null; pendingImportUri = null; startImport(importUri, "replace") }) { Text(tr(R.string.world_screen_020)) }
+                    TextButton(onClick = { confirm = null; pendingImportUri = null; startImport(importUri, "only") }) { Text(tr(R.string.world_screen_021)) }
                 }
             },
-            dismissButton = { TextButton(onClick = { confirm = null; pendingImportUri = null }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { confirm = null; pendingImportUri = null }) { Text(tr(R.string.mod_screens_066)) } }
         )
     }
     val cw = targetWorld
@@ -228,76 +228,76 @@ internal fun WorldManagerScreen(
     if (confirm == WorldConfirm.DELETE_WORLD && cw != null) {
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("删除世界") },
-            text = { Text("将永久删除世界“${cw.folder}”及其下界、末地文件夹，无法恢复。建议先备份。确定删除吗？") },
+            title = { Text(tr(R.string.world_screen_022)) },
+            text = { Text(tr(R.string.world_screen_023, cw.folder)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
-                    runWorldTask("删除 ${cw.folder}", instanceId) { _ ->
+                    runWorldTask(tr(R.string.world_screen_024, cw.folder), instanceId) { _ ->
                         deleteWorldDirs(rootOrThrow(), cw.dirs)
-                        "已删除 ${cw.folder}"
+                        tr(R.string.world_screen_025, cw.folder)
                     }
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }) { Text(tr(R.string.mod_screens_054), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(tr(R.string.mod_screens_066)) } }
         )
     }
     if (confirm == WorldConfirm.RESTORE && cb != null) {
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("还原备份") },
-            text = { Text("将用“${cb.name}”覆盖同名世界。覆盖前会先把当前世界自动备份一份（带 prerestore 标记），确定继续吗？") },
+            title = { Text(tr(R.string.world_screen_026)) },
+            text = { Text(tr(R.string.world_screen_027, cb.name)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
-                    runWorldTask("还原 ${cb.name}", instanceId) { report ->
+                    runWorldTask(tr(R.string.world_screen_028, cb.name), instanceId) { report ->
                         val r = rootOrThrow()
-                        val src = File(backupsDirectory(r), cb.name).takeIf { it.isFile } ?: throw IOException("备份文件不存在")
+                        val src = File(backupsDirectory(r), cb.name).takeIf { it.isFile } ?: throw IOException(tr(R.string.world_screen_009))
                         val written = extractWorlds(r, { src.inputStream() }, src.length(), cb.worldName ?: "world", true, report) { WorldTaskState.cancelRequested }
-                        "已还原：" + written.joinToString("、")
+                        tr(R.string.world_screen_029) + written.joinToString(tr(R.string.server_runtime_service_029))
                     }
-                }) { Text("还原") }
+                }) { Text(tr(R.string.simple_server_settings_046)) }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(tr(R.string.mod_screens_066)) } }
         )
     }
     if (confirmBatchDelete) {
         val names = selectedBackups.toList()
         AlertDialog(
             onDismissRequest = { confirmBatchDelete = false },
-            title = { Text("删除备份") },
-            text = { Text("确定删除选中的 ${names.size} 个备份吗？此操作无法撤销。") },
+            title = { Text(tr(R.string.world_screen_030)) },
+            text = { Text(tr(R.string.world_screen_031, names.size)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmBatchDelete = false
                     selectedBackups.clear()
-                    runWorldTask("删除备份", instanceId) { _ ->
+                    runWorldTask(tr(R.string.world_screen_030), instanceId) { _ ->
                         val dir = backupsDirectory(rootOrThrow())
                         var n = 0
                         names.forEach { if (File(dir, it).delete()) n++ }
-                        "已删除 $n 个备份"
+                        tr(R.string.world_screen_032, n)
                     }
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }) { Text(tr(R.string.mod_screens_054), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmBatchDelete = false }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { confirmBatchDelete = false }) { Text(tr(R.string.mod_screens_066)) } }
         )
     }
     if (confirm == WorldConfirm.DELETE_BACKUP && cb != null) {
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("删除备份") },
-            text = { Text("确定删除备份“${cb.name}”吗？") },
+            title = { Text(tr(R.string.world_screen_030)) },
+            text = { Text(tr(R.string.world_screen_033, cb.name)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = null
-                    runWorldTask("删除备份", instanceId) { _ ->
+                    runWorldTask(tr(R.string.world_screen_030), instanceId) { _ ->
                         val f = File(backupsDirectory(rootOrThrow()), cb.name)
-                        if (!f.isFile || !f.delete()) throw IOException("无法删除备份")
-                        "已删除 ${cb.name}"
+                        if (!f.isFile || !f.delete()) throw IOException(tr(R.string.world_screen_034))
+                        tr(R.string.world_screen_025, cb.name)
                     }
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }) { Text(tr(R.string.mod_screens_054), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(tr(R.string.mod_screens_066)) } }
         )
     }
 
@@ -313,15 +313,15 @@ internal fun WorldManagerScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("世界与备份", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            TextButton(onClick = onBack) { Text("返回") }
+            Text(tr(R.string.world_screen_035), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onBack) { Text(tr(R.string.mod_screens_009)) }
         }
 
         WorldTaskCard(instanceId)
 
         TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0; selectedBackups.clear() }, text = { Text("世界 ${worlds.size}") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("备份 ${backups.size}") })
+            Tab(selected = tab == 0, onClick = { tab = 0; selectedBackups.clear() }, text = { Text(tr(R.string.world_screen_036, worlds.size)) })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(tr(R.string.world_screen_002, backups.size)) })
         }
 
         if (loading) {
@@ -342,32 +342,32 @@ internal fun WorldManagerScreen(
            if (currentTab == 0) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
-                    Button(onClick = { page = "download" }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("下载世界（CurseForge）") }
+                    Button(onClick = { page = "download" }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.world_screen_037)) }
                 }
                 item {
                     OutlinedButton(
                         onClick = { importLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
                         enabled = !busy && !locked, modifier = Modifier.fillMaxWidth()
-                    ) { Text("导入世界（zip 压缩包）") }
+                    ) { Text(tr(R.string.world_screen_038)) }
                 }
                 if (worlds.isEmpty()) item {
-                    Text("还没有世界。启动一次服务器会自动生成，或者导入一个存档。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr(R.string.world_screen_039), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 items(worlds.sortedByDescending { it.folder == activeLevel }, key = { it.folder }) { w ->
                     Card(Modifier.fillMaxWidth().animateItem().animateContentSize(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(w.folder, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                if (w.folder == activeLevel) Text("当前世界", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                                if (w.folder == activeLevel) Text(tr(R.string.world_screen_040), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                             }
                             val info = buildList {
-                                w.version?.let { add("版本 $it") }
-                                w.lastPlayed?.let { add("最后游玩 ${formatDateTime(it)}") }
-                                add("大小 " + (sizes[w.folder]?.let { formatBytes(it) } ?: "计算中…"))
+                                w.version?.let { add(tr(R.string.world_screen_041, it)) }
+                                w.lastPlayed?.let { add(tr(R.string.world_screen_042, formatDateTime(it))) }
+                                add(tr(R.string.world_screen_043) + (sizes[w.folder]?.let { formatBytes(it) } ?: tr(R.string.world_screen_044)))
                             }
                             Text(info.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (w.seed != null) Text("种子 ${w.seed}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (w.extraDirs.isNotEmpty()) Text("包含：" + w.dirs.joinToString("、"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (w.seed != null) Text(tr(R.string.world_screen_045, w.seed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (w.extraDirs.isNotEmpty()) Text(tr(R.string.world_screen_046) + w.dirs.joinToString(tr(R.string.server_runtime_service_029)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (w.folder != activeLevel) {
                                 Button(
                                     onClick = {
@@ -376,18 +376,18 @@ internal fun WorldManagerScreen(
                                             val ok = runCatching { withContext(Dispatchers.IO) { setActiveWorld(rootOrThrow(), w.folder) } }
                                             if (ok.isSuccess) {
                                                 activeLevel = w.folder
-                                                AppSnackbar.show("已将当前世界设为 ${w.folder}，下次启动生效")
-                                            } else AppSnackbar.show("切换失败：${ok.exceptionOrNull()?.message}")
+                                                AppSnackbar.show(tr(R.string.world_screen_047, w.folder))
+                                            } else AppSnackbar.show(tr(R.string.world_screen_048, ok.exceptionOrNull()?.message))
                                         }
                                     },
                                     enabled = !busy && !locked, modifier = Modifier.fillMaxWidth()
-                                ) { Text("设为当前世界") }
+                                ) { Text(tr(R.string.world_screen_019)) }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                OutlinedButton(onClick = { backupWorld(w) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("备份") }
-                                OutlinedButton(onClick = { pendingExportWorld = w; exportWorldLauncher.launch("${w.folder}.zip") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("导出") }
+                                OutlinedButton(onClick = { backupWorld(w) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(tr(R.string.world_screen_049)) }
+                                OutlinedButton(onClick = { pendingExportWorld = w; exportWorldLauncher.launch("${w.folder}.zip") }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(tr(R.string.world_screen_050)) }
                                 OutlinedButton(onClick = { targetWorld = w; confirm = WorldConfirm.DELETE_WORLD }, enabled = !busy && !locked, modifier = Modifier.weight(1f)) {
-                                    Text("删除", color = if (!busy && !locked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                                    Text(tr(R.string.mod_screens_054), color = if (!busy && !locked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
                                 }
                             }
                         }
@@ -401,15 +401,15 @@ internal fun WorldManagerScreen(
                     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
                         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             androidx.compose.material3.IconButton(onClick = { selectedBackups.clear() }) {
-                                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, contentDescription = "退出")
+                                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, contentDescription = tr(R.string.mod_screens_050))
                             }
-                            Text("已选择 ${selectedBackups.size} 项", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.mod_screens_051, selectedBackups.size), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                             TextButton(onClick = {
                                 if (selectedBackups.size == backups.size) selectedBackups.clear()
                                 else { selectedBackups.clear(); selectedBackups.addAll(backups.map { it.name }) }
-                            }) { Text("全选") }
+                            }) { Text(tr(R.string.mod_screens_052)) }
                             androidx.compose.material3.IconButton(onClick = { confirmBatchDelete = true }, enabled = !busy) {
-                                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)
+                                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Delete, contentDescription = tr(R.string.mod_screens_054), tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -419,7 +419,7 @@ internal fun WorldManagerScreen(
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { AutoBackupCard(instanceId) }
                 if (backups.isEmpty()) item {
-                    Text("还没有备份。在“世界”里点备份即可，备份文件保存在实例目录的 backups 文件夹。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr(R.string.world_screen_051), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 items(backups, key = { it.name }) { b ->
                     val picked = b.name in selectedBackups
@@ -438,13 +438,13 @@ internal fun WorldManagerScreen(
                             Text(b.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
                             Text(
                                 formatDateTime(b.modified) + " · " + formatBytes(b.size) +
-                                    when (b.kind) { "auto" -> " · 自动备份"; "prerestore" -> " · 还原前备份"; else -> "" },
+                                    when (b.kind) { "auto" -> tr(R.string.world_screen_052); "prerestore" -> tr(R.string.world_screen_053); else -> "" },
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (!inSelect) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                Button(onClick = { targetBackup = b; confirm = WorldConfirm.RESTORE }, enabled = !busy && !locked, modifier = Modifier.weight(1f)) { Text("还原") }
-                                OutlinedButton(onClick = { pendingExportBackup = b; exportBackupLauncher.launch(b.name) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("导出") }
+                                Button(onClick = { targetBackup = b; confirm = WorldConfirm.RESTORE }, enabled = !busy && !locked, modifier = Modifier.weight(1f)) { Text(tr(R.string.simple_server_settings_046)) }
+                                OutlinedButton(onClick = { pendingExportBackup = b; exportBackupLauncher.launch(b.name) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(tr(R.string.world_screen_050)) }
                                 OutlinedButton(onClick = { targetBackup = b; confirm = WorldConfirm.DELETE_BACKUP }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                                    Text("删除", color = if (!busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                                    Text(tr(R.string.mod_screens_054), color = if (!busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
                                 }
                             }
                         }
@@ -469,8 +469,8 @@ private fun AutoBackupCard(instanceId: String) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("自动备份", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("自动备份当前世界，只保留最近几份，不会动手动备份。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr(R.string.world_screen_054), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(tr(R.string.world_screen_055), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 androidx.compose.material3.Switch(checked = settings.enabled, onCheckedChange = { prefs.edit().putBoolean("world_auto_enabled_$instanceId", it).apply(); refresh() })
             }
@@ -480,7 +480,7 @@ private fun AutoBackupCard(instanceId: String) {
                     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { expanded = !expanded }.padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("自动备份选项", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text(tr(R.string.world_screen_056), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     androidx.compose.material3.Icon(
                         Icons.Filled.KeyboardArrowDown, contentDescription = null,
                         modifier = Modifier.graphicsLayer { rotationZ = if (expanded) 180f else 0f }
@@ -488,18 +488,18 @@ private fun AutoBackupCard(instanceId: String) {
                 }
                 androidx.compose.animation.AnimatedVisibility(visible = expanded) {
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AutoToggle("每次启动前备份", settings.onStart) { prefs.edit().putBoolean("world_auto_on_start_$instanceId", it).apply(); refresh() }
-                    AutoToggle("关服后备份", settings.onStop) { prefs.edit().putBoolean("world_auto_on_stop_$instanceId", it).apply(); refresh() }
-                    Text("运行中定时备份", fontWeight = FontWeight.SemiBold)
+                    AutoToggle(tr(R.string.world_screen_057), settings.onStart) { prefs.edit().putBoolean("world_auto_on_start_$instanceId", it).apply(); refresh() }
+                    AutoToggle(tr(R.string.world_screen_058), settings.onStop) { prefs.edit().putBoolean("world_auto_on_stop_$instanceId", it).apply(); refresh() }
+                    Text(tr(R.string.world_screen_059), fontWeight = FontWeight.SemiBold)
                     ChoiceRow(
-                        listOf(0 to "关闭", 30 to "30 分钟", 60 to "1 小时", 180 to "3 小时", 360 to "6 小时"),
+                        listOf(0 to tr(R.string.tunnel_screen_079), 30 to tr(R.string.world_screen_060), 60 to tr(R.string.world_screen_061), 180 to tr(R.string.world_screen_062), 360 to tr(R.string.world_screen_063)),
                         settings.intervalMinutes
                     ) { prefs.edit().putInt("world_auto_interval_$instanceId", it).apply(); refresh() }
-                    Text("保留最近几份自动备份", fontWeight = FontWeight.SemiBold)
+                    Text(tr(R.string.world_screen_064), fontWeight = FontWeight.SemiBold)
                     ChoiceRow(listOf(3 to "3", 5 to "5", 10 to "10", 20 to "20"), settings.keep) {
                         prefs.edit().putInt("world_auto_keep_$instanceId", it).apply(); refresh()
                     }
-                    Text("定时备份在服务器在线时进行，会先让服务器保存世界，期间可能短暂卡顿。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr(R.string.world_screen_065), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
                 }

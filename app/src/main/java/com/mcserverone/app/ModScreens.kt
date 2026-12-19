@@ -82,14 +82,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private fun channelLabel(channel: String) = when (channel) {
-    "release" -> "正式版"
-    "beta" -> "测试版"
-    else -> "早期版"
+    "release" -> tr(R.string.mod_screens_001)
+    "beta" -> tr(R.string.mod_screens_002)
+    else -> tr(R.string.mod_screens_003)
 }
 
 private fun formatCount(n: Long): String = when {
-    n >= 100_000_000 -> "%.1f 亿".format(n / 100_000_000.0)
-    n >= 10_000 -> "%.1f 万".format(n / 10_000.0)
+    n >= 100_000_000 -> tr(R.string.mod_screens_004).format(n / 100_000_000.0)
+    n >= 10_000 -> tr(R.string.mod_screens_005).format(n / 10_000.0)
     else -> n.toString()
 }
 
@@ -126,10 +126,10 @@ internal fun ModManagerScreen(
 
     LaunchedEffect(treeUri, folderName) {
         try {
-            serverDir = withContext(Dispatchers.IO) { resolveServerDirectory(context, treeUri ?: throw java.io.IOException("请先选择服务器存储位置"), folderName) }
+            serverDir = withContext(Dispatchers.IO) { resolveServerDirectory(context, treeUri ?: throw java.io.IOException(tr(R.string.mod_screens_006)), folderName) }
             dirError = null
         } catch (e: Exception) {
-            dirError = e.message ?: "无法打开实例目录"
+            dirError = e.message ?: tr(R.string.mod_screens_007)
         }
     }
 
@@ -181,28 +181,28 @@ internal fun ModManagerScreen(
         ) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("模组下载", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(tr(R.string.mod_screens_008), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(
                         "$core · Minecraft ${mcVersion ?: "未知"} · 仅显示严格匹配的模组",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
                     )
                 }
-                TextButton(onClick = onBack) { Text("返回") }
+                TextButton(onClick = onBack) { Text(tr(R.string.mod_screens_009)) }
             }
         }
 
         if (mcVersion == null) {
-            Text("这个实例还没有安装核心，请先下载服务端核心后再安装模组。", color = MaterialTheme.colorScheme.error)
+            Text(tr(R.string.mod_screens_010), color = MaterialTheme.colorScheme.error)
             return@Column
         }
         dirError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (serverRunning) {
-            Text("服务器正在运行，新安装或删除的模组需要重启服务器后才会生效。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr(R.string.mod_screens_011), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            listOf("browse" to "浏览", "installed" to "已安装").forEach { (id, label) ->
+            listOf("browse" to tr(R.string.mod_screens_012), "installed" to tr(R.string.mod_screens_013)).forEach { (id, label) ->
                 val chosen = tab == id
                 Surface(
                     onClick = { tab = id },
@@ -227,11 +227,11 @@ internal fun ModManagerScreen(
             onValueChange = { queryText = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            placeholder = { Text("搜索模组（留空显示热门）") },
+            placeholder = { Text(tr(R.string.mod_screens_014)) },
             leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Search, contentDescription = null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submittedQuery = queryText.trim(); kbM?.hide() }),
-            trailingIcon = { TextButton(onClick = { submittedQuery = queryText.trim() }) { Text("搜索") } },
+            trailingIcon = { TextButton(onClick = { submittedQuery = queryText.trim() }) { Text(tr(R.string.mod_screens_015)) } },
             shape = MaterialTheme.shapes.large
         )
         val modPrefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
@@ -239,8 +239,8 @@ internal fun ModManagerScreen(
         // 自动 follows the global choice from Settings; 官方/镜像 here wins over it.
         repo.downloadMode = DownloadSources.effective(modMode, modPrefs)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("下载源", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            listOf("auto" to "自动", "mirror" to "镜像", "official" to "官方").forEach { (id, label) ->
+            Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            listOf("auto" to tr(R.string.mod_screens_017), "mirror" to tr(R.string.mod_screens_018), "official" to tr(R.string.mod_screens_019)).forEach { (id, label) ->
                 androidx.compose.material3.FilterChip(
                     selected = modMode == id,
                     onClick = { modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs) },
@@ -273,7 +273,7 @@ internal fun ModManagerScreen(
                         contentColor = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                     ) {
                         androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                            Text(if (enabled) s.label else "${s.label}（不可用）", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            Text(if (enabled) s.label else tr(R.string.mod_screens_020, s.label), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                     }
                 }
@@ -286,8 +286,8 @@ internal fun ModManagerScreen(
                     shape = MaterialTheme.shapes.medium,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)
                 ) {
-                    Text(category?.label ?: "全部类型", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = "选择模组类型")
+                    Text(category?.label ?: tr(R.string.mod_screens_021), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = tr(R.string.mod_screens_022))
                 }
             }
         }
@@ -308,7 +308,7 @@ internal fun ModManagerScreen(
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 searchError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (displayedSource == ModSource.CURSEFORGE) {
-                    Text("CurseForge 无法区分仅客户端模组，安装前请确认模组支持服务端。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr(R.string.mod_screens_023), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val listState = rememberLazyListState()
                 LaunchedEffect(displayedSource, listState, results.size, canLoadMore) {
@@ -334,7 +334,7 @@ internal fun ModManagerScreen(
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(project.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(project.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("${formatCount(project.downloads)} 次下载", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(tr(R.string.mod_screens_024, formatCount(project.downloads)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -342,7 +342,7 @@ internal fun ModManagerScreen(
                     item {
                         when {
                             loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                            results.isEmpty() && searchError == null -> Text("没有找到适配 $core / Minecraft $mcVersion 的模组。", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                            results.isEmpty() && searchError == null -> Text(tr(R.string.mod_screens_025, core, mcVersion), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                         }
                     }
                 }
@@ -350,15 +350,15 @@ internal fun ModManagerScreen(
         }
         if (categorySheet) {
             BottomSelectionSheet(
-                title = "选择模组类型",
-                subtitle = "筛选适配当前 Minecraft 版本的模组",
+                title = tr(R.string.mod_screens_022),
+                subtitle = tr(R.string.mod_screens_026),
                 onDismiss = { categorySheet = false }
             ) {
                 items(
                     listOf<ModCategory?>(null) + categories,
                     key = { it?.id ?: "__all_categories__" }
                 ) { option ->
-                    SelectionOptionRow(option?.label ?: "全部类型", category?.id == option?.id) {
+                    SelectionOptionRow(option?.label ?: tr(R.string.mod_screens_021), category?.id == option?.id) {
                         category = option
                         categorySheet = false
                     }
@@ -423,7 +423,7 @@ private fun ModDetailPage(
                 Text(project.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("${project.source.label} · Minecraft $mcVersion", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            TextButton(onClick = onBack, enabled = !installing) { Text("返回") }
+            TextButton(onClick = onBack, enabled = !installing) { Text(tr(R.string.mod_screens_009)) }
         }
         Text(project.summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
         versionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -434,7 +434,7 @@ private fun ModDetailPage(
             return@Column
         }
         if (list.isEmpty()) {
-            Text("没有与 Minecraft $mcVersion 和当前核心严格匹配的版本，无法安装。", color = MaterialTheme.colorScheme.error)
+            Text(tr(R.string.mod_screens_027, mcVersion), color = MaterialTheme.colorScheme.error)
             return@Column
         }
 
@@ -442,14 +442,14 @@ private fun ModDetailPage(
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val c = chosen
-                Text(if (c != null && c == recommended) "推荐版本" else "已选版本", style = MaterialTheme.typography.labelLarge)
+                Text(if (c != null && c == recommended) tr(R.string.mod_screens_028) else tr(R.string.mod_screens_029), style = MaterialTheme.typography.labelLarge)
                 Text(c?.versionNumber ?: "-", fontWeight = FontWeight.SemiBold)
                 Text(
                     "${c?.fileName.orEmpty()} · ${channelLabel(c?.channel ?: "release")}" +
-                        if (c != null && c.channel != "release") " · 没有正式版，使用较新的非正式版本" else "",
+                        if (c != null && c.channel != "release") tr(R.string.mod_screens_030) else "",
                     style = MaterialTheme.typography.bodySmall
                 )
-                TextButton(onClick = { showAll = !showAll }, enabled = !installing) { Text(if (showAll) "收起其他版本" else "选择其他版本（${list.size}）") }
+                TextButton(onClick = { showAll = !showAll }, enabled = !installing) { Text(if (showAll) tr(R.string.mod_screens_031) else tr(R.string.mod_screens_032, list.size)) }
                 if (showAll) {
                     list.forEach { v ->
                         Surface(
@@ -468,21 +468,21 @@ private fun ModDetailPage(
         }
 
         if (planLoading) {
-            Text("正在分析前置模组…", style = MaterialTheme.typography.bodySmall)
+            Text(tr(R.string.mod_screens_033), style = MaterialTheme.typography.bodySmall)
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         val p = plan
         if (p != null) {
             if (p.required.isNotEmpty()) {
-                Text("必要前置模组（将自动一并安装）", fontWeight = FontWeight.SemiBold)
+                Text(tr(R.string.mod_screens_034), fontWeight = FontWeight.SemiBold)
                 p.required.forEach { e ->
-                    Text("• ${e.project?.title ?: e.version.projectId} ${e.version.versionNumber}（${channelLabel(e.version.channel)}）", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr(R.string.mod_screens_035, e.project?.title ?: e.version.projectId, e.version.versionNumber, channelLabel(e.version.channel)), style = MaterialTheme.typography.bodyMedium)
                 }
             } else {
-                Text("无需额外的必要前置模组（或已安装）。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr(R.string.mod_screens_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (p.optional.isNotEmpty()) {
-                Text("可选推荐模组（默认不安装）", fontWeight = FontWeight.SemiBold)
+                Text(tr(R.string.mod_screens_037), fontWeight = FontWeight.SemiBold)
                 p.optional.forEach { e ->
                     val key = e.version.projectId
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -496,7 +496,7 @@ private fun ModDetailPage(
             }
             p.warnings.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
-        if (serverRunning) Text("服务器正在运行，安装后需重启才会加载。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (serverRunning) Text(tr(R.string.mod_screens_038), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (installing) {
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -519,7 +519,7 @@ private fun ModDetailPage(
                     try {
                         withContext(Dispatchers.IO) {
                             queue.forEachIndexed { index, entry ->
-                                status = "正在下载 ${index + 1}/${queue.size}：${entry.version.fileName}"
+                                status = tr(R.string.mod_screens_039, index + 1, queue.size, entry.version.fileName)
                                 progress = 0f
                                 repo.download(entry.version, File(dir, "mods")) { progress = it }
                                 recordInstalledMod(
@@ -531,10 +531,10 @@ private fun ModDetailPage(
                                 )
                             }
                         }
-                        status = "已安装 ${queue.size} 个模组到 mods 目录。"
+                        status = tr(R.string.mod_screens_040, queue.size)
                         onInstalled()
                     } catch (e: Exception) {
-                        failure = e.message ?: "安装失败"
+                        failure = e.message ?: tr(R.string.mod_screens_041)
                         status = null
                         onInstalled()
                     } finally {
@@ -545,7 +545,7 @@ private fun ModDetailPage(
             modifier = Modifier.fillMaxWidth()
         ) {
             val extra = (p?.required?.size ?: 0) + (p?.optional?.count { optionalChecked[it.version.projectId] == true } ?: 0)
-            Text(if (extra > 0) "安装（含 $extra 个前置/推荐模组）" else "安装")
+            Text(if (extra > 0) tr(R.string.mod_screens_042, extra) else tr(R.string.mod_screens_043))
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -553,9 +553,9 @@ private fun ModDetailPage(
     failure?.let { message ->
         AlertDialog(
             onDismissRequest = { failure = null },
-            title = { Text("安装失败") },
+            title = { Text(tr(R.string.mod_screens_041)) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { failure = null }) { Text("知道了") } }
+            confirmButton = { TextButton(onClick = { failure = null }) { Text(tr(R.string.mod_screens_044)) } }
         )
     }
 }
@@ -614,7 +614,7 @@ private fun InstalledModsPanel(
             }
             updates.clear()
             found.forEach { updates[it.record.fileName] = it }
-            AppSnackbar.show(if (found.isEmpty()) "所有可检查的模组都是最新的" else "发现 ${found.size} 个可更新的模组")
+            AppSnackbar.show(if (found.isEmpty()) tr(R.string.mod_screens_045) else tr(R.string.mod_screens_046, found.size))
         } finally {
             checking = false
         }
@@ -632,7 +632,7 @@ private fun InstalledModsPanel(
                 withContext(Dispatchers.IO) {
                     targets.forEach { u ->
                         try {
-                            repo.applyUpdate(u, dir, mcVersion, loaders) { text, p -> status = "更新 ${done + 1}/${targets.size}：$text"; progress = p }
+                            repo.applyUpdate(u, dir, mcVersion, loaders) { text, p -> status = tr(R.string.mod_screens_047, done + 1, targets.size, text); progress = p }
                             done++
                         } catch (e: Exception) {
                             failed.add("${u.record.title}：${e.message ?: "失败"}")
@@ -645,7 +645,7 @@ private fun InstalledModsPanel(
                 selectMode = false
                 selected.clear()
                 updates.clear()
-                if (failed.isEmpty()) AppSnackbar.show("已更新 $done 个模组") else message = "已更新 $done 个模组，${failed.size} 个失败：\n" + failed.joinToString("\n")
+                if (failed.isEmpty()) AppSnackbar.show(tr(R.string.mod_screens_048, done)) else message = tr(R.string.mod_screens_049, done, failed.size) + failed.joinToString("\n")
                 onChanged()
             }
         }
@@ -657,13 +657,13 @@ private fun InstalledModsPanel(
                 Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
                     Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { selectMode = false; selected.clear() }, enabled = !busy) {
-                            Icon(Icons.Filled.Close, contentDescription = "退出")
+                            Icon(Icons.Filled.Close, contentDescription = tr(R.string.mod_screens_050))
                         }
-                        Text("已选择 ${selected.size} 项", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        TextButton(onClick = { val vis = rows.filter { search.isBlank() || it.fileName.contains(search.trim(), true) || (it.record?.title?.contains(search.trim(), true) == true) }.map { it.fileName }; if (selected.containsAll(vis) && vis.isNotEmpty()) selected.removeAll(vis.toSet()) else { vis.forEach { if (it !in selected) selected.add(it) } } }, enabled = !busy) { Text("全选") }
-                        TextButton(onClick = { runUpdates(selected.mapNotNull { updates[it] }) }, enabled = !busy && selected.any { it in updates }) { Text("更新") }
+                        Text(tr(R.string.mod_screens_051, selected.size), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = { val vis = rows.filter { search.isBlank() || it.fileName.contains(search.trim(), true) || (it.record?.title?.contains(search.trim(), true) == true) }.map { it.fileName }; if (selected.containsAll(vis) && vis.isNotEmpty()) selected.removeAll(vis.toSet()) else { vis.forEach { if (it !in selected) selected.add(it) } } }, enabled = !busy) { Text(tr(R.string.mod_screens_052)) }
+                        TextButton(onClick = { runUpdates(selected.mapNotNull { updates[it] }) }, enabled = !busy && selected.any { it in updates }) { Text(tr(R.string.mod_screens_053)) }
                         IconButton(onClick = { confirmDelete = true }, enabled = !busy && selected.isNotEmpty()) {
-                            Icon(Icons.Filled.Delete, contentDescription = "删除", tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Filled.Delete, contentDescription = tr(R.string.mod_screens_054), tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -673,17 +673,17 @@ private fun InstalledModsPanel(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = search, onValueChange = { search = it }, singleLine = true,
-                placeholder = { Text("搜索已安装模组") },
+                placeholder = { Text(tr(R.string.mod_screens_055)) },
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
             )
             OutlinedButton(onClick = { scope.launch { checkUpdates() } }, enabled = !checking && !busy) {
-                Text(if (checking) "检查中…" else if (updates.isNotEmpty()) "可更新 ${updates.size}" else "检查更新")
+                Text(if (checking) tr(R.string.mod_screens_056) else if (updates.isNotEmpty()) tr(R.string.mod_screens_057, updates.size) else tr(R.string.mod_screens_058))
             }
             IconButton(
                 onClick = { if (selectMode) { selectMode = false; selected.clear() } else { selected.clear(); selectMode = true } },
                 enabled = (rows.isNotEmpty() || selectMode) && !busy
             ) {
-                Icon(Icons.Filled.Menu, contentDescription = "选择模式", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Filled.Menu, contentDescription = tr(R.string.mod_screens_059), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -695,7 +695,7 @@ private fun InstalledModsPanel(
         message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.height(8.dp)) }
 
         if (rows.isEmpty()) {
-            Text("mods 目录里还没有模组。", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+            Text(tr(R.string.mod_screens_060), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
         }
         val shownRows = rows.filter { search.isBlank() || it.fileName.contains(search.trim(), true) || (it.record?.title?.contains(search.trim(), true) == true) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -720,13 +720,13 @@ private fun InstalledModsPanel(
                             Text(row.record?.title ?: row.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold,
                                 color = if (row.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f))
                             Text(
-                                (if (row.record != null) row.fileName else "手动添加，无法检查更新") + if (row.enabled) "" else " · 已停用",
+                                (if (row.record != null) row.fileName else tr(R.string.mod_screens_061)) + if (row.enabled) "" else tr(R.string.mod_screens_062),
                                 style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (update != null) Text("可更新 → ${update.latest.versionNumber}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            if (update != null) Text(tr(R.string.mod_screens_063, update.latest.versionNumber), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
-                        if (!selectMode && update != null) TextButton(onClick = { runUpdates(listOf(update)) }, enabled = !busy) { Text("更新") }
+                        if (!selectMode && update != null) TextButton(onClick = { runUpdates(listOf(update)) }, enabled = !busy) { Text(tr(R.string.mod_screens_053)) }
                         Checkbox(
                             checked = row.enabled,
                             enabled = !busy,
@@ -747,8 +747,8 @@ private fun InstalledModsPanel(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false; if (!selectMode) selected.clear() },
-            title = { Text("删除模组") },
-            text = { Text("确定删除选中的 ${selected.size} 个模组吗？被它们依赖的其他模组可能无法启动。") },
+            title = { Text(tr(R.string.mod_screens_064)) },
+            text = { Text(tr(R.string.mod_screens_065, selected.size)) },
             confirmButton = {
                 TextButton(onClick = {
                     serverDir?.let { dir -> selected.toList().forEach { removeInstalledMod(dir, it) } }
@@ -756,9 +756,9 @@ private fun InstalledModsPanel(
                     selectMode = false
                     confirmDelete = false
                     onChanged()
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }) { Text(tr(R.string.mod_screens_054), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false; if (!selectMode) selected.clear() }) { Text("取消") } }
+            dismissButton = { TextButton(onClick = { confirmDelete = false; if (!selectMode) selected.clear() }) { Text(tr(R.string.mod_screens_066)) } }
         )
     }
 }

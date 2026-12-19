@@ -117,7 +117,7 @@ internal fun TunnelScreen(
             val r = runCatching { withContext(Dispatchers.IO) { block() } }
             working = false
             installed = frpcFile(context, providerId).let { it.isFile && it.canExecute() }
-            AppSnackbar.show(if (r.isSuccess) "frpc 已就绪 " + r.getOrNull().orEmpty() else "失败：${r.exceptionOrNull()?.message}")
+            AppSnackbar.show(if (r.isSuccess) tr(R.string.tunnel_screen_001) + r.getOrNull().orEmpty() else tr(R.string.tunnel_screen_002, r.exceptionOrNull()?.message))
         }
     }
 
@@ -139,7 +139,7 @@ internal fun TunnelScreen(
                     tunnels = result.tunnels
                     TunnelState.warning = portMismatchWarning(serverPort, result.tunnels, ids.split(',', '，', ' ').filter { x -> x.isNotBlank() }, p.displayName)
                 }
-                KeyCheck.Invalid -> { keyValid = false; tunnels = null; tunnelError = "${p.keyLabel}无效，请重新设置"; TunnelState.verifiedKey = null; TunnelState.cachedTunnels = null }
+                KeyCheck.Invalid -> { keyValid = false; tunnels = null; tunnelError = tr(R.string.tunnel_screen_003, p.keyLabel); TunnelState.verifiedKey = null; TunnelState.cachedTunnels = null }
                 is KeyCheck.Failed -> tunnelError = result.message
             }
         }
@@ -165,14 +165,14 @@ internal fun TunnelScreen(
                 android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(provider.siteUrl))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-        }.onFailure { AppSnackbar.show("无法打开浏览器，请手动访问 ${provider.siteUrl}") }
+        }.onFailure { AppSnackbar.show(tr(R.string.tunnel_screen_004, provider.siteUrl)) }
     }
 
-    val keyStatus = when { key.isBlank() -> "未配置${provider.keyLabel}"; keyValid == false -> "${provider.keyLabel}无效"; keyValid == true -> "${provider.keyLabel}有效"; else -> "正在验证…" }
+    val keyStatus = when { key.isBlank() -> tr(R.string.tunnel_screen_005, provider.keyLabel); keyValid == false -> tr(R.string.tunnel_screen_006, provider.keyLabel); keyValid == true -> tr(R.string.tunnel_screen_007, provider.keyLabel); else -> tr(R.string.tunnel_screen_008) }
     val tunnelSummary = when {
-        instanceId == null -> "请先创建一个服务器实例"
-        idList.isEmpty() -> "这台服务器还没有选择隧道"
-        else -> "已选 ${idList.size} 条" + (tunnels?.let { all -> "：" + all.filter { it.id.toString() in idList }.joinToString("、") { it.name.ifBlank { "#${it.id}" } } } ?: "")
+        instanceId == null -> tr(R.string.tunnel_screen_009)
+        idList.isEmpty() -> tr(R.string.tunnel_screen_010)
+        else -> tr(R.string.tunnel_screen_011, idList.size) + (tunnels?.let { all -> tr(R.string.tunnel_screen_012) + all.filter { it.id.toString() in idList }.joinToString(tr(R.string.server_runtime_service_029)) { it.name.ifBlank { "#${it.id}" } } } ?: "")
     }
 
     @Composable
@@ -180,7 +180,7 @@ internal fun TunnelScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             trailing?.invoke()
-            TextButton(onClick = { page = TunnelPage.Main }) { Text("返回 ›") }
+            TextButton(onClick = { page = TunnelPage.Main }) { Text(tr(R.string.tunnel_screen_013)) }
         }
     }
 
@@ -189,7 +189,7 @@ internal fun TunnelScreen(
         TunnelState.warning?.let { warning ->
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("请检查端口", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    Text(tr(R.string.tunnel_screen_014), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onTertiaryContainer)
                     Text(warning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
                 }
             }
@@ -197,11 +197,11 @@ internal fun TunnelScreen(
         TunnelState.problem?.let { problem ->
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("连接出现问题", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
+                    Text(tr(R.string.tunnel_screen_015), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onErrorContainer)
                     Text(problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!running) Button(onClick = { TunnelService.start(context, instanceId) }, enabled = ready) { Text("重试") }
-                        OutlinedButton(onClick = { TunnelState.setProblem(null) }) { Text("忽略") }
+                        if (!running) Button(onClick = { TunnelService.start(context, instanceId) }, enabled = ready) { Text(tr(R.string.tunnel_screen_016)) }
+                        OutlinedButton(onClick = { TunnelState.setProblem(null) }) { Text(tr(R.string.tunnel_screen_017)) }
                     }
                 }
             }
@@ -220,7 +220,7 @@ internal fun TunnelScreen(
                     ) {}
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("控制台", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(tr(R.string.tunnel_screen_018), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(TunnelState.status, style = MaterialTheme.typography.bodySmall, color = if (TunnelState.status == "已连接") green else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Button(
@@ -229,11 +229,11 @@ internal fun TunnelScreen(
                         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                             containerColor = if (running) MaterialTheme.colorScheme.error else green, contentColor = Color.White
                         )
-                    ) { Text(if (running) "停止" else "启动") }
+                    ) { Text(if (running) tr(R.string.tunnel_screen_019) else tr(R.string.tunnel_screen_020)) }
                 }
                 if (running && TunnelState.boundInstanceId != null && TunnelState.boundInstanceId != instanceId) {
                     val other = prefs.getString("instance_name_${TunnelState.boundInstanceId}", TunnelState.boundInstanceId) ?: ""
-                    Text("当前运行的是「$other」的隧道，停止后才能启动这台服务器的隧道。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(tr(R.string.tunnel_screen_021, other), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
                 if (!running && !ready) {
                     // Say exactly what is missing and jump to where it is fixed.
@@ -244,25 +244,25 @@ internal fun TunnelScreen(
                             TextButton(onClick = onClick) { Text(action) }
                         }
                     }
-                    if (instanceId == null) Missing("还没有服务器实例", "选择服务器", onPickServer)
-                    if (!installed) Missing("还没有安装 frpc 客户端", "去安装") { page = TunnelPage.Provider }
-                    if (key.isBlank()) Missing("还没有设置${provider.keyLabel}", "去设置") { keyDialog = true }
-                    else if (keyValid == false) Missing("${provider.keyLabel}无效", "修改") { keyDialog = true }
-                    if (instanceId != null && idList.isEmpty()) Missing("这台服务器还没有选择隧道", "去选择") { page = TunnelPage.Tunnels }
+                    if (instanceId == null) Missing(tr(R.string.tunnel_screen_022), tr(R.string.tunnel_screen_023), onPickServer)
+                    if (!installed) Missing(tr(R.string.tunnel_screen_024), tr(R.string.tunnel_screen_025)) { page = TunnelPage.Provider }
+                    if (key.isBlank()) Missing(tr(R.string.tunnel_screen_026, provider.keyLabel), tr(R.string.tunnel_screen_027)) { keyDialog = true }
+                    else if (keyValid == false) Missing(tr(R.string.tunnel_screen_006, provider.keyLabel), tr(R.string.tunnel_screen_028)) { keyDialog = true }
+                    if (instanceId != null && idList.isEmpty()) Missing(tr(R.string.tunnel_screen_010), tr(R.string.tunnel_screen_029)) { page = TunnelPage.Tunnels }
                 }
                 TunnelState.addresses.forEach { addr ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(addr, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                         TextButton(onClick = {
                             copyToClipboard(context, "address", addr)
-                            AppSnackbar.show("已复制")
-                        }) { Text("复制") }
+                            AppSnackbar.show(tr(R.string.tunnel_screen_030))
+                        }) { Text(tr(R.string.tunnel_screen_031)) }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("随服务器自动启停", fontWeight = FontWeight.SemiBold)
-                        Text("服务器启动时自动连接，停止后自动断开", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr(R.string.tunnel_screen_032), fontWeight = FontWeight.SemiBold)
+                        Text(tr(R.string.tunnel_screen_033), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     androidx.compose.material3.Switch(checked = auto, onCheckedChange = { auto = it; TunnelState.autoEnabled = it; prefs.edit().putBoolean(TUNNEL_AUTO_PREF, it).apply() })
                 }
@@ -272,11 +272,11 @@ internal fun TunnelScreen(
                 ) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            TunnelState.log.lastOrNull() ?: "暂无日志", Modifier.weight(1f), maxLines = 1,
+                            TunnelState.log.lastOrNull() ?: tr(R.string.tunnel_screen_034), Modifier.weight(1f), maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             color = Color(0xFF8FE3A0), fontSize = 11.sp, fontFamily = FontFamily.Monospace
                         )
-                        Text("日志 ⛶", color = Color(0xFFDDE6F0), style = MaterialTheme.typography.labelLarge)
+                        Text(tr(R.string.tunnel_screen_035), color = Color(0xFFDDE6F0), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -305,20 +305,20 @@ internal fun TunnelScreen(
     fun androidx.compose.foundation.layout.ColumnScope.MainPage() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("内网穿透", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("让朋友从外网连接你的服务器", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr(R.string.tunnel_manager_060), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(tr(R.string.tunnel_screen_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             androidx.compose.material3.Surface(
                 onClick = onPickServer, enabled = instanceId != null,
                 shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant
             ) {
-                Text("服务器：" + (if (instanceId == null) "无" else instanceName) + " ›", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                Text(tr(R.string.tunnel_screen_037) + (if (instanceId == null) tr(R.string.simple_server_settings_078) else instanceName) + " ›", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), maxLines = 1, style = MaterialTheme.typography.labelLarge)
             }
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Banners()
             Console()
-            Text("服务商", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr(R.string.tunnel_screen_038), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TunnelProviders.all.forEach { p ->
                     val current = p.id == providerId
@@ -326,13 +326,13 @@ internal fun TunnelScreen(
                         Modifier.width(190.dp).clickable {
                             when {
                                 current -> page = TunnelPage.Provider
-                                running -> AppSnackbar.show("请先停止当前连接，再切换服务商")
+                                running -> AppSnackbar.show(tr(R.string.tunnel_screen_039))
                                 else -> {
                                     // A provider that already has its client and credential needs no setup page.
                                     val ready = frpcFile(context, p.id).canExecute() && loadTunnelKey(prefs, p.id).isNotBlank()
                                     saveCurrentProvider(prefs, p.id); providerId = p.id
                                     TunnelState.warning = null; TunnelState.setProblem(null)
-                                    if (ready) AppSnackbar.show("已切换到 ${p.displayName}") else page = TunnelPage.Provider
+                                    if (ready) AppSnackbar.show(tr(R.string.tunnel_screen_040, p.displayName)) else page = TunnelPage.Provider
                                 }
                             }
                         },
@@ -342,7 +342,7 @@ internal fun TunnelScreen(
                             Text(p.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                                 color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
                             Text(
-                                if (current) "使用中 · $keyStatus" + if (installed) "" else " · 未安装客户端" else "点击切换",
+                                if (current) tr(R.string.tunnel_screen_041, keyStatus) + if (installed) "" else tr(R.string.tunnel_screen_042) else tr(R.string.tunnel_screen_043),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -350,10 +350,10 @@ internal fun TunnelScreen(
                     }
                 }
             }
-            Text("隧道", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr(R.string.tunnel_manager_027), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             NavCard(
-                title = if (instanceId == null) "隧道" else "「$instanceName」的隧道", summary = tunnelSummary,
-                badge = tunnels?.let { "共 ${it.size}" }
+                title = if (instanceId == null) tr(R.string.tunnel_manager_027) else tr(R.string.tunnel_screen_044, instanceName), summary = tunnelSummary,
+                badge = tunnels?.let { tr(R.string.tunnel_screen_045, it.size) }
             ) { page = TunnelPage.Tunnels }
             Spacer(Modifier.height(24.dp))
         }
@@ -365,15 +365,15 @@ internal fun TunnelScreen(
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("客户端（frpc）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(tr(R.string.tunnel_screen_046), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (installed) "已就绪，可以重新下载或导入新的文件。" else "未安装。可以自动下载，也可以导入你自己下载的 ARM64 frpc 文件（${provider.displayName} 的客户端与其他服务商不通用）。",
+                        if (installed) tr(R.string.tunnel_screen_047) else tr(R.string.tunnel_screen_048, provider.displayName),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = url, onValueChange = { url = it; prefs.edit().putString(tunnelUrlPref(providerId), it.trim()).apply() },
                         singleLine = true, enabled = !working && !running,
-                        label = { Text("下载链接（留空则自动查找）") },
+                        label = { Text(tr(R.string.tunnel_screen_049)) },
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                     )
                     if (working) {
@@ -384,24 +384,24 @@ internal fun TunnelScreen(
                         Button(onClick = {
                             runInstall {
                                 val manual = url.trim()
-                                val candidates = if (manual.isBlank()) provider.findClientUrls().ifEmpty { error("没有自动找到下载地址，请手动填写链接或导入文件") } else listOf(manual to true)
+                                val candidates = if (manual.isBlank()) provider.findClientUrls().ifEmpty { error(tr(R.string.tunnel_screen_050)) } else listOf(manual to true)
                                 val failures = mutableListOf<String>()
                                 for ((link, native) in candidates) {
                                     try {
                                         val version = downloadFrpc(context, providerId, link) { progress = it }
                                         // Only the Linux build may be on offer: it passed the ELF check and a test run, but say so.
-                                        return@runInstall if (native) version else "$version（Linux 通用版，已通过运行自检）"
+                                        return@runInstall if (native) version else tr(R.string.tunnel_screen_051, version)
                                     } catch (e: Exception) {
-                                        failures += link.substringAfter("//").substringBefore('/') + "：" + (e.message ?: e.javaClass.simpleName)
+                                        failures += link.substringAfter("//").substringBefore('/') + tr(R.string.tunnel_screen_012) + (e.message ?: e.javaClass.simpleName)
                                     }
                                 }
-                                error("下载失败（" + failures.joinToString("；") + "）。可以手动填写链接，或导入自己下载的文件")
+                                error(tr(R.string.tunnel_screen_052) + failures.joinToString(tr(R.string.tunnel_screen_053)) + tr(R.string.tunnel_screen_054))
                             }
-                        }, enabled = !working && !running, modifier = Modifier.weight(1f)) { Text(if (installed) "重新下载" else "下载") }
+                        }, enabled = !working && !running, modifier = Modifier.weight(1f)) { Text(if (installed) tr(R.string.tunnel_screen_055) else tr(R.string.tunnel_screen_056)) }
                         OutlinedButton(
                             onClick = { picker.launch(arrayOf("*/*")) },
                             enabled = !working && !running, modifier = Modifier.weight(1f)
-                        ) { Text("导入文件") }
+                        ) { Text(tr(R.string.tunnel_screen_057)) }
                     }
                 }
             }
@@ -411,12 +411,12 @@ internal fun TunnelScreen(
                         Column(Modifier.weight(1f)) {
                             Text(provider.keyLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text(
-                                when { key.isBlank() -> "未设置"; keyValid == false -> "无效，请重新设置"; keyValid == true -> "有效（已加密保存）"; else -> "正在验证…" },
+                                when { key.isBlank() -> tr(R.string.tunnel_screen_058); keyValid == false -> tr(R.string.tunnel_screen_059); keyValid == true -> tr(R.string.tunnel_screen_060); else -> tr(R.string.tunnel_screen_008) },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (keyValid == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        OutlinedButton(onClick = { keyDialog = true }, enabled = !running) { Text(if (key.isBlank()) "设置" else "修改") }
+                        OutlinedButton(onClick = { keyDialog = true }, enabled = !running) { Text(if (key.isBlank()) tr(R.string.tunnel_screen_061) else tr(R.string.tunnel_screen_028)) }
                     }
                     if (key.isBlank() || keyValid == false) {
                         Text(
@@ -424,7 +424,7 @@ internal fun TunnelScreen(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(onClick = { openSakuraSite() }) { Text("打开 ${provider.displayName} 官网") }
+                    OutlinedButton(onClick = { openSakuraSite() }) { Text(tr(R.string.tunnel_screen_062, provider.displayName)) }
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -433,27 +433,27 @@ internal fun TunnelScreen(
 
     @Composable
     fun androidx.compose.foundation.layout.ColumnScope.TunnelsPage() {
-        SubHeader(if (instanceId == null) "隧道" else "「$instanceName」的隧道") {
-            TextButton(onClick = { refreshTunnels() }, enabled = key.isNotBlank() && !loadingTunnels) { Text("刷新") }
+        SubHeader(if (instanceId == null) tr(R.string.tunnel_manager_027) else tr(R.string.tunnel_screen_044, instanceName)) {
+            TextButton(onClick = { refreshTunnels() }, enabled = key.isNotBlank() && !loadingTunnels) { Text(tr(R.string.tunnel_screen_063)) }
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (running) Text("运行中不可更改勾选，请先停止。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (running) Text(tr(R.string.tunnel_screen_064), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val list = tunnels
             when {
                 key.isBlank() -> {
-                    Text("还没有设置${provider.keyLabel}，设置后会自动读取账号下的隧道。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { page = TunnelPage.Provider }) { Text("去服务商页设置") }
+                    Text(tr(R.string.tunnel_screen_065, provider.keyLabel), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = { page = TunnelPage.Provider }) { Text(tr(R.string.tunnel_screen_066)) }
                 }
                 loadingTunnels && list == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                keyValid == false -> Text("${provider.keyLabel}无效或已过期，已无法使用。请到服务商页修改。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                tunnelError != null && list == null -> Text("读取失败：$tunnelError，点右上角“刷新”重试。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                keyValid == false -> Text(tr(R.string.tunnel_screen_067, provider.keyLabel), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                tunnelError != null && list == null -> Text(tr(R.string.tunnel_screen_068, tunnelError), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 list != null && list.isEmpty() -> {
-                    Text("账号下还没有隧道，先去官网创建一条", fontWeight = FontWeight.SemiBold)
+                    Text(tr(R.string.tunnel_screen_069), fontWeight = FontWeight.SemiBold)
                     Text(
                         provider.createGuide(serverPort ?: 25565),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedButton(onClick = { openSakuraSite() }) { Text("打开 ${provider.displayName} 官网") }
+                    OutlinedButton(onClick = { openSakuraSite() }) { Text(tr(R.string.tunnel_screen_062, provider.displayName)) }
                 }
             }
             list?.forEach { t ->
@@ -478,13 +478,13 @@ internal fun TunnelScreen(
                             Text(
                                 listOfNotNull(
                                     t.type.takeIf { it.isNotBlank() },
-                                    t.localPort.takeIf { it.isNotBlank() }?.let { "本地端口 $it" },
+                                    t.localPort.takeIf { it.isNotBlank() }?.let { tr(R.string.tunnel_screen_070, it) },
                                     t.node.takeIf { it.isNotBlank() },
                                     t.address
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (mismatch) Text("本地端口与服务器端口 $serverPort 不一致", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            if (mismatch) Text(tr(R.string.tunnel_screen_071, serverPort), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
                         androidx.compose.material3.Checkbox(checked = isPicked, onCheckedChange = null)
                     }
@@ -533,7 +533,7 @@ internal fun TunnelScreen(
                         label = { Text("${provider.displayName} ${provider.keyLabel}") },
                         isError = dialogError != null,
                         visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "隐藏" else "显示") } },
+                        trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) tr(R.string.tunnel_screen_072) else tr(R.string.tunnel_screen_073)) } },
                         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                     )
                     if (verifying) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -559,16 +559,16 @@ internal fun TunnelScreen(
                                         tunnels = result.tunnels; tunnelError = null; keyValid = true
                                         key = draft; keyDialog = false
                                     }
-                                    else dialogError = "无法用系统密钥库加密保存${p.keyLabel}，本次不会保存"
+                                    else dialogError = tr(R.string.tunnel_screen_074, p.keyLabel)
                                 }
-                                KeyCheck.Invalid -> dialogError = "${p.keyLabel}无效或已过期，请检查后重新输入"
-                                is KeyCheck.Failed -> dialogError = "暂时无法验证（${result.message}），请检查网络后重试"
+                                KeyCheck.Invalid -> dialogError = tr(R.string.tunnel_screen_075, p.keyLabel)
+                                is KeyCheck.Failed -> dialogError = tr(R.string.tunnel_screen_076, result.message)
                             }
                         }
                     }
-                }) { Text(if (verifying) "验证中…" else "保存") }
+                }) { Text(if (verifying) tr(R.string.tunnel_screen_077) else tr(R.string.server_file_tools_185)) }
             },
-            dismissButton = { TextButton(enabled = !verifying, onClick = { keyDialog = false }) { Text("取消") } }
+            dismissButton = { TextButton(enabled = !verifying, onClick = { keyDialog = false }) { Text(tr(R.string.mod_screens_066)) } }
         )
     }
 
@@ -583,8 +583,8 @@ internal fun TunnelScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("内网穿透日志", Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        TextButton(onClick = { logFullscreen = false }) { Text("关闭") }
+                        Text(tr(R.string.tunnel_screen_078), Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = { logFullscreen = false }) { Text(tr(R.string.tunnel_screen_079)) }
                     }
                     TunnelLogView(Modifier.fillMaxWidth().weight(1f), onEnlarge = null)
                 }
@@ -613,7 +613,7 @@ private fun TunnelLogView(modifier: Modifier, onEnlarge: (() -> Unit)?) {
         androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
             androidx.compose.foundation.text.selection.SelectionContainer {
                 Text(
-                    if (TunnelState.log.isEmpty()) "日志会显示在这里（长按可选择文字）" else TunnelState.log.joinToString("\n"),
+                    if (TunnelState.log.isEmpty()) tr(R.string.tunnel_screen_080) else TunnelState.log.joinToString("\n"),
                     color = if (TunnelState.log.isEmpty()) Color(0xFF8A8D91) else Color(0xFF8FE3A0),
                     fontSize = 11.sp, fontFamily = FontFamily.Monospace, lineHeight = 15.sp,
                     modifier = Modifier.fillMaxSize().verticalScroll(logScroll).padding(start = 10.dp, end = 10.dp, top = 42.dp, bottom = 10.dp)
@@ -627,14 +627,14 @@ private fun TunnelLogView(modifier: Modifier, onEnlarge: (() -> Unit)?) {
                 TextButton(
                     onClick = {
                         copyToClipboard(context, "tunnel log", TunnelState.log.joinToString("\n"))
-                        AppSnackbar.show("已复制全部日志")
+                        AppSnackbar.show(tr(R.string.tunnel_screen_081))
                     },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)
-                ) { Text("复制全部", style = MaterialTheme.typography.labelLarge, color = Color(0xFFDDE6F0)) }
+                ) { Text(tr(R.string.tunnel_screen_082), style = MaterialTheme.typography.labelLarge, color = Color(0xFFDDE6F0)) }
                 TextButton(
                     onClick = { TunnelState.log.clear() },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)
-                ) { Text("清空", style = MaterialTheme.typography.labelLarge, color = Color(0xFFDDE6F0)) }
+                ) { Text(tr(R.string.tunnel_screen_083), style = MaterialTheme.typography.labelLarge, color = Color(0xFFDDE6F0)) }
                 if (onEnlarge != null) androidx.compose.material3.IconButton(onClick = onEnlarge, modifier = Modifier.size(30.dp)) {
                     Text("⛶", style = MaterialTheme.typography.titleMedium, color = Color(0xFFDDE6F0))
                 }

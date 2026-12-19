@@ -177,11 +177,11 @@ private fun CommonSettingsPage(
     val locked = isServerInstanceLocked(instanceId)
 
     LaunchedEffect(treeUri, folderName, reload) {
-        if (treeUri == null) { error = "请先选择服务器存储位置"; loading = false; return@LaunchedEffect }
+        if (treeUri == null) { error = tr(R.string.mod_screens_006); loading = false; return@LaunchedEffect }
         try {
             data = withContext(Dispatchers.IO) { loadCommonData(context, treeUri, folderName) }
             error = null
-        } catch (e: Exception) { error = e.message ?: "读取设置失败" }
+        } catch (e: Exception) { error = e.message ?: tr(R.string.simple_server_settings_001) }
         finally { loading = false }
     }
     LaunchedEffect(message) {
@@ -196,20 +196,20 @@ private fun CommonSettingsPage(
 
     fun validation(): String? {
         val port = cur("server-port").toIntOrNull()
-        if (port == null || port !in 1..65535) return "联机端口需要是 1–65535 之间的数字"
+        if (port == null || port !in 1..65535) return tr(R.string.simple_server_settings_002)
         val max = cur("max-players").toIntOrNull()
-        if (max == null || max !in 1..10000) return "最多在线人数需要是 1 以上的数字"
+        if (max == null || max !in 1..10000) return tr(R.string.simple_server_settings_003)
         val vd = cur("view-distance").toIntOrNull()
-        if (vd == null || vd !in 2..32) return "视距需要在 2–32 之间"
+        if (vd == null || vd !in 2..32) return tr(R.string.simple_server_settings_004)
         return null
     }
 
     Column(Modifier.fillMaxSize().clearFocusOnTap(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("服务器设置", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            TextButton(onClick = onBack) { Text("返回") }
+            Text(tr(R.string.simple_server_settings_005), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onBack) { Text(tr(R.string.mod_screens_009)) }
         }
-        if (locked) Text("服务器正在运行，设置已锁定。停止服务器后才能修改。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        if (locked) Text(tr(R.string.simple_server_settings_006), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 
         if (loading && d == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -218,22 +218,22 @@ private fun CommonSettingsPage(
         } else if (d != null) {
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (d.props == null) {
-                    SectionCard("还没有生成配置") {
-                        Text("请先启动一次服务器，让它自动生成 server.properties，然后再回来设置。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SectionCard(tr(R.string.simple_server_settings_007)) {
+                        Text(tr(R.string.simple_server_settings_008), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
-                    SectionCard("基本信息") {
+                    SectionCard(tr(R.string.simple_server_settings_009)) {
                         ServerIconRow(treeUri, folderName)
                         OutlinedTextField(
                             value = cur("motd"), onValueChange = { set("motd", it.replace("\n", " ")) },
-                            enabled = !locked, singleLine = true, label = { Text("服务器标语（显示在多人游戏列表）") },
+                            enabled = !locked, singleLine = true, label = { Text(tr(R.string.simple_server_settings_010)) },
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                         )
                         val max = cur("max-players").toIntOrNull() ?: 20
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Column(Modifier.weight(1f)) {
-                                Text("最多同时在线人数", fontWeight = FontWeight.SemiBold)
-                                Text("手机性能有限，建议不要设置太高", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(tr(R.string.simple_server_settings_011), fontWeight = FontWeight.SemiBold)
+                                Text(tr(R.string.simple_server_settings_012), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             MiniStepButton("−", !locked && max > 1) { set("max-players", (max - 1).toString()) }
                             androidx.compose.foundation.text.BasicTextField(
@@ -254,55 +254,55 @@ private fun CommonSettingsPage(
                         }
                         OutlinedTextField(
                             value = cur("server-port"), onValueChange = { set("server-port", it.filter { c -> c.isDigit() }.take(5)) },
-                            enabled = !locked, singleLine = true, label = { Text("联机端口（默认 25565）") },
+                            enabled = !locked, singleLine = true, label = { Text(tr(R.string.simple_server_settings_013)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    SectionCard("游戏规则") {
-                        Text("难度", fontWeight = FontWeight.SemiBold)
+                    SectionCard(tr(R.string.simple_server_settings_014)) {
+                        Text(tr(R.string.simple_server_settings_015), fontWeight = FontWeight.SemiBold)
                         Segmented(
-                            listOf("peaceful" to "和平", "easy" to "简单", "normal" to "普通", "hard" to "困难"),
+                            listOf("peaceful" to tr(R.string.server_file_tools_177), "easy" to tr(R.string.server_file_tools_178), "normal" to tr(R.string.server_file_tools_179), "hard" to tr(R.string.server_file_tools_180)),
                             normalizeDifficulty(cur("difficulty")), !locked
                         ) { set("difficulty", it) }
-                        Text("新玩家的游戏模式", fontWeight = FontWeight.SemiBold)
+                        Text(tr(R.string.simple_server_settings_016), fontWeight = FontWeight.SemiBold)
                         Segmented(
-                            listOf("survival" to "生存", "creative" to "创造", "adventure" to "冒险"),
+                            listOf("survival" to tr(R.string.simple_server_settings_017), "creative" to tr(R.string.simple_server_settings_018), "adventure" to tr(R.string.simple_server_settings_019)),
                             normalizeGamemode(cur("gamemode")), !locked
                         ) { set("gamemode", it) }
-                        ToggleRow("允许玩家互相攻击（PVP）", null, bool("pvp"), !locked) { set("pvp", it.toString()) }
-                        ToggleRow("允许飞行", "关闭时，使用飞行类模组/插件的玩家可能被踢出", bool("allow-flight"), !locked) { set("allow-flight", it.toString()) }
+                        ToggleRow(tr(R.string.simple_server_settings_020), null, bool("pvp"), !locked) { set("pvp", it.toString()) }
+                        ToggleRow(tr(R.string.simple_server_settings_021), tr(R.string.simple_server_settings_022), bool("allow-flight"), !locked) { set("allow-flight", it.toString()) }
                     }
-                    SectionCard("玩家与安全") {
-                        ToggleRow("启用白名单", "开启后只有白名单里的玩家能进入", bool("white-list"), !locked) { set("white-list", it.toString()) }
+                    SectionCard(tr(R.string.simple_server_settings_023)) {
+                        ToggleRow(tr(R.string.server_file_tools_050), tr(R.string.simple_server_settings_024), bool("white-list"), !locked) { set("white-list", it.toString()) }
                         ToggleRow(
-                            "正版验证", "关闭后盗版玩家也能进入，但任何人都可以冒用他人名字，请谨慎",
+                            tr(R.string.simple_server_settings_025), tr(R.string.simple_server_settings_026),
                             bool("online-mode"), !locked
                         ) { set("online-mode", it.toString()) }
-                        EntryRow("白名单", "${d.counts["whitelist"] ?: 0} 人") { onOpen("whitelist") }
-                        EntryRow("管理员（OP）", "${d.counts["ops"] ?: 0} 人") { onOpen("ops") }
-                        EntryRow("封禁名单", "${d.counts["bans"] ?: 0} 人") { onOpen("bans") }
+                        EntryRow(tr(R.string.server_file_tools_013), tr(R.string.simple_server_settings_027, d.counts["whitelist"] ?: 0)) { onOpen("whitelist") }
+                        EntryRow(tr(R.string.simple_server_settings_028), tr(R.string.simple_server_settings_027, d.counts["ops"] ?: 0)) { onOpen("ops") }
+                        EntryRow(tr(R.string.simple_server_settings_029), tr(R.string.simple_server_settings_027, d.counts["bans"] ?: 0)) { onOpen("bans") }
                     }
-                    SectionCard("世界") {
+                    SectionCard(tr(R.string.simple_server_settings_030)) {
                         OutlinedTextField(
-                            value = if (d.hasWorld) (d.worldSeed ?: "（无法读取）") else cur("level-seed"), onValueChange = { set("level-seed", it.replace("\n", "")) },
-                            enabled = !locked && !d.hasWorld, singleLine = true, label = { Text("世界种子（留空为随机）") },
-                            supportingText = { Text(if (d.hasWorld) "已存在世界，种子无法修改（删除世界后才可重新设置）" else "只对新生成的世界有效") },
+                            value = if (d.hasWorld) (d.worldSeed ?: tr(R.string.simple_server_settings_031)) else cur("level-seed"), onValueChange = { set("level-seed", it.replace("\n", "")) },
+                            enabled = !locked && !d.hasWorld, singleLine = true, label = { Text(tr(R.string.simple_server_settings_032)) },
+                            supportingText = { Text(if (d.hasWorld) tr(R.string.simple_server_settings_033) else tr(R.string.simple_server_settings_034)) },
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                         )
                         val vd = (cur("view-distance").toIntOrNull() ?: 10).coerceIn(2, 32)
                         Row(Modifier.fillMaxWidth()) {
-                            Text("视距", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            Text("$vd 区块", fontWeight = FontWeight.Bold)
+                            Text(tr(R.string.simple_server_settings_035), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.simple_server_settings_036, vd), fontWeight = FontWeight.Bold)
                         }
                         Slider(value = vd.toFloat(), onValueChange = { set("view-distance", it.toInt().toString()) }, valueRange = 2f..32f, steps = 29, enabled = !locked)
-                        Text("手机服务器建议 6–8，数值越大越卡", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr(R.string.simple_server_settings_037), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    SectionCard("稳定性") {
+                    SectionCard(tr(R.string.simple_server_settings_038)) {
                         val off = (d.values["max-tick-time"] == "-1")
                         ToggleRow(
-                            "禁用服务器看门狗（立即保存）",
-                            "手机偶尔卡顿时，看门狗会误判服务器卡死并自动关闭。开启后可避免这种情况。",
+                            tr(R.string.simple_server_settings_039),
+                            tr(R.string.simple_server_settings_040),
                             off, !locked
                         ) { enable ->
                             scope.launch {
@@ -318,8 +318,8 @@ private fun CommonSettingsPage(
                                         }
                                     }
                                     data = d.copy(values = d.values + ("max-tick-time" to if (enable) "-1" else "60000")).also { if (treeUri != null) commonCache["$treeUri|$folderName"] = it }
-                                    message = if (enable) "已禁用看门狗，下次启动生效" else "已恢复默认看门狗，下次启动生效"
-                                } catch (e: Exception) { message = e.message ?: "修改失败" }
+                                    message = if (enable) tr(R.string.simple_server_settings_041) else tr(R.string.simple_server_settings_042)
+                                } catch (e: Exception) { message = e.message ?: tr(R.string.simple_server_settings_043) }
                             }
                         }
                     }
@@ -329,8 +329,8 @@ private fun CommonSettingsPage(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("高级：全部配置文件", fontWeight = FontWeight.SemiBold)
-                        Text("直接查看和编辑每一个配置文件（适合熟悉服务端的玩家）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr(R.string.server_file_tools_147), fontWeight = FontWeight.SemiBold)
+                        Text(tr(R.string.simple_server_settings_044), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -338,10 +338,10 @@ private fun CommonSettingsPage(
                 val problem = validation()
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(problem ?: "有 ${edits.size} 项修改未保存", style = MaterialTheme.typography.bodySmall,
+                        Text(problem ?: tr(R.string.simple_server_settings_045, edits.size), style = MaterialTheme.typography.bodySmall,
                             color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = { edits.clear() }, modifier = Modifier.weight(1f)) { Text("还原") }
+                            OutlinedButton(onClick = { edits.clear() }, modifier = Modifier.weight(1f)) { Text(tr(R.string.simple_server_settings_046)) }
                             Button(
                                 enabled = !locked && !saving && problem == null,
                                 modifier = Modifier.weight(1f),
@@ -352,19 +352,19 @@ private fun CommonSettingsPage(
                                     scope.launch {
                                         try {
                                             withContext(Dispatchers.IO) {
-                                                if (isServerInstanceLocked(instanceId)) throw IOException("服务器已启动或在线，禁止修改配置")
+                                                if (isServerInstanceLocked(instanceId)) throw IOException(tr(R.string.server_file_tools_173))
                                                 var text = readDocumentText(context, props)
                                                 snapshot.forEach { (k, v) -> text = setProperty(text, k, v) }
                                                 writeDocumentText(context, props, text)
                                             }
                                             data = d.copy(values = d.values + snapshot).also { if (treeUri != null) commonCache["$treeUri|$folderName"] = it }
                                             snapshot.forEach { (k, v) -> if (edits[k] == v) edits.remove(k) }
-                                            message = "已保存，下次启动生效"
-                                        } catch (e: Exception) { message = e.message ?: "保存失败" }
+                                            message = tr(R.string.simple_server_settings_047)
+                                        } catch (e: Exception) { message = e.message ?: tr(R.string.server_file_tools_184) }
                                         finally { saving = false }
                                     }
                                 }
-                            ) { Text(if (saving) "保存中" else "保存") }
+                            ) { Text(if (saving) tr(R.string.simple_server_settings_048) else tr(R.string.server_file_tools_185)) }
                         }
                     }
                 }
@@ -486,7 +486,7 @@ private data class PlayerEntry(val name: String, val uuid: String)
 private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String, kind: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val title = when (kind) { "whitelist" -> "白名单"; "ops" -> "管理员（OP）"; else -> "封禁名单" }
+    val title = when (kind) { "whitelist" -> tr(R.string.server_file_tools_013); "ops" -> tr(R.string.simple_server_settings_028); else -> tr(R.string.simple_server_settings_029) }
     var root by remember { mutableStateOf<DocumentFile?>(null) }
     var entries by remember { mutableStateOf<List<PlayerEntry>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -509,7 +509,7 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
     }
 
     LaunchedEffect(treeUri, folderName, reload) {
-        if (treeUri == null) { message = "请先选择服务器存储位置"; loading = false; return@LaunchedEffect }
+        if (treeUri == null) { message = tr(R.string.mod_screens_006); loading = false; return@LaunchedEffect }
         try {
             withContext(Dispatchers.IO) {
                 val r = locateInstanceFolder(context, treeUri, folderName)
@@ -521,7 +521,7 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
                 entries = arr?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { PlayerEntry(it.optString("name"), it.optString("uuid")) } }.orEmpty()
                 whitelistOn = r.findFile("server.properties")?.let { readProperty(readDocumentText(context, it), "white-list") }?.equals("true", true) == true
             }
-        } catch (e: Exception) { message = e.message ?: "读取失败" }
+        } catch (e: Exception) { message = e.message ?: tr(R.string.server_file_tools_154) }
         finally { loading = false }
     }
     LaunchedEffect(message) {
@@ -530,8 +530,8 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
 
     suspend fun writeList(list: List<JSONObject>) {
         withContext(Dispatchers.IO) {
-            val r = root ?: throw IOException("实例目录不可用")
-            val f = r.findFile(listFileName(kind)) ?: r.createFile("application/octet-stream", listFileName(kind)) ?: throw IOException("无法创建名单文件")
+            val r = root ?: throw IOException(tr(R.string.server_file_tools_164))
+            val f = r.findFile(listFileName(kind)) ?: r.createFile("application/octet-stream", listFileName(kind)) ?: throw IOException(tr(R.string.simple_server_settings_049))
             val arr = JSONArray(); list.forEach { arr.put(it) }
             writeDocumentText(context, f, arr.toString(2))
         }
@@ -543,8 +543,8 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
     }
 
     fun add(name: String) {
-        if (!Regex("[A-Za-z0-9_]{1,16}").matches(name)) { message = "玩家名格式无效（1–16 位字母、数字、下划线）"; return }
-        if (entries.any { it.name.equals(name, true) }) { message = "该玩家已在名单中"; return }
+        if (!Regex("[A-Za-z0-9_]{1,16}").matches(name)) { message = tr(R.string.simple_server_settings_050); return }
+        if (entries.any { it.name.equals(name, true) }) { message = tr(R.string.simple_server_settings_051); return }
         busy = true
         scope.launch {
             try {
@@ -552,7 +552,7 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
                     send(when (kind) { "whitelist" -> "whitelist add $name"; "ops" -> "op $name"; else -> "ban $name" })
                     delay(900); reload++
                 } else {
-                    val uuid = withContext(Dispatchers.IO) { resolveMinecraftPlayerUuid(context, root ?: throw IOException("实例目录不可用"), name) }
+                    val uuid = withContext(Dispatchers.IO) { resolveMinecraftPlayerUuid(context, root ?: throw IOException(tr(R.string.server_file_tools_164)), name) }
                     val item = JSONObject().put("uuid", uuid).put("name", name)
                     if (kind == "ops") { item.put("level", 4); item.put("bypassesPlayerLimit", false) }
                     if (kind == "bans") {
@@ -562,8 +562,8 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
                     writeList(readRaw() + item)
                     reload++
                 }
-                input = ""; message = "已添加 $name"
-            } catch (e: Exception) { message = e.message ?: "添加失败" }
+                input = ""; message = tr(R.string.simple_server_settings_052, name)
+            } catch (e: Exception) { message = e.message ?: tr(R.string.server_file_tools_166) }
             finally { busy = false }
         }
     }
@@ -579,8 +579,8 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
                     writeList(readRaw().filterNot { it.optString("uuid") == p.uuid && it.optString("name") == p.name })
                     reload++
                 }
-                message = "已移除 ${p.name}"
-            } catch (e: Exception) { message = e.message ?: "移除失败" }
+                message = tr(R.string.simple_server_settings_053, p.name)
+            } catch (e: Exception) { message = e.message ?: tr(R.string.server_file_tools_175) }
             finally { busy = false }
         }
     }
@@ -588,37 +588,37 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
     pendingRemove?.let { p ->
         AlertDialog(
             onDismissRequest = { pendingRemove = null },
-            title = { Text(if (kind == "bans") "解除封禁" else if (kind == "ops") "取消管理员" else "移出白名单") },
-            text = { Text("确定对 ${p.name} 执行此操作吗？") },
-            confirmButton = { TextButton(onClick = { pendingRemove = null; remove(p) }) { Text("确定") } },
-            dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text("取消") } }
+            title = { Text(if (kind == "bans") tr(R.string.simple_server_settings_054) else if (kind == "ops") tr(R.string.simple_server_settings_055) else tr(R.string.simple_server_settings_056)) },
+            text = { Text(tr(R.string.simple_server_settings_057, p.name)) },
+            confirmButton = { TextButton(onClick = { pendingRemove = null; remove(p) }) { Text(tr(R.string.simple_server_settings_058)) } },
+            dismissButton = { TextButton(onClick = { pendingRemove = null }) { Text(tr(R.string.mod_screens_066)) } }
         )
     }
 
     Column(Modifier.fillMaxSize().clearFocusOnTap(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            TextButton(onClick = onBack) { Text("返回") }
+            TextButton(onClick = onBack) { Text(tr(R.string.mod_screens_009)) }
         }
         Text(
-            if (online) "服务器在线：操作会直接通过控制台命令生效。" else if (locked) "服务器正在启动，暂时无法修改。" else "服务器未运行：操作会直接写入名单文件，下次启动生效。",
+            if (online) tr(R.string.simple_server_settings_059) else if (locked) tr(R.string.simple_server_settings_060) else tr(R.string.simple_server_settings_061),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (kind == "whitelist") {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(14.dp)) {
-                    ToggleRow("启用白名单", "开启后只有名单中的玩家能进入", whitelistOn, canEdit) { on ->
+                    ToggleRow(tr(R.string.server_file_tools_050), tr(R.string.simple_server_settings_062), whitelistOn, canEdit) { on ->
                         busy = true
                         scope.launch {
                             try {
                                 if (online) send(if (on) "whitelist on" else "whitelist off")
                                 else withContext(Dispatchers.IO) {
-                                    val p = root?.findFile("server.properties") ?: throw IOException("找不到 server.properties，请先启动一次服务器")
+                                    val p = root?.findFile("server.properties") ?: throw IOException(tr(R.string.simple_server_settings_063))
                                     writeDocumentText(context, p, setProperty(readDocumentText(context, p), "white-list", on.toString()))
                                 }
                                 whitelistOn = on
-                                message = if (on) "已开启白名单" else "已关闭白名单"
-                            } catch (e: Exception) { message = e.message ?: "修改失败" }
+                                message = if (on) tr(R.string.simple_server_settings_064) else tr(R.string.simple_server_settings_065)
+                            } catch (e: Exception) { message = e.message ?: tr(R.string.simple_server_settings_043) }
                             finally { busy = false }
                         }
                     }
@@ -628,16 +628,16 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = input, onValueChange = { input = it.trim() }, singleLine = true, enabled = canEdit && !fileBroken,
-                label = { Text("玩家名称") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
+                label = { Text(tr(R.string.server_file_tools_135)) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
             )
-            Button(enabled = canEdit && !fileBroken && input.isNotBlank(), onClick = { add(input) }) { Text(if (busy) "处理中" else "添加") }
+            Button(enabled = canEdit && !fileBroken && input.isNotBlank(), onClick = { add(input) }) { Text(if (busy) tr(R.string.simple_server_settings_066) else tr(R.string.server_file_tools_168)) }
         }
-        if (fileBroken) Text("名单文件格式有误，为避免覆盖原内容已禁止修改，请到“高级”里修复。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        if (fileBroken) Text(tr(R.string.simple_server_settings_067), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         if (loading) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else if (entries.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("名单是空的", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr(R.string.simple_server_settings_068), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -646,17 +646,17 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
                         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(p.name.ifBlank { "未知" }, fontWeight = FontWeight.SemiBold)
+                                    Text(p.name.ifBlank { tr(R.string.simple_server_settings_069) }, fontWeight = FontWeight.SemiBold)
                                     if (online) {
                                         val here = onlineNames.any { it.equals(p.name, true) }
-                                        Text(if (here) "  在线" else "  离线", style = MaterialTheme.typography.bodySmall,
+                                        Text(if (here) tr(R.string.simple_server_settings_070) else tr(R.string.simple_server_settings_071), style = MaterialTheme.typography.bodySmall,
                                             color = if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                                 Text(p.uuid, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
                             TextButton(enabled = canEdit && !fileBroken, onClick = { pendingRemove = p }) {
-                                Text(if (kind == "bans") "解封" else "移除", color = MaterialTheme.colorScheme.error)
+                                Text(if (kind == "bans") tr(R.string.simple_server_settings_072) else tr(R.string.server_file_tools_176), color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -687,13 +687,13 @@ private fun ServerIconRow(treeUri: Uri?, folderName: String) {
             val result = withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     val type = context.contentResolver.getType(uri)
-                    if (type != "image/png") error("只支持 PNG 图片")
-                    val src = context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: error("无法读取图片")
+                    if (type != "image/png") error(tr(R.string.simple_server_settings_073))
+                    val src = context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: error(tr(R.string.simple_server_settings_074))
                     val scaled = android.graphics.Bitmap.createScaledBitmap(src, 64, 64, true)
                     iconFile.parentFile?.mkdirs()
                     iconFile.outputStream().use { scaled.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-                    "已设置服务器图标，下次启动生效"
-                }.getOrElse { it.message ?: "设置失败" }
+                    tr(R.string.simple_server_settings_075)
+                }.getOrElse { it.message ?: tr(R.string.simple_server_settings_076) }
             }
             AppSnackbar.show(result)
             version++
@@ -705,12 +705,12 @@ private fun ServerIconRow(treeUri: Uri?, folderName: String) {
             contentAlignment = Alignment.Center
         ) {
             val bmp = bitmap
-            if (bmp != null) androidx.compose.foundation.Image(bmp.asImageBitmap(), contentDescription = "服务器图标", modifier = Modifier.fillMaxSize())
-            else Text("无", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (bmp != null) androidx.compose.foundation.Image(bmp.asImageBitmap(), contentDescription = tr(R.string.simple_server_settings_077), modifier = Modifier.fillMaxSize())
+            else Text(tr(R.string.simple_server_settings_078), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Column(Modifier.weight(1f)) {
-            Text("服务器图标", fontWeight = FontWeight.SemiBold)
-            Text("仅支持 PNG，会自动缩放为 64×64，显示在多人游戏列表", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr(R.string.simple_server_settings_077), fontWeight = FontWeight.SemiBold)
+            Text(tr(R.string.simple_server_settings_079), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // Same layout with or without an icon: one fixed button; with an icon it opens a small menu instead.
         var iconMenu by remember { mutableStateOf(false) }
@@ -718,12 +718,12 @@ private fun ServerIconRow(treeUri: Uri?, folderName: String) {
             OutlinedButton(
                 onClick = { if (bitmap != null) iconMenu = true else picker.launch(arrayOf("image/png")) },
                 enabled = iconFile != null
-            ) { Text(if (bitmap != null) "更换" else "选择") }
+            ) { Text(if (bitmap != null) tr(R.string.simple_server_settings_080) else tr(R.string.simple_server_settings_081)) }
             androidx.compose.material3.DropdownMenu(expanded = iconMenu, onDismissRequest = { iconMenu = false }) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text("选择新图片") }, onClick = { iconMenu = false; picker.launch(arrayOf("image/png")) })
-                androidx.compose.material3.DropdownMenuItem(text = { Text("移除图标") }, onClick = {
+                androidx.compose.material3.DropdownMenuItem(text = { Text(tr(R.string.simple_server_settings_082)) }, onClick = { iconMenu = false; picker.launch(arrayOf("image/png")) })
+                androidx.compose.material3.DropdownMenuItem(text = { Text(tr(R.string.simple_server_settings_083)) }, onClick = {
                     iconMenu = false
-                    iconFile?.delete(); version++; AppSnackbar.show("已移除服务器图标")
+                    iconFile?.delete(); version++; AppSnackbar.show(tr(R.string.simple_server_settings_084))
                 })
             }
         }

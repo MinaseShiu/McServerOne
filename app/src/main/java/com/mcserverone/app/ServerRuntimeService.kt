@@ -29,7 +29,7 @@ internal object ServerRuntimeState {
     var ready by mutableStateOf(false)
     val isStarting: Boolean get() = starting || (running && !ready)
     val isOnline: Boolean get() = running && ready
-    var status by mutableStateOf("服务器尚未启动")
+    var status by mutableStateOf(tr(R.string.server_runtime_service_001))
     var activeInstanceId by mutableStateOf<String?>(null)
     /** Instance that owns the most recent status, retained after the process exits. */
     var statusInstanceId by mutableStateOf<String?>(null)
@@ -80,7 +80,7 @@ internal object ServerRuntimeState {
         logsInstanceId = instanceId
         statusInstanceId = instanceId
         stopping = false
-        status = "正在准备启动服务器…"
+        status = tr(R.string.server_runtime_service_002)
     }
 
     /** Marks a start as requested the moment the user taps Start, so the UI never shows a gap before the service reacts. */
@@ -115,7 +115,7 @@ internal object ServerRuntimeState {
     @Synchronized fun clearInstanceState(instanceId: String) {
         if (statusInstanceId == instanceId) {
             statusInstanceId = null
-            status = "服务器尚未启动"
+            status = tr(R.string.server_runtime_service_001)
         }
         if (logsInstanceId == instanceId) {
             buffer.clear()
@@ -300,15 +300,15 @@ class ServerRuntimeService : Service() {
                     }
                     if (interval <= 0 || android.os.SystemClock.uptimeMillis() < next) continue
                     next = android.os.SystemClock.uptimeMillis() + interval * 60_000L
-                    ServerRuntimeState.append("[MC Server One] 定时自动备份世界…")
+                    ServerRuntimeState.append(tr(R.string.server_runtime_service_003))
                     writeCommand("save-off")
                     writeCommand("save-all flush")
                     Thread.sleep(5000)
                     try {
                         val name = runAutoBackup(working, cfg.keep, { _, _ -> }, { stopping || forceStopRequested || !child.isAlive })
-                        ServerRuntimeState.append(when (name) { null -> "[MC Server One] 还没有世界，跳过备份"; SKIPPED_UNCHANGED -> "[MC Server One] 世界自上次备份后没有变化，跳过"; else -> "[MC Server One] 已备份：backups/$name" })
+                        ServerRuntimeState.append(when (name) { null -> tr(R.string.server_runtime_service_004); SKIPPED_UNCHANGED -> tr(R.string.server_runtime_service_005); else -> tr(R.string.server_runtime_service_006, name) })
                     } catch (error: Exception) {
-                        ServerRuntimeState.append("[MC Server One] 自动备份失败：${error.message ?: error.javaClass.simpleName}")
+                        ServerRuntimeState.append(tr(R.string.server_runtime_service_007, error.message ?: error.javaClass.simpleName))
                     } finally {
                         if (child.isAlive) writeCommand("save-on")
                     }
@@ -322,16 +322,16 @@ class ServerRuntimeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                startForeground(NOTIFICATION_ID, notification("正在准备 Minecraft 服务器"))
+                startForeground(NOTIFICATION_ID, notification(tr(R.string.server_runtime_service_008)))
                 val java = intent.getStringExtra(EXTRA_JAVA)?.let(::File)
                 val runtime = intent.getStringExtra(EXTRA_RUNTIME)?.let(::File)
                 val working = intent.getStringExtra(EXTRA_WORKING)?.let(::File)
                 val jar = intent.getStringExtra(EXTRA_JAR)
                 val instanceId = intent.getStringExtra(EXTRA_INSTANCE_ID)
                 if (launchTaskActive || launched || ServerRuntimeState.process?.isAlive == true) {
-                    ServerRuntimeState.append("[MC Server One] 上一次启动或关闭流程尚未结束，请稍后再启动。")
+                    ServerRuntimeState.append(tr(R.string.server_runtime_service_009))
                 } else if (java == null || runtime == null || working == null || jar.isNullOrBlank()) {
-                    updateStatus("启动参数不完整")
+                    updateStatus(tr(R.string.server_runtime_service_010))
                     stopSelf(startId)
                 } else {
                     launchTaskActive = true
@@ -367,8 +367,8 @@ class ServerRuntimeService : Service() {
                     ServerRuntimeState.stopping = true
                     if (!ServerRuntimeState.killing) {
                         ServerRuntimeState.killing = true
-                        ServerRuntimeState.status = "正在强制关闭服务器…"
-                        ServerRuntimeState.append("[MC Server One] 正在取消启动流程并强制关闭服务器…")
+                        ServerRuntimeState.status = tr(R.string.server_runtime_service_011)
+                        ServerRuntimeState.append(tr(R.string.server_runtime_service_012))
                     }
                     if (child?.isAlive == true) {
                         worker.execute { try { child.destroyForcibly() } catch (_: Exception) { } }
@@ -376,7 +376,7 @@ class ServerRuntimeService : Service() {
                     // launch() finishes the shutdown: it waits for the real exit and then resets all state.
                 } else {
                     forceStopRequested = false
-                    ServerRuntimeState.resetToIdle("服务器已强制关闭")
+                    ServerRuntimeState.resetToIdle(tr(R.string.server_runtime_service_013))
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -401,18 +401,18 @@ class ServerRuntimeService : Service() {
         try {
         if (forceStopRequested) return
         if (!java.isFile || !java.canExecute()) {
-            updateStatus("Java 启动文件不存在或不可执行：${java.absolutePath}")
+            updateStatus(tr(R.string.server_runtime_service_014, java.absolutePath))
             stopSelf()
             return
         }
         if (!working.isDirectory) {
-            updateStatus("服务器工作目录不存在：${working.absolutePath}")
+            updateStatus(tr(R.string.server_runtime_service_015, working.absolutePath))
             stopSelf()
             return
         }
         val jar = File(working, jarName.removePrefix("@"))
         if (!jar.isFile) {
-            updateStatus("找不到服务端 JAR：${jar.absolutePath}")
+            updateStatus(tr(R.string.server_runtime_service_016, jar.absolutePath))
             stopSelf()
             return
         }
@@ -420,20 +420,20 @@ class ServerRuntimeService : Service() {
         val backupPrefs = getSharedPreferences("download_settings", MODE_PRIVATE)
         val startCfg = backupInstance?.let { autoBackupSettings(backupPrefs, it) }
         if (startCfg != null && startCfg.enabled && startCfg.onStart) {
-            ServerRuntimeState.append("[MC Server One] 启动前自动备份世界…")
-            updateStatus("正在备份世界…", starting = true)
+            ServerRuntimeState.append(tr(R.string.server_runtime_service_017))
+            updateStatus(tr(R.string.server_runtime_service_018), starting = true)
             try {
                 val name = runAutoBackup(working, startCfg.keep, { _, _ -> }, { forceStopRequested })
-                ServerRuntimeState.append(when (name) { null -> "[MC Server One] 还没有世界，跳过备份"; SKIPPED_UNCHANGED -> "[MC Server One] 世界自上次备份后没有变化，跳过"; else -> "[MC Server One] 已备份：backups/$name" })
+                ServerRuntimeState.append(when (name) { null -> tr(R.string.server_runtime_service_004); SKIPPED_UNCHANGED -> tr(R.string.server_runtime_service_005); else -> tr(R.string.server_runtime_service_006, name) })
             } catch (error: Exception) {
-                ServerRuntimeState.append("[MC Server One] 自动备份失败：${error.message ?: error.javaClass.simpleName}（继续启动）")
+                ServerRuntimeState.append(tr(R.string.server_runtime_service_019, error.message ?: error.javaClass.simpleName))
             }
             if (forceStopRequested) return
         }
         val temp = File(filesDir, "server-runtime/tmp").apply { mkdirs() }
         val home = File(filesDir, "server-runtime/home").apply { mkdirs() }
         if (!temp.isDirectory || !home.isDirectory) {
-            updateStatus("无法创建 JVM 临时目录或用户目录")
+            updateStatus(tr(R.string.server_runtime_service_020))
             stopSelf()
             return
         }
@@ -441,7 +441,7 @@ class ServerRuntimeService : Service() {
         val xmsMb = memoryToMb(xms)
         val xmxMb = memoryToMb(xmx)
         if (xmsMb == null || xmxMb == null || xmsMb > xmxMb || xmsMb < 128 || xmxMb > 16384) {
-            updateStatus("内存参数无效：请使用 128M–16G，且 Xms 不得大于 Xmx")
+            updateStatus(tr(R.string.server_runtime_service_021))
             launched = false
             stopSelf()
             return
@@ -449,14 +449,14 @@ class ServerRuntimeService : Service() {
         val jvmArgs = jvmArgsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         val blockedJvmArgs = listOf("-jar", "-cp", "-classpath", "-javaagent", "-agentlib", "-agentpath", "-xbootclasspath")
         if (jvmArgs.any { arg -> blockedJvmArgs.any { arg.startsWith(it, ignoreCase = true) } }) {
-            updateStatus("自定义 JVM 参数包含受保护或高风险参数，已取消启动")
+            updateStatus(tr(R.string.server_runtime_service_022))
             launched = false
             stopSelf()
             return
         }
         val serverArgs = serverArgsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         if (serverArgs.any { it.length > 512 } || jvmArgs.any { it.length > 512 }) {
-            updateStatus("启动参数单项过长（最多 512 个字符）")
+            updateStatus(tr(R.string.server_runtime_service_023))
             launched = false
             stopSelf()
             return
@@ -464,13 +464,13 @@ class ServerRuntimeService : Service() {
 
         if (jarName.startsWith("@") && (runtime.name == "jre-8" ||
                 File(runtime, "release").let { it.isFile && it.readText().contains("JAVA_VERSION=\"1.8") })) {
-            ServerRuntimeState.append("[MC Server One] 该实例的启动目标是 $jarName（现代 Forge/NeoForge，需要 Java 17 或更高），但当前选择的是 Java 8。请在实例详情中改用 Java 17/21；如果实例版本应为 1.16.5 及以下，说明目录里残留了新版核心，请重新下载核心。")
-            updateStatus("Java 版本与核心不匹配，已取消启动")
+            ServerRuntimeState.append(tr(R.string.server_runtime_service_024, jarName))
+            updateStatus(tr(R.string.server_runtime_service_025))
             launched = false
             stopSelf()
             return
         }
-        updateStatus("正在启动 Java 运行环境…", starting = true)
+        updateStatus(tr(R.string.server_runtime_service_026), starting = true)
             acquireLocks()
             runInstanceId = ServerRuntimeState.activeInstanceId
             TunnelAuto.onServerStart(this, runInstanceId)
@@ -497,11 +497,11 @@ class ServerRuntimeService : Service() {
                 }
                 addAll(serverArgs)
             }
-            ServerRuntimeState.append("[MC Server One] 启动命令：" + command.joinToString(" "))
+            ServerRuntimeState.append(tr(R.string.server_runtime_service_027) + command.joinToString(" "))
             // Helps diagnose "missing dependency" crashes: show exactly which mods the process will see.
             runCatching {
                 val mods = File(working, "mods").listFiles()?.map { it.name }?.filter { it.endsWith(".jar") || it.endsWith(".jar.disabled") }?.sorted().orEmpty()
-                if (mods.isNotEmpty()) ServerRuntimeState.append("[MC Server One] mods 目录共 ${mods.size} 个文件：" + mods.joinToString("、"))
+                if (mods.isNotEmpty()) ServerRuntimeState.append(tr(R.string.server_runtime_service_028, mods.size) + mods.joinToString(tr(R.string.server_runtime_service_029)))
             }
             val builder = ProcessBuilder(command)
                 .directory(working)
@@ -518,10 +518,10 @@ class ServerRuntimeService : Service() {
                 ServerRuntimeState.ready = false
                 ServerRuntimeState.running = true
                 ServerRuntimeState.starting = false
-                ServerRuntimeState.status = "服务器启动中…"
-                ServerRuntimeState.append("[MC Server One] Java 进程已启动")
+                ServerRuntimeState.status = tr(R.string.server_runtime_service_030)
+                ServerRuntimeState.append(tr(R.string.server_runtime_service_031))
             }
-            updateNotification("Minecraft 服务器正在运行")
+            updateNotification(tr(R.string.server_runtime_service_032))
             child.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                 lines.forEach { line ->
                     if (!handlePlayerLine(line)) ServerRuntimeState.append(line)
@@ -529,10 +529,10 @@ class ServerRuntimeService : Service() {
                         main.post {
                             if (ServerRuntimeState.running && !ServerRuntimeState.ready) {
                                 ServerRuntimeState.ready = true
-                                ServerRuntimeState.status = "服务器已在线"
+                                ServerRuntimeState.status = tr(R.string.server_runtime_service_033)
                             }
                         }
-                        updateNotification("Minecraft 服务器已在线")
+                        updateNotification(tr(R.string.server_runtime_service_034))
                         // server.properties may have been generated by this very start.
                         readMaxPlayers(working).let { max -> main.post { if (ServerRuntimeState.running) ServerRuntimeState.maxPlayers = max } }
                         startPlayerPoll(child)
@@ -543,12 +543,12 @@ class ServerRuntimeService : Service() {
             val exitCode = child.waitFor()
             val stopCfg = backupInstance?.let { autoBackupSettings(backupPrefs, it) }
             if (stopCfg != null && stopCfg.enabled && stopCfg.onStop && !forceStopRequested) {
-                ServerRuntimeState.append("[MC Server One] 关服后自动备份世界…")
+                ServerRuntimeState.append(tr(R.string.server_runtime_service_035))
                 try {
                     val name = runAutoBackup(working, stopCfg.keep, { _, _ -> }, { forceStopRequested })
-                    ServerRuntimeState.append(when (name) { null -> "[MC Server One] 还没有世界，跳过备份"; SKIPPED_UNCHANGED -> "[MC Server One] 世界自上次备份后没有变化，跳过"; else -> "[MC Server One] 已备份：backups/$name" })
+                    ServerRuntimeState.append(when (name) { null -> tr(R.string.server_runtime_service_004); SKIPPED_UNCHANGED -> tr(R.string.server_runtime_service_005); else -> tr(R.string.server_runtime_service_006, name) })
                 } catch (error: Exception) {
-                    ServerRuntimeState.append("[MC Server One] 自动备份失败：${error.message ?: error.javaClass.simpleName}")
+                    ServerRuntimeState.append(tr(R.string.server_runtime_service_007, error.message ?: error.javaClass.simpleName))
                 }
             }
             main.post {
@@ -557,16 +557,16 @@ class ServerRuntimeService : Service() {
                     ServerRuntimeState.ready = false
                     ServerRuntimeState.starting = false
                     ServerRuntimeState.stopping = false
-                    ServerRuntimeState.status = if (stopping) "服务器已停止" else "服务器进程已退出（代码 $exitCode）"
-                    ServerRuntimeState.append("[MC Server One] 进程退出，代码：$exitCode")
+                    ServerRuntimeState.status = if (stopping) tr(R.string.server_runtime_service_036) else tr(R.string.server_runtime_service_037, exitCode)
+                    ServerRuntimeState.append(tr(R.string.server_runtime_service_038, exitCode))
                 }
             }
         } catch (error: Exception) {
             if (forceStopRequested) {
-                ServerRuntimeState.append("[MC Server One] 强制关闭期间结束了启动读取：${error.message ?: error.javaClass.simpleName}")
+                ServerRuntimeState.append(tr(R.string.server_runtime_service_039, error.message ?: error.javaClass.simpleName))
             } else {
-                updateStatus("启动失败：${error.message ?: error.javaClass.simpleName}")
-                main.post { ServerRuntimeState.append("[启动错误] ${error.stackTraceToString()}") }
+                updateStatus(tr(R.string.server_runtime_service_040, error.message ?: error.javaClass.simpleName))
+                main.post { ServerRuntimeState.append(tr(R.string.server_runtime_service_041, error.stackTraceToString())) }
             }
         } finally {
             // launch() owns the Java process: whatever ended this method, do not leave it running behind the UI.
@@ -580,11 +580,11 @@ class ServerRuntimeService : Service() {
                         child.waitFor(1, TimeUnit.SECONDS)
                         waited++
                         if (child.isAlive && waited % 4 == 0) {
-                            ServerRuntimeState.append("[MC Server One] Java 进程仍在等待系统回收（已 ${waited}s，可能正在读写存储）…")
+                            ServerRuntimeState.append(tr(R.string.server_runtime_service_042, waited))
                         }
                     }
                 } catch (error: Exception) {
-                    ServerRuntimeState.append("[MC Server One] 等待 Java 进程退出失败：${error.message}")
+                    ServerRuntimeState.append(tr(R.string.server_runtime_service_043, error.message))
                 }
             }
             val wasForced = forceStopRequested
@@ -607,8 +607,8 @@ class ServerRuntimeService : Service() {
                 ServerRuntimeState.maxPlayers = -1
                 ServerRuntimeState.killing = false
                 if (wasForced) {
-                    ServerRuntimeState.status = "服务器已强制关闭"
-                    ServerRuntimeState.append("[MC Server One] 服务器已确认退出，启动状态已复位")
+                    ServerRuntimeState.status = tr(R.string.server_runtime_service_013)
+                    ServerRuntimeState.append(tr(R.string.server_runtime_service_044))
                 }
                 ServerRuntimeState.activeInstanceId = null
                 launchTaskActive = false
@@ -626,32 +626,32 @@ class ServerRuntimeService : Service() {
                     write(command)
                     newLine()
                     flush()
-                } ?: throw IllegalStateException("服务器控制台输入流尚未就绪")
+                } ?: throw IllegalStateException(tr(R.string.server_runtime_service_045))
             }
         } catch (error: Exception) {
-            main.post { ServerRuntimeState.append("[命令发送失败] ${error.message}") }
+            main.post { ServerRuntimeState.append(tr(R.string.server_runtime_service_046, error.message)) }
         }
     }
 
     private fun stopServer() {
         val child = ServerRuntimeState.process
         if (child == null || !child.isAlive) {
-            updateStatus("服务器当前未运行")
+            updateStatus(tr(R.string.server_runtime_service_047))
             stopSelf()
             return
         }
         stopping = true
         main.post {
             ServerRuntimeState.stopping = true
-            ServerRuntimeState.status = "正在发送 stop 指令…"
-            ServerRuntimeState.append("[MC Server One] 正在发送 stop 指令…")
+            ServerRuntimeState.status = tr(R.string.server_runtime_service_048)
+            ServerRuntimeState.append(tr(R.string.server_runtime_service_049))
         }
         writeCommand("stop")
         try {
             if (!child.waitFor(20, TimeUnit.SECONDS)) {
                 main.post {
-                    ServerRuntimeState.status = "服务器未及时响应，正在结束进程…"
-                    ServerRuntimeState.append("[MC Server One] 服务器未及时响应，正在结束进程…")
+                    ServerRuntimeState.status = tr(R.string.server_runtime_service_050)
+                    ServerRuntimeState.append(tr(R.string.server_runtime_service_051))
                 }
                 child.destroy()
                 if (!child.waitFor(5, TimeUnit.SECONDS)) child.destroyForcibly()
@@ -677,7 +677,7 @@ class ServerRuntimeService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(
-                NotificationChannel(channelId, "Minecraft 服务器", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(channelId, tr(R.string.server_runtime_service_052), NotificationManager.IMPORTANCE_LOW)
             )
         }
         return NotificationCompat.Builder(this, channelId)
@@ -703,7 +703,7 @@ class ServerRuntimeService : Service() {
                     acquire()
                 }
         } catch (error: Exception) {
-            ServerRuntimeState.append("[MC Server One] 无法获取 CPU 唤醒锁：${error.message}")
+            ServerRuntimeState.append(tr(R.string.server_runtime_service_053, error.message))
         }
         try {
             wifiLock = applicationContext.getSystemService(WifiManager::class.java)
@@ -713,7 +713,7 @@ class ServerRuntimeService : Service() {
                     acquire()
                 }
         } catch (error: Exception) {
-            ServerRuntimeState.append("[MC Server One] 无法获取 Wi-Fi 锁：${error.message}")
+            ServerRuntimeState.append(tr(R.string.server_runtime_service_054, error.message))
         }
     }
 

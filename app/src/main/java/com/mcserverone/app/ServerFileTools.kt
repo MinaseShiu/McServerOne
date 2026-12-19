@@ -75,26 +75,26 @@ internal fun isServerInstanceLocked(instanceId: String): Boolean =
         (ServerRuntimeState.running || ServerRuntimeState.starting || ServerRuntimeState.process?.isAlive == true)
 
 internal fun locateInstanceFolder(context: Context, treeUri: Uri, folderName: String): DocumentFile {
-    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("无法访问服务器存储位置")
-    val app = root.findFile("MC Server One") ?: throw IOException("找不到 MC Server One 目录")
-    val servers = app.findFile("servers") ?: throw IOException("找不到 servers 目录")
+    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException(tr(R.string.server_file_tools_001))
+    val app = root.findFile("MC Server One") ?: throw IOException(tr(R.string.server_file_tools_002))
+    val servers = app.findFile("servers") ?: throw IOException(tr(R.string.server_file_tools_003))
     return servers.findFile(folderName)?.takeIf { it.isDirectory }
-        ?: throw IOException("找不到服务器实例目录：$folderName")
+        ?: throw IOException(tr(R.string.server_file_tools_004, folderName))
 }
 
 private fun resolveChildDirectory(root: DocumentFile, segments: List<String>): DocumentFile {
     var current = root
     segments.forEach { segment ->
         current = current.findFile(segment)?.takeIf { it.isDirectory }
-            ?: throw IOException("目录不存在：$segment")
+            ?: throw IOException(tr(R.string.server_file_tools_005, segment))
     }
     return current
 }
 
 internal fun readDocumentText(context: Context, file: DocumentFile): String {
-    if (file.length() > 1024L * 1024L) throw IOException("文件超过 1 MB，暂不支持在应用内编辑")
+    if (file.length() > 1024L * 1024L) throw IOException(tr(R.string.server_file_tools_006))
     return context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-        ?: throw IOException("无法读取文件")
+        ?: throw IOException(tr(R.string.server_file_tools_007))
 }
 
 internal fun resolveMinecraftPlayerUuid(context: Context, root: DocumentFile, playerName: String): String {
@@ -116,9 +116,9 @@ internal fun resolveMinecraftPlayerUuid(context: Context, root: DocumentFile, pl
         setRequestProperty("User-Agent", "MC-Server-One")
     }
     try {
-        if (connection.responseCode != 200) throw IOException("无法从 Mojang 查询玩家 UUID，请检查玩家名和网络连接")
+        if (connection.responseCode != 200) throw IOException(tr(R.string.server_file_tools_008))
         val id = connection.inputStream.bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()).getString("id") }
-        if (id.length != 32) throw IOException("Mojang 返回的玩家 UUID 格式无效")
+        if (id.length != 32) throw IOException(tr(R.string.server_file_tools_009))
         return UUID.fromString("${id.substring(0, 8)}-${id.substring(8, 12)}-${id.substring(12, 16)}-${id.substring(16, 20)}-${id.substring(20)}").toString()
     } finally {
         connection.disconnect()
@@ -129,7 +129,7 @@ internal fun writeDocumentText(context: Context, file: DocumentFile, text: Strin
     context.contentResolver.openOutputStream(file.uri, "wt")?.use {
         it.write(text.toByteArray(Charsets.UTF_8))
         it.flush()
-    } ?: throw IOException("无法打开文件进行写入")
+    } ?: throw IOException(tr(R.string.server_file_tools_010))
 }
 
 private data class CachedServerSettings(
@@ -197,40 +197,40 @@ internal suspend fun preloadServerSettingsFiles(context: Context, treeUri: Uri, 
 
 /** Plain-language title for a config file; unknown files keep their own name. */
 private fun configFileTitle(name: String): String = when (name.lowercase()) {
-    "server.properties" -> "服务器基础设置"
-    "ops.json" -> "管理员（OP）名单"
-    "whitelist.json" -> "白名单"
-    "banned-players.json" -> "封禁玩家名单"
-    "banned-ips.json" -> "封禁 IP 名单"
-    "usercache.json" -> "玩家缓存"
-    "eula.txt" -> "Minecraft 用户协议（EULA）"
-    "bukkit.yml" -> "Bukkit 设置"
-    "spigot.yml" -> "Spigot 设置"
-    "paper-global.yml" -> "Paper 全局设置"
-    "paper-world-defaults.yml" -> "Paper 世界默认设置"
-    "purpur.yml" -> "Purpur 设置"
-    "pufferfish.yml" -> "Pufferfish 设置"
-    "commands.yml" -> "自定义命令"
-    "permissions.yml" -> "权限组"
-    "help.yml" -> "帮助菜单"
-    "velocity.toml" -> "代理服务器设置"
-    "forge.cfg" -> "Forge 设置"
-    else -> name.ifEmpty { "未命名配置" }
+    "server.properties" -> tr(R.string.server_file_tools_011)
+    "ops.json" -> tr(R.string.server_file_tools_012)
+    "whitelist.json" -> tr(R.string.server_file_tools_013)
+    "banned-players.json" -> tr(R.string.server_file_tools_014)
+    "banned-ips.json" -> tr(R.string.server_file_tools_015)
+    "usercache.json" -> tr(R.string.server_file_tools_016)
+    "eula.txt" -> tr(R.string.server_file_tools_017)
+    "bukkit.yml" -> tr(R.string.server_file_tools_018)
+    "spigot.yml" -> tr(R.string.server_file_tools_019)
+    "paper-global.yml" -> tr(R.string.server_file_tools_020)
+    "paper-world-defaults.yml" -> tr(R.string.server_file_tools_021)
+    "purpur.yml" -> tr(R.string.server_file_tools_022)
+    "pufferfish.yml" -> tr(R.string.server_file_tools_023)
+    "commands.yml" -> tr(R.string.server_file_tools_024)
+    "permissions.yml" -> tr(R.string.server_file_tools_025)
+    "help.yml" -> tr(R.string.server_file_tools_026)
+    "velocity.toml" -> tr(R.string.server_file_tools_027)
+    "forge.cfg" -> tr(R.string.server_file_tools_028)
+    else -> name.ifEmpty { tr(R.string.server_file_tools_029) }
 }
 
 private fun configFileDescription(name: String): String = when (name.lowercase()) {
-    "server.properties" -> "服务器基础参数：人数、难度、白名单、端口等"
-    "ops.json" -> "操作员（OP）名单：拥有管理服务器权限的玩家"
-    "whitelist.json" -> "白名单：只有名单中的玩家可以加入"
-    "banned-players.json" -> "封禁玩家名单：禁止指定玩家加入"
-    "banned-ips.json" -> "封禁 IP 名单：禁止指定网络地址连接"
-    "bukkit.yml" -> "Bukkit 服务端设置"
-    "spigot.yml" -> "Spigot 服务端设置"
-    "paper-global.yml" -> "Paper 全局性能与功能设置"
-    "paper-world-defaults.yml" -> "Paper 世界默认设置"
-    "purpur.yml" -> "Purpur 扩展功能设置"
-    "velocity.toml" -> "Velocity 代理服务器设置"
-    else -> "服务端配置文件 · 点击查看和编辑"
+    "server.properties" -> tr(R.string.server_file_tools_030)
+    "ops.json" -> tr(R.string.server_file_tools_031)
+    "whitelist.json" -> tr(R.string.server_file_tools_032)
+    "banned-players.json" -> tr(R.string.server_file_tools_033)
+    "banned-ips.json" -> tr(R.string.server_file_tools_034)
+    "bukkit.yml" -> tr(R.string.server_file_tools_035)
+    "spigot.yml" -> tr(R.string.server_file_tools_036)
+    "paper-global.yml" -> tr(R.string.server_file_tools_037)
+    "paper-world-defaults.yml" -> tr(R.string.server_file_tools_021)
+    "purpur.yml" -> tr(R.string.server_file_tools_038)
+    "velocity.toml" -> tr(R.string.server_file_tools_039)
+    else -> tr(R.string.server_file_tools_040)
 }
 
 /**
@@ -246,7 +246,7 @@ internal fun openServerDirectory(
     title: String
 ) {
     try {
-        val tree = treeUri ?: throw IOException("请先选择服务器存储位置")
+        val tree = treeUri ?: throw IOException(tr(R.string.mod_screens_006))
         val instanceRoot = locateInstanceFolder(context, tree, folderName)
         val path = if (requestedPath == listOf("world")) {
             val configuredWorld = instanceRoot.findFile("server.properties")?.let { properties ->
@@ -261,7 +261,7 @@ internal fun openServerDirectory(
                 .ifEmpty { listOf("world") }
         } else requestedPath
         val target = if (path.isEmpty()) instanceRoot else resolveChildDirectory(instanceRoot, path)
-        if (!target.isDirectory) throw IOException("${title}不是有效目录")
+        if (!target.isDirectory) throw IOException(tr(R.string.server_file_tools_041, title))
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(target.uri, "vnd.android.document/directory")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -281,7 +281,7 @@ internal fun openServerDirectory(
         }.getOrDefault(emptyList())
 
         if (preferredHandlers.isNotEmpty()) {
-            val chooser = Intent.createChooser(intent, "选择文件管理器").apply {
+            val chooser = Intent.createChooser(intent, tr(R.string.server_file_tools_042)).apply {
                 putExtra(Intent.EXTRA_INITIAL_INTENTS, preferredHandlers.toTypedArray())
             }
             context.startActivity(chooser)
@@ -289,120 +289,120 @@ internal fun openServerDirectory(
             context.startActivity(intent)
         }
     } catch (e: android.content.ActivityNotFoundException) {
-        AppSnackbar.show("没有可处理此目录的文件管理器，请先安装或启用文件管理器")
+        AppSnackbar.show(tr(R.string.server_file_tools_043))
     } catch (e: Exception) {
-        AppSnackbar.show(e.message ?: "无法打开$title")
+        AppSnackbar.show(e.message ?: tr(R.string.server_file_tools_044, title))
     }
 }
 
 private val configKeyTranslations = mapOf(
     // Vanilla server.properties
-    "motd" to "服务器描述（显示在服务器列表）",
-    "server-port" to "服务器端口（默认 25565）",
-    "server-ip" to "服务器绑定地址（通常留空）",
-    "max-players" to "最大玩家人数",
-    "online-mode" to "正版身份验证",
-    "white-list" to "启用白名单",
-    "whitelist" to "启用白名单",
-    "enforce-whitelist" to "强制执行白名单",
-    "difficulty" to "游戏难度",
-    "gamemode" to "默认游戏模式",
-    "force-gamemode" to "强制玩家使用默认模式",
-    "level-name" to "世界存档文件夹名称",
-    "level-seed" to "世界生成种子",
-    "level-type" to "世界生成类型",
-    "generate-structures" to "生成村庄等建筑",
-    "view-distance" to "玩家视距（区块）",
-    "simulation-distance" to "实体模拟距离（区块）",
-    "spawn-protection" to "出生点保护半径",
-    "pvp" to "允许玩家互相攻击",
-    "allow-flight" to "允许飞行（防止误踢）",
-    "allow-nether" to "允许进入下界",
-    "enable-command-block" to "启用命令方块",
-    "enable-rcon" to "启用远程控制台",
-    "rcon.password" to "远程控制台密码（请勿泄露）",
-    "rcon.port" to "远程控制台端口",
-    "enable-query" to "启用服务器查询协议",
-    "query.port" to "查询协议端口",
-    "spawn-animals" to "生成动物",
-    "spawn-monsters" to "生成敌对生物",
-    "spawn-npcs" to "生成村民等 NPC",
-    "hardcore" to "启用极限模式",
-    "resource-pack" to "资源包下载地址",
-    "resource-pack-sha1" to "资源包 SHA-1 校验值",
-    "require-resource-pack" to "强制玩家使用资源包",
-    "player-idle-timeout" to "挂机超时踢出时间（分钟）",
-    "op-permission-level" to "管理员默认权限等级",
-    "function-permission-level" to "函数权限等级",
-    "network-compression-threshold" to "网络数据压缩阈值",
-    "max-world-size" to "世界最大边界",
-    "max-tick-time" to "单刻最长执行时间",
-    "enable-status" to "允许显示服务器状态",
-    "hide-online-players" to "隐藏在线玩家列表",
-    "prevent-proxy-connections" to "阻止代理连接",
-    "accepts-transfers" to "允许玩家转移到其他服务器",
-    "use-native-transport" to "使用原生网络传输",
-    "enable-jmx-monitoring" to "启用 JMX 监控",
-    "sync-chunk-writes" to "同步写入区块数据",
-    "entity-broadcast-range-percentage" to "实体广播范围比例",
-    "rate-limit" to "玩家连接频率限制",
-    "text-filtering-config" to "聊天文本过滤配置",
-    "initial-disabled-packs" to "默认禁用的数据包",
-    "initial-enabled-packs" to "默认启用的数据包",
-    "enforce-secure-profile" to "强制安全玩家档案",
-    "log-ips" to "在日志中记录玩家 IP",
-    "pause-when-empty-seconds" to "无人在线时暂停计时的等待秒数",
-    "broadcast-console-to-ops" to "向管理员广播控制台消息",
-    "broadcast-rcon-to-ops" to "向管理员广播远程控制台消息",
-    "previews-chat" to "启用聊天预览",
+    "motd" to tr(R.string.server_file_tools_045),
+    "server-port" to tr(R.string.server_file_tools_046),
+    "server-ip" to tr(R.string.server_file_tools_047),
+    "max-players" to tr(R.string.server_file_tools_048),
+    "online-mode" to tr(R.string.server_file_tools_049),
+    "white-list" to tr(R.string.server_file_tools_050),
+    "whitelist" to tr(R.string.server_file_tools_050),
+    "enforce-whitelist" to tr(R.string.server_file_tools_051),
+    "difficulty" to tr(R.string.server_file_tools_052),
+    "gamemode" to tr(R.string.server_file_tools_053),
+    "force-gamemode" to tr(R.string.server_file_tools_054),
+    "level-name" to tr(R.string.server_file_tools_055),
+    "level-seed" to tr(R.string.server_file_tools_056),
+    "level-type" to tr(R.string.server_file_tools_057),
+    "generate-structures" to tr(R.string.server_file_tools_058),
+    "view-distance" to tr(R.string.server_file_tools_059),
+    "simulation-distance" to tr(R.string.server_file_tools_060),
+    "spawn-protection" to tr(R.string.server_file_tools_061),
+    "pvp" to tr(R.string.server_file_tools_062),
+    "allow-flight" to tr(R.string.server_file_tools_063),
+    "allow-nether" to tr(R.string.server_file_tools_064),
+    "enable-command-block" to tr(R.string.server_file_tools_065),
+    "enable-rcon" to tr(R.string.server_file_tools_066),
+    "rcon.password" to tr(R.string.server_file_tools_067),
+    "rcon.port" to tr(R.string.server_file_tools_068),
+    "enable-query" to tr(R.string.server_file_tools_069),
+    "query.port" to tr(R.string.server_file_tools_070),
+    "spawn-animals" to tr(R.string.server_file_tools_071),
+    "spawn-monsters" to tr(R.string.server_file_tools_072),
+    "spawn-npcs" to tr(R.string.server_file_tools_073),
+    "hardcore" to tr(R.string.server_file_tools_074),
+    "resource-pack" to tr(R.string.server_file_tools_075),
+    "resource-pack-sha1" to tr(R.string.server_file_tools_076),
+    "require-resource-pack" to tr(R.string.server_file_tools_077),
+    "player-idle-timeout" to tr(R.string.server_file_tools_078),
+    "op-permission-level" to tr(R.string.server_file_tools_079),
+    "function-permission-level" to tr(R.string.server_file_tools_080),
+    "network-compression-threshold" to tr(R.string.server_file_tools_081),
+    "max-world-size" to tr(R.string.server_file_tools_082),
+    "max-tick-time" to tr(R.string.server_file_tools_083),
+    "enable-status" to tr(R.string.server_file_tools_084),
+    "hide-online-players" to tr(R.string.server_file_tools_085),
+    "prevent-proxy-connections" to tr(R.string.server_file_tools_086),
+    "accepts-transfers" to tr(R.string.server_file_tools_087),
+    "use-native-transport" to tr(R.string.server_file_tools_088),
+    "enable-jmx-monitoring" to tr(R.string.server_file_tools_089),
+    "sync-chunk-writes" to tr(R.string.server_file_tools_090),
+    "entity-broadcast-range-percentage" to tr(R.string.server_file_tools_091),
+    "rate-limit" to tr(R.string.server_file_tools_092),
+    "text-filtering-config" to tr(R.string.server_file_tools_093),
+    "initial-disabled-packs" to tr(R.string.server_file_tools_094),
+    "initial-enabled-packs" to tr(R.string.server_file_tools_095),
+    "enforce-secure-profile" to tr(R.string.server_file_tools_096),
+    "log-ips" to tr(R.string.server_file_tools_097),
+    "pause-when-empty-seconds" to tr(R.string.server_file_tools_098),
+    "broadcast-console-to-ops" to tr(R.string.server_file_tools_099),
+    "broadcast-rcon-to-ops" to tr(R.string.server_file_tools_100),
+    "previews-chat" to tr(R.string.server_file_tools_101),
     // Paper / Spigot / Bukkit / proxy YAML
-    "enabled" to "启用此功能",
-    "velocity" to "Velocity 代理设置",
-    "bungeecord" to "启用 BungeeCord 支持",
-    "secret" to "代理转发密钥（请勿泄露）",
-    "forwarding" to "玩家信息转发模式",
-    "compression-threshold" to "网络压缩阈值",
-    "max-joins-per-tick" to "每游戏刻允许加入的最大人数",
-    "per-player-mob-spawns" to "按玩家计算生物生成上限",
-    "entity-activation-range" to "实体激活距离",
-    "despawn-ranges" to "生物消失距离",
-    "spawn-limits" to "各类生物生成数量上限",
-    "merge-radius" to "掉落物与经验球合并范围",
-    "mob-spawn-range" to "生物生成范围",
-    "hopper" to "漏斗性能设置",
-    "anti-xray" to "反矿透设置",
-    "use-alternative-luck-formula" to "使用替代幸运公式",
-    "fix-climbing-bypassing-cramming-rule" to "修复攀爬绕过实体挤压限制",
-    "log-player-ip-addresses" to "记录玩家 IP 地址",
-    "announce-advancements" to "广播玩家进度",
-    "disable-elytra-movement-check" to "关闭鞘翅移动检查",
-    "max-auto-save-chunks-per-tick" to "每游戏刻自动保存区块上限",
-    "chunk-loading" to "区块加载设置",
-    "chunks-per-tick" to "每游戏刻处理区块数",
-    "default" to "默认配置",
-    "world-settings" to "世界相关设置",
-    "messages" to "服务器消息文本",
-    "settings" to "常规设置",
-    "misc" to "杂项设置",
-    "performance" to "性能设置",
-    "security" to "安全设置",
-    "proxies" to "代理服务器设置",
-    "commands" to "命令设置",
-    "config-version" to "配置文件版本（请勿随意修改）",
+    "enabled" to tr(R.string.server_file_tools_102),
+    "velocity" to tr(R.string.server_file_tools_103),
+    "bungeecord" to tr(R.string.server_file_tools_104),
+    "secret" to tr(R.string.server_file_tools_105),
+    "forwarding" to tr(R.string.server_file_tools_106),
+    "compression-threshold" to tr(R.string.server_file_tools_107),
+    "max-joins-per-tick" to tr(R.string.server_file_tools_108),
+    "per-player-mob-spawns" to tr(R.string.server_file_tools_109),
+    "entity-activation-range" to tr(R.string.server_file_tools_110),
+    "despawn-ranges" to tr(R.string.server_file_tools_111),
+    "spawn-limits" to tr(R.string.server_file_tools_112),
+    "merge-radius" to tr(R.string.server_file_tools_113),
+    "mob-spawn-range" to tr(R.string.server_file_tools_114),
+    "hopper" to tr(R.string.server_file_tools_115),
+    "anti-xray" to tr(R.string.server_file_tools_116),
+    "use-alternative-luck-formula" to tr(R.string.server_file_tools_117),
+    "fix-climbing-bypassing-cramming-rule" to tr(R.string.server_file_tools_118),
+    "log-player-ip-addresses" to tr(R.string.server_file_tools_119),
+    "announce-advancements" to tr(R.string.server_file_tools_120),
+    "disable-elytra-movement-check" to tr(R.string.server_file_tools_121),
+    "max-auto-save-chunks-per-tick" to tr(R.string.server_file_tools_122),
+    "chunk-loading" to tr(R.string.server_file_tools_123),
+    "chunks-per-tick" to tr(R.string.server_file_tools_124),
+    "default" to tr(R.string.server_file_tools_125),
+    "world-settings" to tr(R.string.server_file_tools_126),
+    "messages" to tr(R.string.server_file_tools_127),
+    "settings" to tr(R.string.server_file_tools_128),
+    "misc" to tr(R.string.server_file_tools_129),
+    "performance" to tr(R.string.server_file_tools_130),
+    "security" to tr(R.string.server_file_tools_131),
+    "proxies" to tr(R.string.server_file_tools_027),
+    "commands" to tr(R.string.server_file_tools_132),
+    "config-version" to tr(R.string.server_file_tools_133),
     // ops.json / whitelist.json / user cache
-    "uuid" to "玩家 UUID",
-    "name" to "玩家名称",
-    "ops" to "操作员（OP）：拥有管理服务器权限的玩家名单",
-    "op" to "操作员：拥有服务器管理权限的玩家",
-    "whitelist" to "白名单：仅允许名单中的玩家加入",
-    "banned-players" to "封禁玩家名单：禁止指定玩家加入",
-    "banned-ips" to "封禁 IP 名单：禁止指定网络地址连接",
-    "players" to "玩家列表",
-    "operators" to "操作员列表",
-    "level" to "管理员权限等级",
-    "bypassesplayerlimit" to "可绕过服务器人数限制",
-    "permission-level" to "权限等级",
-    "expireson" to "缓存过期时间"
+    "uuid" to tr(R.string.server_file_tools_134),
+    "name" to tr(R.string.server_file_tools_135),
+    "ops" to tr(R.string.server_file_tools_136),
+    "op" to tr(R.string.server_file_tools_137),
+    "whitelist" to tr(R.string.server_file_tools_138),
+    "banned-players" to tr(R.string.server_file_tools_033),
+    "banned-ips" to tr(R.string.server_file_tools_034),
+    "players" to tr(R.string.server_file_tools_139),
+    "operators" to tr(R.string.server_file_tools_140),
+    "level" to tr(R.string.server_file_tools_141),
+    "bypassesplayerlimit" to tr(R.string.server_file_tools_142),
+    "permission-level" to tr(R.string.server_file_tools_143),
+    "expireson" to tr(R.string.server_file_tools_144)
 )
 private fun translatedConfigKey(key: String): String {
     val raw = key.trim().trim('"')
@@ -448,8 +448,8 @@ internal fun AdvancedServerSettingsScreen(
     LaunchedEffect(treeUri, folderName) {
         if (root == null && treeUri != null) {
             try { root = withContext(Dispatchers.IO) { locateInstanceFolder(context, treeUri, folderName) } }
-            catch (e: Exception) { message = e.message ?: "无法读取实例目录" }
-        } else if (treeUri == null) message = "请先选择服务器存储位置"
+            catch (e: Exception) { message = e.message ?: tr(R.string.server_file_tools_145) }
+        } else if (treeUri == null) message = tr(R.string.mod_screens_006)
     }
     LaunchedEffect(root, refresh) {
         val base = root
@@ -459,7 +459,7 @@ internal fun AdvancedServerSettingsScreen(
                 val discovered = withContext(Dispatchers.IO) { scanServerSettingsFiles(base) }
                 files = discovered
                 treeUri?.let { serverSettingsPreloadCache[serverSettingsCacheKey(it, folderName)] = CachedServerSettings(base, discovered) }
-            } catch (e: Exception) { message = e.message ?: "读取配置文件失败" }
+            } catch (e: Exception) { message = e.message ?: tr(R.string.server_file_tools_146) }
             finally { isLoadingSettings = false }
         }
     }
@@ -471,11 +471,11 @@ internal fun AdvancedServerSettingsScreen(
         }
     }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (selected == null) "高级：全部配置文件" else selected?.name?.let { configFileTitle(it) } ?: "配置编辑", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            TextButton(onClick = { if (selected != null) selected = null else onBack() }) { Text("返回") }
+            Text(if (selected == null) tr(R.string.server_file_tools_147) else selected?.name?.let { configFileTitle(it) } ?: tr(R.string.server_file_tools_148), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            TextButton(onClick = { if (selected != null) selected = null else onBack() }) { Text(tr(R.string.mod_screens_009)) }
         }
-        Text("适合熟悉服务端的玩家。修改后需手动保存。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (locked) Text("当前服务器正在启动或在线，配置已锁定为只读。停止服务器后才能修改。", color = MaterialTheme.colorScheme.error)
+        Text(tr(R.string.server_file_tools_149), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (locked) Text(tr(R.string.server_file_tools_150), color = MaterialTheme.colorScheme.error)
         AnimatedContent(
             targetState = selected?.uri?.toString() ?: "settings-list",
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -490,14 +490,14 @@ internal fun AdvancedServerSettingsScreen(
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator()
-                        Text("正在读取配置文件…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr(R.string.server_file_tools_151), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             } else if (files.isEmpty()) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("还没有找到配置文件", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("安装服务端核心后，server.properties、ops.json、whitelist.json 等文件会显示在这里。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr(R.string.server_file_tools_152), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(tr(R.string.server_file_tools_153), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -509,17 +509,17 @@ internal fun AdvancedServerSettingsScreen(
                             draft = readDocumentText(context, file)
                             selected = file
                             message = null
-                        } catch (e: Exception) { message = e.message ?: "读取失败" }
+                        } catch (e: Exception) { message = e.message ?: tr(R.string.server_file_tools_154) }
                     }) {
                         Column(Modifier.fillMaxWidth().padding(14.dp)) {
                             Text(configFileTitle(fileName), fontWeight = FontWeight.SemiBold)
                             Text(configFileDescription(fileName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (configFileTitle(fileName) != fileName) Text("文件：$fileName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                            if (configFileTitle(fileName) != fileName) Text(tr(R.string.server_file_tools_155, fileName), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                         }
                     }
                 }
             }
-            OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("刷新配置文件") }
+            OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.server_file_tools_156)) }
         } else {
             // The outgoing page of the transition must keep showing its own file, not the already-cleared selection.
             val sel = selected ?: lastSelectedSetting.value
@@ -537,7 +537,7 @@ internal fun AdvancedServerSettingsScreen(
                     }.getOrDefault(emptyList())
                 }
                 Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(if (isIpList) "输入要封禁的 IP 地址" else "输入玩家名称", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(if (isIpList) tr(R.string.server_file_tools_157) else tr(R.string.server_file_tools_158), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = playerNameInput,
@@ -545,8 +545,8 @@ internal fun AdvancedServerSettingsScreen(
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
-                            label = { Text(if (isIpList) "IP 地址" else "玩家名称") },
-                            placeholder = { Text(if (isIpList) "例如 192.168.1.10" else "输入 Minecraft 玩家名") },
+                            label = { Text(if (isIpList) tr(R.string.server_file_tools_159) else tr(R.string.server_file_tools_135)) },
+                            placeholder = { Text(if (isIpList) tr(R.string.server_file_tools_160) else tr(R.string.server_file_tools_161)) },
                             enabled = !locked && !addingPlayer
                         )
                         Button(
@@ -554,15 +554,15 @@ internal fun AdvancedServerSettingsScreen(
                             onClick = {
                                 val value = playerNameInput.trim()
                                 if (!isIpList && !value.matches(Regex("[A-Za-z0-9_]{1,16}"))) {
-                                    message = "玩家名格式无效（仅支持 1–16 位字母、数字和下划线）"
+                                    message = tr(R.string.server_file_tools_162)
                                 } else {
                                     if (entries.any { (if (isIpList) it.optString("ip") else it.optString("name")).equals(value, ignoreCase = true) }) {
-                                        message = "该条目已经存在"
+                                        message = tr(R.string.server_file_tools_163)
                                     } else {
                                     addingPlayer = true
                                     scope.launch {
                                         try {
-                                            val uuid = if (isIpList) "" else withContext(Dispatchers.IO) { resolveMinecraftPlayerUuid(context, root ?: throw IOException("实例目录不可用"), value) }
+                                            val uuid = if (isIpList) "" else withContext(Dispatchers.IO) { resolveMinecraftPlayerUuid(context, root ?: throw IOException(tr(R.string.server_file_tools_164)), value) }
                                             val item = JSONObject()
                                             if (isIpList) {
                                                 item.put("ip", value)
@@ -590,47 +590,47 @@ internal fun AdvancedServerSettingsScreen(
                                             writeDocumentText(context, sel!!, updatedText)
                                             draft = updatedText
                                             playerNameInput = ""
-                                            message = "已添加"
+                                            message = tr(R.string.server_file_tools_165)
                                         } catch (e: Exception) {
-                                            message = e.message ?: "添加失败"
+                                            message = e.message ?: tr(R.string.server_file_tools_166)
                                         } finally { addingPlayer = false }
                                     }
                                     }
                                 }
                             }
-                        ) { Text(if (addingPlayer) "查询中" else "添加") }
+                        ) { Text(if (addingPlayer) tr(R.string.server_file_tools_167) else tr(R.string.server_file_tools_168)) }
                     }
                     Text(
-                        if (!validListJson) "此 JSON 文件格式有误。为避免覆盖原内容，暂时禁止添加或移除；请先修复文件格式。"
-                        else "当前共 ${entries.size} 条。添加或移除会立即写入文件。",
+                        if (!validListJson) tr(R.string.server_file_tools_169)
+                        else tr(R.string.server_file_tools_170, entries.size),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (validListJson) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                     )
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(entries.indices.toList(), key = { index -> "${index}-${entries[index].optString("uuid")}-${entries[index].optString("ip")}" }) { index ->
                             val item = entries[index]
-                            val displayName = item.optString("name").ifBlank { item.optString("ip", "未知条目") }
+                            val displayName = item.optString("name").ifBlank { item.optString("ip", tr(R.string.server_file_tools_171)) }
                             Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(displayName, fontWeight = FontWeight.SemiBold)
                                         val detail = if (isIpList) item.optString("source") else item.optString("uuid")
                                         if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        if (selectedName == "ops.json") Text("权限等级：${item.optInt("level", 4)}", style = MaterialTheme.typography.bodySmall)
+                                        if (selectedName == "ops.json") Text(tr(R.string.server_file_tools_172, item.optInt("level", 4)), style = MaterialTheme.typography.bodySmall)
                                     }
                                     TextButton(enabled = !locked && validListJson, onClick = {
                                         val updated = JSONArray()
                                         entries.forEachIndexed { i, entry -> if (i != index) updated.put(entry) }
                                         val updatedText = updated.toString(2)
                                         try {
-                                            if (isServerInstanceLocked(instanceId)) throw IOException("服务器已启动或在线，禁止修改配置")
+                                            if (isServerInstanceLocked(instanceId)) throw IOException(tr(R.string.server_file_tools_173))
                                             writeDocumentText(context, sel!!, updatedText)
                                             draft = updatedText
-                                            message = "已移除"
+                                            message = tr(R.string.server_file_tools_174)
                                         } catch (e: Exception) {
-                                            message = e.message ?: "移除失败"
+                                            message = e.message ?: tr(R.string.server_file_tools_175)
                                         }
-                                    }) { Text("移除", color = MaterialTheme.colorScheme.error) }
+                                    }) { Text(tr(R.string.server_file_tools_176), color = MaterialTheme.colorScheme.error) }
                                 }
                             }
                         }
@@ -676,7 +676,7 @@ internal fun AdvancedServerSettingsScreen(
                                     Text(label, fontWeight = FontWeight.Medium)
                                     if (label != key) Text(key, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (key.equals("difficulty", ignoreCase = true)) {
-                                        val choices = listOf("peaceful" to "和平", "easy" to "简单", "normal" to "普通", "hard" to "困难")
+                                        val choices = listOf("peaceful" to tr(R.string.server_file_tools_177), "easy" to tr(R.string.server_file_tools_178), "normal" to tr(R.string.server_file_tools_179), "hard" to tr(R.string.server_file_tools_180))
                                         OutlinedButton(
                                             enabled = !locked,
                                             onClick = { difficultyTargetIndex = index; showDifficultySelector = true },
@@ -697,7 +697,7 @@ internal fun AdvancedServerSettingsScreen(
                                             },
                                             enabled = !locked,
                                             modifier = Modifier.fillMaxWidth(),
-                                            label = { Text("配置值") },
+                                            label = { Text(tr(R.string.server_file_tools_181)) },
                                             singleLine = true,
                                             shape = RoundedCornerShape(14.dp)
                                         )
@@ -711,22 +711,22 @@ internal fun AdvancedServerSettingsScreen(
                 OutlinedTextField(
                     value = draft, onValueChange = { draft = it },
                     enabled = !locked, modifier = Modifier.weight(1f).fillMaxWidth(),
-                    label = { Text("配置文件内容") }, minLines = 10, shape = RoundedCornerShape(16.dp)
+                    label = { Text(tr(R.string.server_file_tools_182)) }, minLines = 10, shape = RoundedCornerShape(16.dp)
                 )
             }
             if (!isPlayerList) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(enabled = !locked, onClick = {
                         try {
-                            if (isServerInstanceLocked(instanceId)) throw IOException("服务器已启动或在线，禁止修改配置")
+                            if (isServerInstanceLocked(instanceId)) throw IOException(tr(R.string.server_file_tools_173))
                             writeDocumentText(context, sel!!, draft)
-                            message = "已保存到 ${sel?.name}"
-                        } catch (e: Exception) { message = e.message ?: "保存失败" }
-                    }) { Text("保存") }
+                            message = tr(R.string.server_file_tools_183, sel?.name)
+                        } catch (e: Exception) { message = e.message ?: tr(R.string.server_file_tools_184) }
+                    }) { Text(tr(R.string.server_file_tools_185)) }
                     OutlinedButton(onClick = {
-                        try { draft = readDocumentText(context, sel!!); message = "已重新载入磁盘内容" }
+                        try { draft = readDocumentText(context, sel!!); message = tr(R.string.server_file_tools_186) }
                         catch (e: Exception) { message = e.message }
-                    }) { Text("重新载入") }
+                    }) { Text(tr(R.string.server_file_tools_187)) }
                 }
             }
             }
@@ -735,13 +735,13 @@ internal fun AdvancedServerSettingsScreen(
     }
 
     if (showDifficultySelector) {
-        val choices = listOf("peaceful" to "和平", "easy" to "简单", "normal" to "普通", "hard" to "困难")
+        val choices = listOf("peaceful" to tr(R.string.server_file_tools_177), "easy" to tr(R.string.server_file_tools_178), "normal" to tr(R.string.server_file_tools_179), "hard" to tr(R.string.server_file_tools_180))
         val currentDifficulty = draft.lineSequence()
             .firstOrNull { it.substringBefore('=').trim().equals("difficulty", true) }
             ?.substringAfter('=')?.trim()?.substringBefore(" #")?.trim().orEmpty()
         BottomSelectionSheet(
-            title = "选择游戏难度",
-            subtitle = "选择后更新配置草稿，仍需点击保存写入文件。",
+            title = tr(R.string.server_file_tools_188),
+            subtitle = tr(R.string.server_file_tools_189),
             onDismiss = { showDifficultySelector = false }
         ) {
             items(choices, key = { it.first }) { (value, label) ->
