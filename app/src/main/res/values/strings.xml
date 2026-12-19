@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- AppSnackbar.kt -->
+    <string name="app_snackbar_001">内网穿透出现问题，详见“内网穿透”页</string>
+    <!-- BackgroundKeepAlive.kt -->
+    <string name="background_keep_alive_001">核心下载与安装</string>
+    <string name="background_keep_alive_002">正在下载/安装 %1$s 个服务端核心，请勿清理后台</string>
+    <!-- DownloadSources.kt -->
+    <string name="download_sources_001">官方</string>
+    <string name="download_sources_002">镜像</string>
+    <string name="download_sources_003">自动（推荐）</string>
+    <!-- JavaEnvironment.kt -->
+    <string name="java_environment_001">[MC Server One] 已为 Java 运行环境预加载 libnotag.so（关闭堆指针标记）</string>
+    <string name="java_environment_002">[MC Server One] 警告：无法准备 libnotag.so，Java 可能崩溃</string>
+    <string name="java_environment_003">[MC Server One] libnotag.so 准备失败：</string>
+    <!-- Net.kt -->
+    <string name="net_001">服务器返回</string>
+    <!-- ServerPathResolver.kt -->
+    <string name="server_path_resolver_001">无法识别所选存储目录</string>
+    <string name="server_path_resolver_002">目前仅支持手机内部共享存储，请选择内部存储中的文件夹</string>
+    <string name="server_path_resolver_003">所选目录超出手机共享存储范围</string>
+    <string name="server_path_resolver_004">服务器目录路径无效</string>
+    <string name="server_path_resolver_005">服务器实例目录不存在</string>
+</resources>

@@ -28,9 +28,9 @@ internal object DownloadSources {
     fun effective(pageValue: String?, @Suppress("UNUSED_PARAMETER") preferences: SharedPreferences): String = normalize(pageValue)
 
     fun label(mode: String): String = when (normalize(mode)) {
-        OFFICIAL -> "官方"
-        MIRROR -> "镜像"
-        else -> "自动（推荐）"
+        OFFICIAL -> tr(R.string.download_sources_001)
+        MIRROR -> tr(R.string.download_sources_002)
+        else -> tr(R.string.download_sources_003)
     }
 
     /** Short tag shown next to concrete sources, e.g. "BMCLAPI（镜像）". */

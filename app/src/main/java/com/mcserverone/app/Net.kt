@@ -15,7 +15,7 @@ internal fun httpGetText(
     headers: Map<String, String> = emptyMap(),
     connectMs: Int = 15000,
     readMs: Int = 25000,
-    errorPrefix: String = "服务器返回",
+    errorPrefix: String = tr(R.string.net_001),
     userAgent: String = APP_USER_AGENT
 ): String {
     val connection = (URL(address).openConnection() as HttpURLConnection).apply {

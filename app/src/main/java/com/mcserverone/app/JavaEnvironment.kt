@@ -34,9 +34,9 @@ internal fun configureJavaEnvironment(
         val shim = installHeapTagShim(context, log)
         if (shim != null) {
             env["LD_PRELOAD"] = shim.absolutePath + (env["LD_PRELOAD"]?.let { " $it" } ?: "")
-            log("[MC Server One] 已为 Java 运行环境预加载 libnotag.so（关闭堆指针标记）")
+            log(tr(R.string.java_environment_001))
         } else {
-            log("[MC Server One] 警告：无法准备 libnotag.so，Java 可能崩溃")
+            log(tr(R.string.java_environment_002))
         }
     }
 }
@@ -60,6 +60,6 @@ private fun installHeapTagShim(context: Context, log: (String) -> Unit): File? =
     target.setExecutable(true, false)
     target
 } catch (error: Exception) {
-    log("[MC Server One] libnotag.so 准备失败：" + (error.message ?: error.javaClass.simpleName))
+    log(tr(R.string.java_environment_003) + (error.message ?: error.javaClass.simpleName))
     null
 }

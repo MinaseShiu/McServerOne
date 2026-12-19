@@ -97,7 +97,7 @@ class InstallKeepAliveService : Service() {
 
     private fun notification(count: Int): Notification {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "核心下载与安装", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, tr(R.string.background_keep_alive_001), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -105,7 +105,7 @@ class InstallKeepAliveService : Service() {
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("MC Server One")
-            .setContentText("正在下载/安装 $count 个服务端核心，请勿清理后台")
+            .setContentText(tr(R.string.background_keep_alive_002, count))
             .setContentIntent(open)
             .setOngoing(true)
             .build()

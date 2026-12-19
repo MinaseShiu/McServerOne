@@ -35,7 +35,7 @@ internal fun AppSnackbarHost(modifier: Modifier = Modifier) {
         }
     }
     LaunchedEffect(TunnelState.problem) {
-        if (TunnelState.problem != null) AppSnackbar.show("内网穿透出现问题，详见“内网穿透”页")
+        if (TunnelState.problem != null) AppSnackbar.show(tr(R.string.app_snackbar_001))
     }
     SnackbarHost(host, modifier)
 }
