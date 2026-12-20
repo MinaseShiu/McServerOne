@@ -126,14 +126,17 @@ internal object OpenFrpProvider : TunnelProvider {
     }
 }
 
+/** A configuration problem retrying cannot fix. */
+internal class TunnelConfigException(message: String) : Exception(message)
+
 internal object ChmlFrpProvider : TunnelProvider {
     override val id = CHMLFRP_ID
     override val displayName = "ChmlFrp"
     override val siteUrl = "https://panel.chmlfrp.net/"
-    override val keyLabel = "用户密钥"
-    override val keyGuide = "1. 点下面的按钮打开 ChmlFrp 面板并登录\n2. 在“隧道管理 → 配置文件”里选节点生成配置，整段复制\n3. 到“隧道”页粘贴并保存，用户密钥会自动从配置里取出，不用另填。"
+    override val keyLabel get() = tr(R.string.chml_key_label)
+    override val keyGuide get() = tr(R.string.chml_key_guide)
     override fun createGuide(localPort: Int) =
-        "在面板的“隧道管理”里新建隧道：类型选 TCP，本地地址填 127.0.0.1，本地端口填 $localPort（当前服务器的 server-port），选一个可用节点。创建后回到这里点“刷新”，再勾选它。"
+        tr(R.string.chml_create_guide, localPort)
 
     private const val BASE = "https://cf-v2.uapis.cn"
 
@@ -175,14 +178,14 @@ internal object ChmlFrpProvider : TunnelProvider {
                 ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
         }.getOrNull().orEmpty()
         conn.disconnect()
-        if (code in 401..403) error("HTTP 401 ChmlFrp 拒绝了用户密钥：${body.take(160)}")
-        if (code !in 200..299) error("HTTP $code ChmlFrp API 请求失败：${body.take(160)}")
+        if (code in 401..403) error("HTTP 401 " + tr(R.string.chml_err_rejected, body.take(160)))
+        if (code !in 200..299) error("HTTP $code " + tr(R.string.chml_err_request_failed, body.take(160)))
         val root = runCatching { JSONObject(body) }.getOrNull()
-            ?: error("ChmlFrp API 返回了无法解析的数据：${body.take(120)}")
+            ?: error(tr(R.string.chml_err_unparsable, body.take(120)))
         val state = root.optString("state")
         val apiCode = root.optInt("code", -1)
         if (apiCode != 200 || state != "success") {
-            val msg = root.optString("msg").ifBlank { "ChmlFrp API 返回失败（code=$apiCode）" }
+            val msg = root.optString("msg").ifBlank { tr(R.string.chml_err_api_failed, apiCode) }
             if (apiCode in 401..403 || msg.contains("token", true) || msg.contains("授权") || msg.contains("认证") || msg.contains("登录")) {
                 error("HTTP 401 $msg")
             }
@@ -202,7 +205,7 @@ internal object ChmlFrpProvider : TunnelProvider {
 
     override fun fetchTunnels(key: String): List<TunnelInfo> {
         val root = api("tunnel", listOf("token" to key), key)
-        val arr = root.optJSONArray("data") ?: error("ChmlFrp API 响应缺少隧道列表 data 字段")
+        val arr = root.optJSONArray("data") ?: error(tr(R.string.chml_err_no_data))
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.mapNotNull { t ->
             // These names follow ChmlFrp's Tunnel API model (id/name/localip/type/nport/dorp/node/ip).
             // Keep aliases as a defensive fallback for older panel responses.
@@ -218,7 +221,7 @@ internal object ChmlFrpProvider : TunnelProvider {
             }
             TunnelInfo(
                 id = id,
-                name = jsonValue(t, "name", "tunnelname", "tunnelName").ifBlank { "隧道 #$id" },
+                name = jsonValue(t, "name", "tunnelname", "tunnelName").ifBlank { tr(R.string.chml_tunnel_default_name, id) },
                 type = jsonValue(t, "type", "porttype", "portType").uppercase(),
                 localPort = jsonValue(t, "nport", "localport", "localPort"),
                 address = address,
@@ -242,7 +245,7 @@ internal object ChmlFrpProvider : TunnelProvider {
     } catch (e: Exception) {
         val message = (e.message ?: e.javaClass.simpleName).replace(key, "****")
         if (message.startsWith("HTTP 401") || message.startsWith("HTTP 403")) {
-            lastListError = message.removePrefix("HTTP 401 ").removePrefix("HTTP 403 ").ifBlank { "接口拒绝了这个密钥" }
+            lastListError = message.removePrefix("HTTP 401 ").removePrefix("HTTP 403 ").ifBlank { tr(R.string.chml_err_key_refused) }
             KeyCheck.Valid(emptyList())
         } else KeyCheck.Failed(message)
     }
@@ -253,17 +256,17 @@ internal object ChmlFrpProvider : TunnelProvider {
     private fun configViaApi(key: String, tunnelIds: List<String>): Pair<String, List<TunnelInfo>> {
         val all = fetchTunnels(key)
         val selected = tunnelIds.map { id ->
-            all.firstOrNull { it.id.toString() == id } ?: error("找不到隧道 ID $id，请确认该隧道属于当前账号")
+            all.firstOrNull { it.id.toString() == id } ?: error(tr(R.string.chml_err_tunnel_not_found, id))
         }
         val nodes = selected.map { it.node }.distinct()
-        if (nodes.size != 1 || nodes.first().isBlank()) error("ChmlFrp 一份配置只能连接同一个节点，请只选择同一节点下的隧道")
+        if (nodes.size != 1 || nodes.first().isBlank()) throw TunnelConfigException(tr(R.string.chml_err_one_node))
         val root = api(
             "tunnel_config",
             listOf("token" to key, "node" to nodes.single(), "tunnel_names" to selected.map { it.name }.distinct().joinToString(",")),
             key
         )
         val config = root.optString("data").trim()
-        if (config.isBlank() || config == "null") error("ChmlFrp 没有返回所选隧道的配置：${root.optString("msg")}")
+        if (config.isBlank() || config == "null") error(tr(R.string.chml_err_no_config, root.optString("msg")))
         return config to selected
     }
 
@@ -295,7 +298,7 @@ internal object ChmlFrpProvider : TunnelProvider {
             if (text != null) return text
             if (code in 401..403) break
         }
-        error("/cfg 没有返回隧道 $id 的配置（HTTP $lastCode，返回内容：${lastBody.replace(key, "****").take(160).ifBlank { "空" }}）")
+        error(tr(R.string.chml_err_cfg_empty, id, lastCode, lastBody.replace(key, "****").take(160).ifBlank { tr(R.string.chml_empty) }))
     }
 
     private fun head(c: String, vararg names: String): String? = names.firstNotNullOfOrNull { n ->
@@ -307,7 +310,7 @@ internal object ChmlFrpProvider : TunnelProvider {
         if (configs.size == 1) return configs[0]
         val node = head(configs[0], "serverAddr", "server_addr") to head(configs[0], "serverPort", "server_port")
         if (configs.any { head(it, "serverAddr", "server_addr") to head(it, "serverPort", "server_port") != node }) {
-            error("ChmlFrp 一份配置只能连接同一个节点，请只选择同一节点下的隧道")
+            throw TunnelConfigException(tr(R.string.chml_err_one_node))
         }
         val out = StringBuilder(configs[0].trimEnd())
         for (c in configs.drop(1)) {
@@ -325,22 +328,22 @@ internal object ChmlFrpProvider : TunnelProvider {
      */
     override fun launchArgs(context: Context, key: String, ids: String): List<String> {
         val picked = if (ids == PASTED_CONFIG_IDS) listOf(ids) else ids.split(',', '，', ' ').map { it.trim() }.filter { it.isNotBlank() }.distinct()
-        if (picked.isEmpty()) error("没有找到已选的隧道，请重新选择")
+        if (picked.isEmpty()) throw TunnelConfigException(tr(R.string.chml_err_none_selected))
         val reasons = mutableListOf<String>()
         var source: String? = null
         var known: List<String> = emptyList()
         if (ids == PASTED_CONFIG_IDS) {
-            source = loadPastedConfig(context, TunnelState.boundInstanceId) ?: error("还没有为这台服务器保存配置文件，请到“隧道”页粘贴")
+            source = loadPastedConfig(context, TunnelState.boundInstanceId) ?: error(tr(R.string.chml_err_no_saved_cfg))
         } else try {
             val (cfg, selected) = configViaApi(key, picked)
             if (looksLikeConfig(cfg)) { source = cfg; known = selected.mapNotNull { it.address } }
-            else reasons += "tunnel_config 返回的内容不是配置"
-        } catch (e: Exception) { reasons += "tunnel_config：" + (e.message ?: e.javaClass.simpleName) }
+            else reasons += tr(R.string.chml_err_tc_not_config)
+        } catch (e: Exception) { reasons += "tunnel_config: " + (e.message ?: e.javaClass.simpleName) }
         if (source == null && ids != PASTED_CONFIG_IDS) {
             try { source = mergeConfigs(picked.map { configViaClientEndpoint(key, it) }) }
             catch (e: Exception) { reasons += (e.message ?: e.javaClass.simpleName) }
         }
-        val raw = source ?: error(reasons.joinToString("；").replace(key, "****"))
+        val raw = source ?: error(reasons.joinToString("; ").replace(key, "****"))
 
         val toml = raw.contains("serverAddr")
         if (toml) {
@@ -348,7 +351,7 @@ internal object ChmlFrpProvider : TunnelProvider {
             val ver = runCatching { smokeTestFrpc(frpcFile(context, id)) }.getOrDefault("")
             val m = Regex("(\\d+)\\.(\\d+)").find(ver)
             if (m != null && m.groupValues[1] == "0" && m.groupValues[2].toInt() < 52)
-                error("当前安装的是 ChmlFrp 旧版客户端（$ver），读不了新格式配置。请在服务商页点“重新下载”换成标准 frp 客户端后再启动")
+                throw TunnelConfigException(tr(R.string.chml_err_old_client, ver))
         }
         val text = if (toml) {
             if (Regex("(?m)^\\s*dnsServer\\s*=").containsMatchIn(raw)) raw else "dnsServer = \"223.6.6.6\"\n$raw"
@@ -363,13 +366,15 @@ internal object ChmlFrpProvider : TunnelProvider {
         // Diagnostics that contain no secrets: what the node expects, and whether this phone can reach it at all.
         val node = head(raw, "serverAddr", "server_addr")
         val port = head(raw, "serverPort", "server_port")
-        val tls = head(raw, "tls_enable", "tls.enable") ?: "未写"
+        val tls = head(raw, "tls_enable", "tls.enable") ?: tr(R.string.chml_unset)
         val proto = head(raw, "protocol") ?: "tcp"
-        TunnelState.append("[内网穿透] 配置：${if (toml) "TOML" else "INI"}，节点 $node:$port，协议 $proto，TLS $tls")
+        TunnelState.append(tr(R.string.chml_log_config, if (toml) "TOML" else "INI", node, port, proto, tls))
         if (node != null && port?.toIntOrNull() != null) {
             val probe = runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress(node, port.toInt()), 5000) } }
-            TunnelState.append("[内网穿透] 连通性检测：本应用直连 $node:$port " +
-                if (probe.isSuccess) "成功" else "失败（${probe.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }}）")
+            TunnelState.append(
+                if (probe.isSuccess) tr(R.string.chml_log_probe_ok, node, port)
+                else tr(R.string.chml_log_probe_fail, node, port, probe.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName })
+            )
         }
         val file = configFile(context, if (toml) "toml" else "ini")
         file.writeText(text)

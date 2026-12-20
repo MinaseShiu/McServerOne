@@ -125,6 +125,7 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
@@ -2489,6 +2490,38 @@ private fun MCServerOneHome(
                             enabled = selectedDeleteIds.size == 1 && !isCheckingDirectory
                         ) { androidx.compose.material3.Icon(Icons.Filled.Edit, contentDescription = tr(R.string.main_activity_175)) }
                         androidx.compose.material3.IconButton(
+                            onClick = {
+                                val tree = selectedTreeUri
+                                val targets = selectedDeleteIds.toList()
+                                if (tree == null) AppSnackbar.show(tr(R.string.main_activity_324))
+                                else {
+                                    isCheckingDirectory = true
+                                    AppSnackbar.show(tr(R.string.ib_quick_backing_up, targets.size))
+                                    scope.launch {
+                                        var done = 0
+                                        var failure: String? = null
+                                        withContext(Dispatchers.IO) {
+                                            targets.forEach { id ->
+                                                if (failure != null) return@forEach
+                                                val folder = preferences.getString("instance_folder_$id", id) ?: id
+                                                try {
+                                                    createInstanceBackup(resolveServerDirectory(context, tree, folder), InstanceBackupOptions(), null, { _, _ -> }) { false }
+                                                    done++
+                                                } catch (e: IOException) {
+                                                    if (e.message != tr(R.string.world_manager_007)) failure = e.message ?: tr(R.string.common_storage_error)
+                                                } catch (e: Exception) { failure = e.message ?: tr(R.string.common_storage_error) }
+                                            }
+                                        }
+                                        isCheckingDirectory = false
+                                        AppSnackbar.show(failure?.let { tr(R.string.ib_quick_backup_failed, it) } ?: tr(R.string.ib_quick_backup_done, done))
+                                        isDeleteSelectionMode = false
+                                        selectedDeleteIds = emptySet()
+                                    }
+                                }
+                            },
+                            enabled = selectedDeleteIds.isNotEmpty() && !isCheckingDirectory
+                        ) { androidx.compose.material3.Icon(Icons.Filled.Backup, contentDescription = tr(R.string.ib_quick_backup)) }
+                        androidx.compose.material3.IconButton(
                             onClick = { showBatchDeleteDialog = true },
                             enabled = selectedDeleteIds.isNotEmpty(),
                             colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
@@ -3222,7 +3255,7 @@ private fun MCServerOneHome(
                                         preferences.edit().putString("selected_instance", targetId).apply()
                                         ServerRuntimeState.clearLogs()
                                         ServerRuntimeState.statusInstanceId = targetId
-                                        ServerRuntimeState.status = tr(R.string.main_activity_320, displayName)
+                                        ServerRuntimeState.setStatus(R.string.main_activity_320, displayName)
                                     }
                                     pendingInstanceId = null
                                 }

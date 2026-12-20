@@ -29,7 +29,14 @@ internal object ServerRuntimeState {
     var ready by mutableStateOf(false)
     val isStarting: Boolean get() = starting || (running && !ready)
     val isOnline: Boolean get() = running && ready
-    var status by mutableStateOf(tr(R.string.server_runtime_service_001))
+    // 状态保存为资源 ID + 参数（而不是已翻译的文字），切换语言后会自动显示新语言。
+    private var statusId by mutableStateOf(R.string.server_runtime_service_001)
+    private var statusArgs by mutableStateOf<List<Any?>>(emptyList())
+    private var statusRaw by mutableStateOf<String?>(null)
+    var status: String
+        get() = statusRaw ?: tr(statusId, *statusArgs.toTypedArray())
+        set(value) { statusRaw = value }
+    fun setStatus(id: Int, vararg args: Any?) { statusId = id; statusArgs = args.toList(); statusRaw = null }
     var activeInstanceId by mutableStateOf<String?>(null)
     /** Instance that owns the most recent status, retained after the process exits. */
     var statusInstanceId by mutableStateOf<String?>(null)
@@ -80,7 +87,7 @@ internal object ServerRuntimeState {
         logsInstanceId = instanceId
         statusInstanceId = instanceId
         stopping = false
-        status = tr(R.string.server_runtime_service_002)
+        setStatus(R.string.server_runtime_service_002)
     }
 
     /** Marks a start as requested the moment the user taps Start, so the UI never shows a gap before the service reacts. */
@@ -115,7 +122,7 @@ internal object ServerRuntimeState {
     @Synchronized fun clearInstanceState(instanceId: String) {
         if (statusInstanceId == instanceId) {
             statusInstanceId = null
-            status = tr(R.string.server_runtime_service_001)
+            setStatus(R.string.server_runtime_service_001)
         }
         if (logsInstanceId == instanceId) {
             buffer.clear()
@@ -331,7 +338,7 @@ class ServerRuntimeService : Service() {
                 if (launchTaskActive || launched || ServerRuntimeState.process?.isAlive == true) {
                     ServerRuntimeState.append(tr(R.string.server_runtime_service_009))
                 } else if (java == null || runtime == null || working == null || jar.isNullOrBlank()) {
-                    updateStatus(tr(R.string.server_runtime_service_010))
+                    updateStatus(R.string.server_runtime_service_010)
                     stopSelf(startId)
                 } else {
                     launchTaskActive = true
@@ -367,7 +374,7 @@ class ServerRuntimeService : Service() {
                     ServerRuntimeState.stopping = true
                     if (!ServerRuntimeState.killing) {
                         ServerRuntimeState.killing = true
-                        ServerRuntimeState.status = tr(R.string.server_runtime_service_011)
+                        ServerRuntimeState.setStatus(R.string.server_runtime_service_011)
                         ServerRuntimeState.append(tr(R.string.server_runtime_service_012))
                     }
                     if (child?.isAlive == true) {
@@ -401,18 +408,18 @@ class ServerRuntimeService : Service() {
         try {
         if (forceStopRequested) return
         if (!java.isFile || !java.canExecute()) {
-            updateStatus(tr(R.string.server_runtime_service_014, java.absolutePath))
+            updateStatus(R.string.server_runtime_service_014, java.absolutePath)
             stopSelf()
             return
         }
         if (!working.isDirectory) {
-            updateStatus(tr(R.string.server_runtime_service_015, working.absolutePath))
+            updateStatus(R.string.server_runtime_service_015, working.absolutePath)
             stopSelf()
             return
         }
         val jar = File(working, jarName.removePrefix("@"))
         if (!jar.isFile) {
-            updateStatus(tr(R.string.server_runtime_service_016, jar.absolutePath))
+            updateStatus(R.string.server_runtime_service_016, jar.absolutePath)
             stopSelf()
             return
         }
@@ -438,7 +445,7 @@ class ServerRuntimeService : Service() {
         val startCfg = backupInstance?.let { autoBackupSettings(backupPrefs, it) }
         if (startCfg != null && startCfg.enabled && startCfg.onStart) {
             ServerRuntimeState.append(tr(R.string.server_runtime_service_017))
-            updateStatus(tr(R.string.server_runtime_service_018), starting = true)
+            updateStatus(R.string.server_runtime_service_018, starting = true)
             try {
                 val name = runAutoBackup(working, startCfg.keep, { _, _ -> }, { forceStopRequested })
                 ServerRuntimeState.append(when (name) { null -> tr(R.string.server_runtime_service_004); SKIPPED_UNCHANGED -> tr(R.string.server_runtime_service_005); else -> tr(R.string.server_runtime_service_006, name) })
@@ -450,7 +457,7 @@ class ServerRuntimeService : Service() {
         val temp = File(filesDir, "server-runtime/tmp").apply { mkdirs() }
         val home = File(filesDir, "server-runtime/home").apply { mkdirs() }
         if (!temp.isDirectory || !home.isDirectory) {
-            updateStatus(tr(R.string.server_runtime_service_020))
+            updateStatus(R.string.server_runtime_service_020)
             stopSelf()
             return
         }
@@ -458,7 +465,7 @@ class ServerRuntimeService : Service() {
         val xmsMb = memoryToMb(xms)
         val xmxMb = memoryToMb(xmx)
         if (xmsMb == null || xmxMb == null || xmsMb > xmxMb || xmsMb < 128 || xmxMb > 16384) {
-            updateStatus(tr(R.string.server_runtime_service_021))
+            updateStatus(R.string.server_runtime_service_021)
             launched = false
             stopSelf()
             return
@@ -466,14 +473,14 @@ class ServerRuntimeService : Service() {
         val jvmArgs = jvmArgsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         val blockedJvmArgs = listOf("-jar", "-cp", "-classpath", "-javaagent", "-agentlib", "-agentpath", "-xbootclasspath")
         if (jvmArgs.any { arg -> blockedJvmArgs.any { arg.startsWith(it, ignoreCase = true) } }) {
-            updateStatus(tr(R.string.server_runtime_service_022))
+            updateStatus(R.string.server_runtime_service_022)
             launched = false
             stopSelf()
             return
         }
         val serverArgs = serverArgsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
         if (serverArgs.any { it.length > 512 } || jvmArgs.any { it.length > 512 }) {
-            updateStatus(tr(R.string.server_runtime_service_023))
+            updateStatus(R.string.server_runtime_service_023)
             launched = false
             stopSelf()
             return
@@ -482,12 +489,12 @@ class ServerRuntimeService : Service() {
         if (jarName.startsWith("@") && (runtime.name == "jre-8" ||
                 File(runtime, "release").let { it.isFile && it.readText().contains("JAVA_VERSION=\"1.8") })) {
             ServerRuntimeState.append(tr(R.string.server_runtime_service_024, jarName))
-            updateStatus(tr(R.string.server_runtime_service_025))
+            updateStatus(R.string.server_runtime_service_025)
             launched = false
             stopSelf()
             return
         }
-        updateStatus(tr(R.string.server_runtime_service_026), starting = true)
+        updateStatus(R.string.server_runtime_service_026, starting = true)
             acquireLocks()
             runInstanceId = ServerRuntimeState.activeInstanceId
             TunnelAuto.onServerStart(this, runInstanceId)
@@ -545,7 +552,7 @@ class ServerRuntimeService : Service() {
                 ServerRuntimeState.ready = false
                 ServerRuntimeState.running = true
                 ServerRuntimeState.starting = false
-                ServerRuntimeState.status = tr(R.string.server_runtime_service_030)
+                ServerRuntimeState.setStatus(R.string.server_runtime_service_030)
                 ServerRuntimeState.append(tr(R.string.server_runtime_service_031))
             }
             updateNotification(tr(R.string.server_runtime_service_032))
@@ -556,7 +563,7 @@ class ServerRuntimeService : Service() {
                         main.post {
                             if (ServerRuntimeState.running && !ServerRuntimeState.ready) {
                                 ServerRuntimeState.ready = true
-                                ServerRuntimeState.status = tr(R.string.server_runtime_service_033)
+                                ServerRuntimeState.setStatus(R.string.server_runtime_service_033)
                             }
                         }
                         updateNotification(tr(R.string.server_runtime_service_034))
@@ -584,7 +591,7 @@ class ServerRuntimeService : Service() {
                     ServerRuntimeState.ready = false
                     ServerRuntimeState.starting = false
                     ServerRuntimeState.stopping = false
-                    ServerRuntimeState.status = if (stopping) tr(R.string.server_runtime_service_036) else tr(R.string.server_runtime_service_037, exitCode)
+                    if (stopping) ServerRuntimeState.setStatus(R.string.server_runtime_service_036) else ServerRuntimeState.setStatus(R.string.server_runtime_service_037, exitCode)
                     ServerRuntimeState.append(tr(R.string.server_runtime_service_038, exitCode))
                 }
             }
@@ -592,7 +599,7 @@ class ServerRuntimeService : Service() {
             if (forceStopRequested) {
                 ServerRuntimeState.append(tr(R.string.server_runtime_service_039, error.message ?: error.javaClass.simpleName))
             } else {
-                updateStatus(tr(R.string.server_runtime_service_040, error.message ?: error.javaClass.simpleName))
+                updateStatus(R.string.server_runtime_service_040, error.message ?: error.javaClass.simpleName)
                 main.post { ServerRuntimeState.append(tr(R.string.server_runtime_service_041, error.stackTraceToString())) }
             }
         } finally {
@@ -634,7 +641,7 @@ class ServerRuntimeService : Service() {
                 ServerRuntimeState.maxPlayers = -1
                 ServerRuntimeState.killing = false
                 if (wasForced) {
-                    ServerRuntimeState.status = tr(R.string.server_runtime_service_013)
+                    ServerRuntimeState.setStatus(R.string.server_runtime_service_013)
                     ServerRuntimeState.append(tr(R.string.server_runtime_service_044))
                 }
                 ServerRuntimeState.activeInstanceId = null
@@ -663,21 +670,21 @@ class ServerRuntimeService : Service() {
     private fun stopServer() {
         val child = ServerRuntimeState.process
         if (child == null || !child.isAlive) {
-            updateStatus(tr(R.string.server_runtime_service_047))
+            updateStatus(R.string.server_runtime_service_047)
             stopSelf()
             return
         }
         stopping = true
         main.post {
             ServerRuntimeState.stopping = true
-            ServerRuntimeState.status = tr(R.string.server_runtime_service_048)
+            ServerRuntimeState.setStatus(R.string.server_runtime_service_048)
             ServerRuntimeState.append(tr(R.string.server_runtime_service_049))
         }
         writeCommand("stop")
         try {
             if (!child.waitFor(20, TimeUnit.SECONDS)) {
                 main.post {
-                    ServerRuntimeState.status = tr(R.string.server_runtime_service_050)
+                    ServerRuntimeState.setStatus(R.string.server_runtime_service_050)
                     ServerRuntimeState.append(tr(R.string.server_runtime_service_051))
                 }
                 child.destroy()
@@ -689,9 +696,10 @@ class ServerRuntimeService : Service() {
         }
     }
 
-    private fun updateStatus(value: String, starting: Boolean = false) {
+    private fun updateStatus(id: Int, vararg args: Any?, starting: Boolean = false) {
+        val value = tr(id, *args)
         main.post {
-            ServerRuntimeState.status = value
+            ServerRuntimeState.setStatus(id, *args)
             ServerRuntimeState.starting = starting
             ServerRuntimeState.ready = false
             if (!starting) ServerRuntimeState.running = false

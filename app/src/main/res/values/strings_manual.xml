@@ -89,4 +89,31 @@
     <string name="tunnel_cfg_saved_hint">已为这台服务器保存了配置文件（已加密）。要更换，重新复制后点“从剪贴板粘贴并保存”。</string>
     <string name="tunnel_cfg_paste_hint">在面板“隧道管理 → 配置文件”里选节点生成配置，整段复制，回到这里点“从剪贴板粘贴并保存”。每台服务器只需要做一次。</string>
     <string name="tunnel_cfg_label">配置文件内容</string>
+    <string name="ib_quick_backup">备份所选实例</string>
+    <string name="ib_quick_backing_up">正在备份 %1$d 个实例…</string>
+    <string name="ib_quick_backup_done">已备份 %1$d 个实例（不含核心和日志），可在「世界与备份 → 实例备份」查看</string>
+    <string name="ib_quick_backup_failed">备份失败：%1$s</string>
+    <string name="chml_key_label">用户密钥</string>
+    <string name="chml_key_guide">1. 点下面的按钮打开 ChmlFrp 面板并登录\n2. 在“隧道管理 → 配置文件”里选节点生成配置，整段复制\n3. 到“隧道”页粘贴并保存，用户密钥会自动从配置里取出，不用另填。</string>
+    <string name="chml_create_guide">在面板的“隧道管理”里新建隧道：类型选 TCP，本地地址填 127.0.0.1，本地端口填 %1$s（当前服务器的 server-port），选一个可用节点。创建后回到这里点“刷新”，再勾选它。</string>
+    <string name="chml_err_rejected">ChmlFrp 拒绝了用户密钥：%1$s</string>
+    <string name="chml_err_request_failed">ChmlFrp API 请求失败：%1$s</string>
+    <string name="chml_err_unparsable">ChmlFrp API 返回了无法解析的数据：%1$s</string>
+    <string name="chml_err_api_failed">ChmlFrp API 返回失败（code=%1$s）</string>
+    <string name="chml_err_no_data">ChmlFrp API 响应缺少隧道列表 data 字段</string>
+    <string name="chml_tunnel_default_name">隧道 #%1$s</string>
+    <string name="chml_err_key_refused">接口拒绝了这个密钥</string>
+    <string name="chml_err_tunnel_not_found">找不到隧道 ID %1$s，请确认该隧道属于当前账号</string>
+    <string name="chml_err_one_node">ChmlFrp 一份配置只能连接同一个节点，请只选择同一节点下的隧道</string>
+    <string name="chml_err_no_config">ChmlFrp 没有返回所选隧道的配置：%1$s</string>
+    <string name="chml_err_cfg_empty">/cfg 没有返回隧道 %1$s 的配置（HTTP %2$s，返回内容：%3$s）</string>
+    <string name="chml_empty">空</string>
+    <string name="chml_err_none_selected">没有找到已选的隧道，请重新选择</string>
+    <string name="chml_err_no_saved_cfg">还没有为这台服务器保存配置文件，请到“隧道”页粘贴</string>
+    <string name="chml_err_tc_not_config">tunnel_config 返回的内容不是配置</string>
+    <string name="chml_err_old_client">当前安装的是 ChmlFrp 旧版客户端（%1$s），读不了新格式配置。请在服务商页点“重新下载”换成标准 frp 客户端后再启动</string>
+    <string name="chml_unset">未写</string>
+    <string name="chml_log_config">[内网穿透] 配置：%1$s，节点 %2$s:%3$s，协议 %4$s，TLS %5$s</string>
+    <string name="chml_log_probe_ok">[内网穿透] 连通性检测：本应用直连 %1$s:%2$s 成功</string>
+    <string name="chml_log_probe_fail">[内网穿透] 连通性检测：本应用直连 %1$s:%2$s 失败（%3$s）</string>
 </resources>

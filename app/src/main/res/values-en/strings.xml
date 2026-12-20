@@ -1361,4 +1361,31 @@
     <string name="tunnel_cfg_saved_hint">A config is saved (encrypted) for this server. To replace it, copy a new one and tap “Paste from clipboard and save”.</string>
     <string name="tunnel_cfg_paste_hint">On the panel go to Tunnels → Config file, pick a node and generate the config, copy it all, then tap “Paste from clipboard and save” here. Once per server.</string>
     <string name="tunnel_cfg_label">Config file content</string>
+    <string name="ib_quick_backup">Back up selected instances</string>
+    <string name="ib_quick_backing_up">Backing up %1$d instance(s)…</string>
+    <string name="ib_quick_backup_done">Backed up %1$d instance(s) without core and logs. Find them under World &amp; Backups → Instance backups</string>
+    <string name="ib_quick_backup_failed">Backup failed: %1$s</string>
+    <string name="chml_key_label">User key</string>
+    <string name="chml_key_guide">1. Tap the button below to open the ChmlFrp panel and sign in\n2. Under Tunnels → Config file, pick a node, generate the config and copy it all\n3. Paste and save it on the Tunnels page; the user key is read from the config automatically.</string>
+    <string name="chml_create_guide">In the panel\'s Tunnel management, create a tunnel: type TCP, local address 127.0.0.1, local port %1$s (this server\'s server-port), and pick an available node. Then come back here, tap Refresh and select it.</string>
+    <string name="chml_err_rejected">ChmlFrp rejected the user key: %1$s</string>
+    <string name="chml_err_request_failed">ChmlFrp API request failed: %1$s</string>
+    <string name="chml_err_unparsable">ChmlFrp API returned unreadable data: %1$s</string>
+    <string name="chml_err_api_failed">ChmlFrp API reported a failure (code=%1$s)</string>
+    <string name="chml_err_no_data">ChmlFrp API response has no tunnel list (data field)</string>
+    <string name="chml_tunnel_default_name">Tunnel #%1$s</string>
+    <string name="chml_err_key_refused">The API rejected this key</string>
+    <string name="chml_err_tunnel_not_found">Tunnel ID %1$s not found. Make sure it belongs to this account</string>
+    <string name="chml_err_one_node">One ChmlFrp config can only connect to a single node. Select tunnels on the same node only</string>
+    <string name="chml_err_no_config">ChmlFrp returned no config for the selected tunnels: %1$s</string>
+    <string name="chml_err_cfg_empty">/cfg returned no config for tunnel %1$s (HTTP %2$s, response: %3$s)</string>
+    <string name="chml_empty">empty</string>
+    <string name="chml_err_none_selected">No selected tunnel found. Please select again</string>
+    <string name="chml_err_no_saved_cfg">No config file is saved for this server yet. Paste one on the Tunnels page</string>
+    <string name="chml_err_tc_not_config">tunnel_config did not return a config</string>
+    <string name="chml_err_old_client">The installed client is the old ChmlFrp one (%1$s) and cannot read the new config format. Tap “Download again” on the provider page to switch to the standard frp client, then start</string>
+    <string name="chml_unset">not set</string>
+    <string name="chml_log_config">[Tunnel] Config: %1$s, node %2$s:%3$s, protocol %4$s, TLS %5$s</string>
+    <string name="chml_log_probe_ok">[Tunnel] Connectivity check: direct connection to %1$s:%2$s succeeded</string>
+    <string name="chml_log_probe_fail">[Tunnel] Connectivity check: direct connection to %1$s:%2$s failed (%3$s)</string>
 </resources>

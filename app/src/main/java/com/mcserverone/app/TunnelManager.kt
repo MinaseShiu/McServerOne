@@ -564,7 +564,7 @@ class TunnelService : Service() {
             val reason = (e.message ?: e.javaClass.simpleName).replace(key, "****")
             TunnelState.append(tr(R.string.tunnel_manager_053, reason))
             // A rejected credential or a bad selection will not fix itself by retrying; a network hiccup might.
-            val fatal = reason.startsWith("HTTP 40") || reason.contains("同一个节点") || reason.contains("没有找到已选") || reason.contains("重新下载")
+            val fatal = reason.startsWith("HTTP 40") || e is TunnelConfigException
             TunnelState.setProblem(if (reason.startsWith("HTTP 40")) tr(R.string.tunnel_manager_045, provider.keyLabel) else tr(R.string.tunnel_manager_054, reason), fatal)
             return -1
         }
