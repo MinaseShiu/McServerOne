@@ -141,8 +141,26 @@ internal object ChmlFrpProvider : TunnelProvider {
      * ChmlFrp API v2 accepts the account token as a Bearer credential. The legacy
      * query parameter is also sent for compatibility with the documented SDK.
      */
+    /**
+     * The docs describe `token` as a query parameter, the Rust SDK uses a Bearer header for some routes, and a Bearer
+     * header holding the wrong kind of credential can make the server answer "无效的登录状态" even though the query
+     * token is fine. So the plain query form is tried first, and the other forms only after an authorization failure.
+     */
     private fun api(path: String, params: List<Pair<String, String>>, key: String): JSONObject {
-        val q = params.joinToString("&") {
+        var last: Exception? = null
+        for (mode in 0..2) {
+            try { return apiOnce(path, params, key, mode) } catch (e: Exception) {
+                last = e
+                val m = e.message.orEmpty()
+                if (!m.startsWith("HTTP 401")) throw e
+            }
+        }
+        throw last ?: IllegalStateException()
+    }
+
+    /** mode 0: token in the query only; 1: query plus Bearer header; 2: Bearer header only. */
+    private fun apiOnce(path: String, params: List<Pair<String, String>>, key: String, mode: Int): JSONObject {
+        val q = params.filter { mode != 2 || it.first != "token" }.joinToString("&") {
             it.first + "=" + java.net.URLEncoder.encode(it.second, "UTF-8")
         }
         val conn = URL("$BASE/$path" + if (q.isBlank()) "" else "?$q")
@@ -150,7 +168,7 @@ internal object ChmlFrpProvider : TunnelProvider {
         conn.connectTimeout = 10000
         conn.readTimeout = 20000
         conn.setRequestProperty("User-Agent", APP_USER_AGENT)
-        conn.setRequestProperty("Authorization", "Bearer $key")
+        if (mode != 0) conn.setRequestProperty("Authorization", "Bearer $key")
         val code = conn.responseCode
         val body = runCatching {
             (if (code in 200..299) conn.inputStream else conn.errorStream)
@@ -165,7 +183,7 @@ internal object ChmlFrpProvider : TunnelProvider {
         val apiCode = root.optInt("code", -1)
         if (apiCode != 200 || state != "success") {
             val msg = root.optString("msg").ifBlank { "ChmlFrp API 返回失败（code=$apiCode）" }
-            if (apiCode in 401..403 || msg.contains("token", true) || msg.contains("授权") || msg.contains("认证")) {
+            if (apiCode in 401..403 || msg.contains("token", true) || msg.contains("授权") || msg.contains("认证") || msg.contains("登录")) {
                 error("HTTP 401 $msg")
             }
             error(msg)
