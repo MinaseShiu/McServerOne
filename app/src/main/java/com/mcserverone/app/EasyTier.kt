@@ -53,13 +53,6 @@ internal fun createEasyTierRoom(prefs: SharedPreferences): Boolean {
     return true
 }
 
-/** Saves a room typed in by the user (for example to reuse the same network on another phone). */
-internal fun saveEasyTierRoom(prefs: SharedPreferences, network: String, secret: String): Boolean {
-    if (!saveTunnelKey(prefs, EASYTIER_ID, secret.trim())) return false
-    prefs.edit().putString(ET_NETWORK_PREF, network.trim()).apply()
-    return true
-}
-
 internal fun loadEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? {
     val network = loadEasyTierNetwork(prefs); val secret = loadTunnelKey(prefs, EASYTIER_ID)
     if (network.isBlank() || secret.isBlank()) return null
@@ -200,6 +193,7 @@ internal fun runEasyTierOnce(context: Context, room: EasyTierRoom, hostPort: Int
         TunnelState.setProblem(tr(R.string.easytier_err_resolve_hint, e.message), false)
         return -1
     }
+    TunnelState.append("[EasyTier] peers: " + resolved.joinToString(", ").ifBlank { "(none)" })
     val bin = easyTierFile(context)
     val builder = ProcessBuilder(listOf(bin.absolutePath) + easyTierArgs(room, resolved)).directory(bin.parentFile).redirectErrorStream(true)
     builder.environment()["HOME"] = context.filesDir.absolutePath

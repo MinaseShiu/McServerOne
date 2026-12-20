@@ -1373,7 +1373,6 @@
     <string name="easytier_room_secret">Network secret</string>
     <string name="easytier_room_create">Create room</string>
     <string name="easytier_room_regen">Regenerate</string>
-    <string name="easytier_room_custom">Custom</string>
     <string name="easytier_room_regen_title">Regenerate the room?</string>
     <string name="easytier_room_regen_msg">The old network name and secret stop working; friends must rejoin with the new invite.</string>
     <string name="easytier_room_running_note">The room cannot be changed while running. Stop it first.</string>
@@ -1388,7 +1387,4 @@
     <string name="easytier_client_title">Client (easytier-core)</string>
     <string name="easytier_client_missing">Not installed. Download it automatically (from the official GitHub releases) or import the linux-aarch64 archive or the easytier-core file yourself.</string>
     <string name="easytier_err_no_download">No EasyTier download (linux-aarch64) found for this phone</string>
-    <string name="easytier_room_join">Join room</string>
-    <string name="easytier_join_paste">Paste invite</string>
-    <string name="easytier_join_hint">Paste an invite you received and the fields below are filled in. Use a virtual IP that is not taken in that network.</string>
 </resources>
