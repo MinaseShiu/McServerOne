@@ -371,6 +371,15 @@ private fun MCServerOneHome(
     LaunchedEffect(downloads.size) {
         if (downloads.isNotEmpty()) InstallKeepAliveService.start(context, downloads.size) else InstallKeepAliveService.stop(context)
     }
+    // Offer the newest stable release now and then: at most once per 3 days, never while a server runs,
+    // and not at all for 7 days after the user chose "mute".
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(8000)
+        val now = System.currentTimeMillis()
+        val muted = now < preferences.getLong("update_snooze_until", 0L)
+        val recent = now - preferences.getLong("update_last_prompt", 0L) < 3L * 24 * 3600 * 1000
+        if (!muted && !recent && !ServerRuntimeState.running) checkForUpdate(silent = true)
+    }
     var showBackgroundDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(2500)
@@ -432,26 +441,32 @@ private fun MCServerOneHome(
     var updateProgressText by remember { mutableStateOf("") }
     var updateFile by remember { mutableStateOf<File?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
-    fun checkForUpdate() {
+    // [silent] is the automatic check at launch: no progress text or snackbars, and a failure is ignored.
+    fun checkForUpdate(silent: Boolean = false) {
         if (updateChecking || updateProgress != null) return
         updateChecking = true
-        updateNote = tr(R.string.main_activity_010)
+        if (!silent) updateNote = tr(R.string.main_activity_010)
         scope.launch {
             try {
                 val found = withContext(Dispatchers.IO) { UpdateManager.checkLatest(BuildConfig.VERSION_NAME, globalSource) }
                 if (found == null) {
-                    updateInfo = null
-                    updateNote = tr(R.string.main_activity_011)
-                    AppSnackbar.show(tr(R.string.main_activity_011))
+                    if (!silent) {
+                        updateInfo = null
+                        updateNote = tr(R.string.main_activity_011)
+                        AppSnackbar.show(tr(R.string.main_activity_011))
+                    }
                 } else {
                     if (updateInfo?.tag != found.tag) { updateFile = null; updateError = null }
                     updateInfo = found
                     updateNote = tr(R.string.main_activity_012, found.tag)
                     updateDialog = true
+                    if (silent) preferences.edit().putLong("update_last_prompt", System.currentTimeMillis()).apply()
                 }
             } catch (error: Exception) {
-                updateNote = tr(R.string.update_check_failed, error.message ?: tr(R.string.common_unknown_error))
-                AppSnackbar.show(updateNote)
+                if (!silent) {
+                    updateNote = tr(R.string.update_check_failed, error.message ?: tr(R.string.common_unknown_error))
+                    AppSnackbar.show(updateNote)
+                }
             } finally {
                 updateChecking = false
             }
@@ -3057,8 +3072,15 @@ private fun MCServerOneHome(
                         if (pendingUpdate.apkUrl == null) {
                             Text(tr(R.string.main_activity_283), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
-                        TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pendingUpdate.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) {
-                            Text(tr(R.string.main_activity_284))
+                        Column {
+                            TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pendingUpdate.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) {
+                                Text(tr(R.string.main_activity_284), maxLines = 1, softWrap = false)
+                            }
+                            TextButton(enabled = updateProgress == null, onClick = {
+                                preferences.edit().putLong("update_snooze_until", System.currentTimeMillis() + 7L * 24 * 3600 * 1000).apply()
+                                updateDialog = false
+                                AppSnackbar.show(tr(R.string.update_snoozed))
+                            }) { Text(tr(R.string.update_snooze), maxLines = 1, softWrap = false) }
                         }
                     }
                 },
