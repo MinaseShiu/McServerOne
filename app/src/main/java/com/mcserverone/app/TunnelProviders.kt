@@ -327,19 +327,25 @@ internal object ChmlFrpProvider : TunnelProvider {
      * a DNS server, because as a plain Linux Go build it cannot resolve names on Android. TLS is left as delivered.
      */
     override fun launchArgs(context: Context, key: String, ids: String): List<String> {
-        val picked = if (ids == PASTED_CONFIG_IDS) listOf(ids) else ids.split(',', '，', ' ').map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val pasted = isPastedSelection(ids)
+        val picked = if (pasted) listOf(ids) else ids.split(',', '，', ' ').map { it.trim() }.filter { it.isNotBlank() }.distinct()
         if (picked.isEmpty()) throw TunnelConfigException(tr(R.string.chml_err_none_selected))
         val reasons = mutableListOf<String>()
         var source: String? = null
         var known: List<String> = emptyList()
-        if (ids == PASTED_CONFIG_IDS) {
-            source = loadPastedConfig(context, TunnelState.boundInstanceId) ?: error(tr(R.string.chml_err_no_saved_cfg))
+        if (pasted) {
+            val all = loadPastedConfigs(context, TunnelState.boundInstanceId)
+            if (all.isEmpty()) throw TunnelConfigException(tr(R.string.chml_err_no_saved_cfg))
+            val wanted = pastedSelectedIds(ids)
+            val chosen = if (ids == PASTED_CONFIG_IDS) all else all.filter { it.id in wanted }
+            if (chosen.isEmpty()) throw TunnelConfigException(tr(R.string.chml_err_none_selected))
+            source = mergeConfigs(chosen.map { it.config })
         } else try {
             val (cfg, selected) = configViaApi(key, picked)
             if (looksLikeConfig(cfg)) { source = cfg; known = selected.mapNotNull { it.address } }
             else reasons += tr(R.string.chml_err_tc_not_config)
         } catch (e: Exception) { reasons += "tunnel_config: " + (e.message ?: e.javaClass.simpleName) }
-        if (source == null && ids != PASTED_CONFIG_IDS) {
+        if (source == null && !pasted) {
             try { source = mergeConfigs(picked.map { configViaClientEndpoint(key, it) }) }
             catch (e: Exception) { reasons += (e.message ?: e.javaClass.simpleName) }
         }
@@ -398,19 +404,53 @@ internal object ChmlFrpProvider : TunnelProvider {
 internal const val PASTED_CONFIG_IDS = "cfg"
 
 private fun pastedConfigPref(instanceId: String) = "tunnel_chml_cfg_$instanceId"
+private fun pastedConfigListPref(instanceId: String) = "tunnel_chml_cfgs_$instanceId"
 
-internal fun loadPastedConfig(context: Context, instanceId: String?): String? {
-    if (instanceId == null) return null
+/** One saved config file (one tunnel card). [id] is stable; selection is stored as "cfg:<id>,…". */
+internal class PastedConfig(val id: String, val config: String)
+
+internal fun isPastedSelection(ids: String): Boolean = ids == PASTED_CONFIG_IDS || ids.startsWith("$PASTED_CONFIG_IDS:")
+internal fun pastedSelectedIds(ids: String): List<String> =
+    ids.split(',').map { it.trim() }.filter { it.startsWith("$PASTED_CONFIG_IDS:") }.map { it.removePrefix("$PASTED_CONFIG_IDS:") }
+
+/** All configs saved for a server (encrypted at rest). The old single-config format is read as one card. */
+internal fun loadPastedConfigs(context: Context, instanceId: String?): List<PastedConfig> {
+    if (instanceId == null) return emptyList()
     val prefs = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
-    val enc = prefs.getString(pastedConfigPref(instanceId), null) ?: return null
-    return runCatching { SecretStore.decrypt(enc) }.getOrNull()?.takeIf { it.isNotBlank() }
+    prefs.getString(pastedConfigListPref(instanceId), null)?.let { enc ->
+        val arr = runCatching { org.json.JSONArray(SecretStore.decrypt(enc)) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            .map { PastedConfig(it.optString("id"), it.optString("cfg")) }.filter { it.id.isNotBlank() && it.config.isNotBlank() }
+    }
+    val legacy = prefs.getString(pastedConfigPref(instanceId), null) ?: return emptyList()
+    val text = runCatching { SecretStore.decrypt(legacy) }.getOrNull()?.takeIf { it.isNotBlank() } ?: return emptyList()
+    return listOf(PastedConfig("1", text))
 }
 
-/** The config holds the user key and the node token, so it is kept encrypted like the access keys. */
-internal fun savePastedConfig(prefs: SharedPreferences, instanceId: String, config: String): Boolean {
-    val name = pastedConfigPref(instanceId)
-    if (config.isBlank()) { prefs.edit().remove(name).apply(); return true }
-    return runCatching { prefs.edit().putString(name, SecretStore.encrypt(config)).apply() }.isSuccess
+/** The configs hold the user key and node token, so the whole list is kept encrypted like the access keys. */
+internal fun savePastedConfigs(prefs: SharedPreferences, instanceId: String, list: List<PastedConfig>): Boolean {
+    val edit = prefs.edit().remove(pastedConfigPref(instanceId))
+    if (list.isEmpty()) { edit.remove(pastedConfigListPref(instanceId)).apply(); return true }
+    val arr = org.json.JSONArray()
+    list.forEach { arr.put(JSONObject().put("id", it.id).put("cfg", it.config)) }
+    return runCatching { edit.putString(pastedConfigListPref(instanceId), SecretStore.encrypt(arr.toString())).apply() }.isSuccess
+}
+
+internal fun newPastedConfigId(list: List<PastedConfig>): String =
+    ((list.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: 0) + 1).toString()
+
+/** What a card shows for one config: tunnel name, node address, and the local port it forwards. */
+internal class PastedConfigInfo(val name: String?, val address: String?, val localPort: String?)
+
+internal fun describePastedConfig(config: String): PastedConfigInfo {
+    fun first(vararg names: String) = names.firstNotNullOfOrNull { n ->
+        Regex("(?m)^\\s*$n\\s*=\\s*\"?([^\"\\r\\n]+)\"?").find(config)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    val host = first("serverAddr", "server_addr")
+    val remote = first("remotePort", "remote_port")
+    val name = Regex("(?s)\\[\\[proxies]].*?^\\s*name\\s*=\\s*\"([^\"]+)\"", RegexOption.MULTILINE).find(config)?.groupValues?.get(1)
+        ?: first("name")
+    return PastedConfigInfo(name, if (host != null && remote != null) "$host:$remote" else null, first("localPort", "local_port"))
 }
 
 /** `user = "…"` from a pasted config, the value frpc and the API call the user key. */
