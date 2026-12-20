@@ -120,4 +120,8 @@
     <string name="tunnel_cfg_local">本地端口 %1$s</string>
     <string name="update_snooze">7 天内不再提示</string>
     <string name="update_snoozed">7 天内不会再自动提示新版本，仍可在设置里手动检查</string>
+    <string name="notif_stats">在线 %1$s · CPU %2$s%% · 内存 %3$s · 运行 %4$s</string>
+    <string name="notif_alert_channel">服务器异常提醒</string>
+    <string name="notif_crash_title">服务器异常停止</string>
+    <string name="notif_crash_text">「%1$s」意外退出（退出码 %2$d），点此打开应用查看日志</string>
 </resources>

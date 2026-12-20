@@ -156,6 +156,7 @@ class ServerRuntimeService : Service() {
             val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
             var lastTicks = -1L
             var lastAt = 0L
+            var statTick = 0
             while (child.isAlive) {
                 try {
                     val stat = File("/proc/$pid/stat").readText()
@@ -177,6 +178,8 @@ class ServerRuntimeService : Service() {
                         ServerRuntimeState.cpuPercent = cpu
                         ServerRuntimeState.rssMb = (rssKb / 1024).toInt()
                     }
+                    // Refresh the ongoing notification's numbers every few seconds (the system rate-limits updates).
+                    if (++statTick % 3 == 0 && notificationStatus.isNotEmpty() && !stopping) main.post { updateNotification(notificationStatus) }
                 } catch (_: Exception) {
                     // The process may be gone or /proc may be restricted; keep the last values.
                 }
@@ -330,6 +333,7 @@ class ServerRuntimeService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 startForeground(NOTIFICATION_ID, notification(tr(R.string.server_runtime_service_008)))
+                getSystemService(NotificationManager::class.java).cancel(ALERT_NOTIFICATION_ID)
                 val java = intent.getStringExtra(EXTRA_JAVA)?.let(::File)
                 val runtime = intent.getStringExtra(EXTRA_RUNTIME)?.let(::File)
                 val working = intent.getStringExtra(EXTRA_WORKING)?.let(::File)
@@ -575,6 +579,7 @@ class ServerRuntimeService : Service() {
                 }
             }
             val exitCode = child.waitFor()
+            if (!stopping && !forceStopRequested && exitCode != 0) notifyServerCrashed(exitCode)
             val stopCfg = backupInstance?.let { autoBackupSettings(backupPrefs, it) }
             if (stopCfg != null && stopCfg.enabled && stopCfg.onStop && !forceStopRequested) {
                 ServerRuntimeState.append(tr(R.string.server_runtime_service_035))
@@ -707,6 +712,25 @@ class ServerRuntimeService : Service() {
         }
     }
 
+    @Volatile private var notificationStatus = ""
+
+    private fun openAppIntent(): android.app.PendingIntent = android.app.PendingIntent.getActivity(
+        this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    /** "Players 2/20 · CPU 12% · RAM 1.2 GB · Up 01:23:45" while the server process is running. */
+    private fun statsLine(): String? {
+        if (!ServerRuntimeState.running || ServerRuntimeState.startedAtMs <= 0L) return null
+        val online = ServerRuntimeState.isOnline
+        val players = if (online) "${ServerRuntimeState.players.size}/" + (ServerRuntimeState.maxPlayers.takeIf { it > 0 }?.toString() ?: "?") else "-/-"
+        val mb = ServerRuntimeState.rssMb
+        val ram = if (mb >= 1024) "%.1f GB".format(mb / 1024f) else "$mb MB"
+        val secs = ((System.currentTimeMillis() - ServerRuntimeState.startedAtMs) / 1000).coerceAtLeast(0)
+        val up = "%02d:%02d:%02d".format(secs / 3600, (secs % 3600) / 60, secs % 60)
+        return tr(R.string.notif_stats, players, "%.0f".format(ServerRuntimeState.cpuPercent), ram, up)
+    }
+
     private fun notification(text: String): Notification {
         val channelId = "mc_server_runtime"
         if (Build.VERSION.SDK_INT >= 26) {
@@ -715,16 +739,45 @@ class ServerRuntimeService : Service() {
                 NotificationChannel(channelId, tr(R.string.server_runtime_service_052), NotificationManager.IMPORTANCE_LOW)
             )
         }
+        val stats = statsLine()
         return NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("MC Server One")
-            .setContentText(text)
+            .setContentText(stats ?: text)
+            .setSubText(if (stats != null) text else null)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (stats != null) "$text\n$stats" else text))
+            .setContentIntent(openAppIntent())
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
     }
 
     private fun updateNotification(text: String) {
+        notificationStatus = text
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text))
+    }
+
+    /** One-off heads-up when the server process dies without the user asking for it. */
+    private fun notifyServerCrashed(exitCode: Int) {
+        val channelId = "mc_server_alert"
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel(channelId, tr(R.string.notif_alert_channel), NotificationManager.IMPORTANCE_HIGH))
+        }
+        val id = ServerRuntimeState.activeInstanceId
+        val name = id?.let { getSharedPreferences("download_settings", MODE_PRIVATE).getString("instance_name_$it", it) } ?: "MC Server One"
+        manager.notify(
+            ALERT_NOTIFICATION_ID,
+            NotificationCompat.Builder(this, channelId)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle(tr(R.string.notif_crash_title))
+                .setContentText(tr(R.string.notif_crash_text, name, exitCode))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(tr(R.string.notif_crash_text, name, exitCode)))
+                .setContentIntent(openAppIntent())
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .build()
+        )
     }
 
     @Suppress("DEPRECATION")
@@ -807,5 +860,6 @@ class ServerRuntimeService : Service() {
         const val EXTRA_JVM_ARGS = "jvm_args"
         const val EXTRA_SERVER_ARGS = "server_args"
         private const val NOTIFICATION_ID = 4101
+        private const val ALERT_NOTIFICATION_ID = 4102
     }
 }
