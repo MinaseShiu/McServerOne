@@ -69,10 +69,21 @@ internal fun resolveEasyTierPeer(url: String): String {
     val m = Regex("^(tcp|udp)://([^:/\\[\\]]+)(:\\d+)?(.*)$", RegexOption.IGNORE_CASE).find(url.trim()) ?: return url.trim()
     val host = m.groupValues[2]
     if (isValidIpv4(host)) return url.trim()
-    val addr = java.net.InetAddress.getAllByName(host).firstOrNull { it is java.net.Inet4Address }
-        ?: error(tr(R.string.easytier_err_resolve, host))
-    return "${m.groupValues[1].lowercase()}://${addr.hostAddress}${m.groupValues[3]}${m.groupValues[4]}"
+    val ip = runCatching {
+        java.net.InetAddress.getAllByName(host).firstOrNull { it is java.net.Inet4Address }?.hostAddress
+    }.getOrNull() ?: resolveByDoh(host) ?: error(tr(R.string.easytier_err_resolve, host))
+    return "${m.groupValues[1].lowercase()}://$ip${m.groupValues[3]}${m.groupValues[4]}"
 }
+
+/** The system resolver is sometimes polluted or blocked; ask AliDNS over HTTPS (by IP, so no DNS is needed) instead. */
+private fun resolveByDoh(host: String): String? = runCatching {
+    val conn = URL("https://223.5.5.5/resolve?type=A&name=" + java.net.URLEncoder.encode(host, "UTF-8")).openConnection() as HttpURLConnection
+    conn.connectTimeout = 6000; conn.readTimeout = 6000
+    val body = conn.inputStream.bufferedReader().use { it.readText() }
+    val answers = JSONObject(body).optJSONArray("Answer") ?: return@runCatching null
+    (0 until answers.length()).map { answers.getJSONObject(it) }
+        .firstOrNull { it.optInt("type") == 1 && isValidIpv4(it.optString("data")) }?.optString("data")
+}.getOrNull()
 
 internal fun easyTierArgs(room: EasyTierRoom, resolvedPeers: List<String>): List<String> = buildList {
     add("--no-tun")
