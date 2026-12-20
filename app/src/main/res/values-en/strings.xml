@@ -1397,4 +1397,8 @@
     <string name="notif_crash_title">Server stopped unexpectedly</string>
     <string name="notif_crash_text">“%1$s” exited unexpectedly (exit code %2$d). Tap to open the app and check the log.</string>
     <string name="notif_uptime">Up %1$s</string>
+    <string name="notif_perm_title">Turn on notifications</string>
+    <string name="notif_perm_text">The notification shows the server\'s status (CPU, memory, players, uptime) and alerts you when the server stops unexpectedly. The system will now ask whether to allow notifications.</string>
+    <string name="notif_perm_allow">Continue</string>
+    <string name="notif_perm_later">Not now</string>
 </resources>

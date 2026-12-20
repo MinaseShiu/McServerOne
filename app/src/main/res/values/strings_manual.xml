@@ -125,4 +125,8 @@
     <string name="notif_crash_title">服务器异常停止</string>
     <string name="notif_crash_text">「%1$s」意外退出（退出码 %2$d），点此打开应用查看日志</string>
     <string name="notif_uptime">运行 %1$s</string>
+    <string name="notif_perm_title">开启通知</string>
+    <string name="notif_perm_text">通知栏会显示服务器的运行状态（CPU、内存、在线玩家、运行时间），并在服务器异常停止时提醒你。接下来系统会询问是否允许通知。</string>
+    <string name="notif_perm_allow">继续</string>
+    <string name="notif_perm_later">暂不</string>
 </resources>

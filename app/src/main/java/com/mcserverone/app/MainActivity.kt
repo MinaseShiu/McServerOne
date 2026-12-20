@@ -371,9 +371,39 @@ private fun MCServerOneHome(
     LaunchedEffect(downloads.size) {
         if (downloads.isNotEmpty()) InstallKeepAliveService.start(context, downloads.size) else InstallKeepAliveService.stop(context)
     }
+    // Notifications (Android 13+): ask once on the first launch, with a reason, instead of waiting for whichever feature
+    // happens to create a notification first. Shown before the other start-up prompts.
+    var showNotifDialog by remember { mutableStateOf(false) }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !preferences.getBoolean("notif_prompt_done", false) &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            kotlinx.coroutines.delay(800)
+            showNotifDialog = true
+        }
+    }
+    if (showNotifDialog) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text(tr(R.string.notif_perm_title)) },
+            text = { Text(tr(R.string.notif_perm_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showNotifDialog = false
+                    preferences.edit().putBoolean("notif_prompt_done", true).apply()
+                    notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }) { Text(tr(R.string.notif_perm_allow)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNotifDialog = false; preferences.edit().putBoolean("notif_prompt_done", true).apply() }) { Text(tr(R.string.notif_perm_later)) }
+            }
+        )
+    }
     var showBackgroundDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(2500)
+        while (showNotifDialog) kotlinx.coroutines.delay(500)
         if (!BackgroundAccess.isUnrestricted(context) && !preferences.getBoolean("background_prompt_never", false)) showBackgroundDialog = true
     }
     if (showBackgroundDialog) {
@@ -467,6 +497,8 @@ private fun MCServerOneHome(
     // and not at all for 7 days after the user chose "mute".
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(3000)
+        // Do not stack the update prompt on top of the first-launch permission prompts.
+        while (showNotifDialog || showBackgroundDialog) kotlinx.coroutines.delay(500)
         val now = System.currentTimeMillis()
         val muted = now < preferences.getLong("update_snooze_until", 0L)
         val recent = now - preferences.getLong("update_last_prompt", 0L) < 3L * 24 * 3600 * 1000
