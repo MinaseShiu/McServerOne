@@ -1,6 +1,6 @@
 package com.mcserverone.app
 
-import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
@@ -67,28 +67,9 @@ fun tr(id: Int, vararg args: Any?): String {
 fun BackIconButton(onClick: () -> Unit, enabled: Boolean = true, description: String = tr(R.string.mod_screens_009)) {
     androidx.compose.material3.IconButton(onClick = onClick, enabled = enabled) {
         androidx.compose.material3.Icon(
-            CurvedBackIcon,
+            androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
             contentDescription = description
         )
     }
 }
 
-
-/** 弧形返回图标：箭头在左上，线向右绕一个 U 形弯折回左下。 */
-private val CurvedBackIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
-    androidx.compose.ui.graphics.vector.ImageVector.Builder(
-        name = "CurvedBack", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f, autoMirror = true
-    ).apply {
-        androidx.compose.ui.graphics.vector.path(
-            stroke = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Black),
-            strokeLineWidth = 2f,
-            strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
-            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round
-        ) {
-            moveTo(8.5f, 4.5f); lineTo(4f, 9f); lineTo(8.5f, 13.5f)
-            moveTo(4f, 9f); horizontalLineTo(14f)
-            arcTo(5f, 5f, 0f, false, true, 14f, 19f)
-            horizontalLineTo(7f)
-        }
-    }.build()
-}
