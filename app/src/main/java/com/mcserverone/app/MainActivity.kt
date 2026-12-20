@@ -3555,25 +3555,35 @@ private fun MCServerOneHome(
                 }
             } else if (sheetKey == "language") {
                 item {
-                    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
                             AppLanguage.SYSTEM to tr(R.string.language_system),
                             AppLanguage.ZH to tr(R.string.language_zh),
                             AppLanguage.EN to tr(R.string.language_en)
                         ).forEach { (key, label) ->
-                            androidx.compose.material3.FilterChip(
-                                selected = AppLanguage.saved(context) == key,
+                            val current = AppLanguage.saved(context) == key
+                            Surface(
                                 onClick = {
-                                    if (AppLanguage.saved(context) != key) {
+                                    if (!current) {
                                         AppLanguage.save(context, key)
                                         McApp.refresh()
                                         selectionSheet = ""
                                         (context as? android.app.Activity)?.recreate()
                                     }
                                 },
-                                label = { Text(label) },
+                                color = if (current) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier.fillMaxWidth()
-                            )
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (current) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                                }
+                            }
                         }
                         Text(tr(R.string.language_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
