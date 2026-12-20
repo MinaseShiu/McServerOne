@@ -17,7 +17,7 @@ internal const val EASYTIER_ID = "easytier"
 private const val ET_NETWORK_PREF = "easytier_network"
 private const val ET_PEERS_PREF = "easytier_peers"
 private const val ET_IP_PREF = "easytier_host_ip"
-internal const val ET_DEFAULT_PEERS = "tcp://public.easytier.cn:11010"
+internal const val ET_DEFAULT_PEERS = "tcp://public.easytier.top:11010"
 internal const val ET_DEFAULT_IP = "10.144.144.1"
 internal const val ET_SITE = "https://easytier.cn/"
 internal const val ET_RELEASES_API = "https://api.github.com/repos/EasyTier/EasyTier/releases/latest"
@@ -28,7 +28,8 @@ internal fun easyTierFile(context: Context): File = File(File(context.filesDir, 
 internal fun easyTierInstalled(context: Context): Boolean = easyTierFile(context).let { it.isFile && it.canExecute() }
 
 internal fun loadEasyTierNetwork(prefs: SharedPreferences): String = prefs.getString(ET_NETWORK_PREF, "").orEmpty()
-internal fun loadEasyTierPeers(prefs: SharedPreferences): String = prefs.getString(ET_PEERS_PREF, ET_DEFAULT_PEERS).orEmpty()
+internal fun loadEasyTierPeers(prefs: SharedPreferences): String =
+    prefs.getString(ET_PEERS_PREF, ET_DEFAULT_PEERS).orEmpty().replace("public.easytier.cn", "public.easytier.top") // the first default used a wrong domain
 internal fun loadEasyTierIp(prefs: SharedPreferences): String = prefs.getString(ET_IP_PREF, ET_DEFAULT_IP).orEmpty().ifBlank { ET_DEFAULT_IP }
 internal fun saveEasyTierPeers(prefs: SharedPreferences, v: String) { prefs.edit().putString(ET_PEERS_PREF, v.trim()).apply() }
 internal fun saveEasyTierIp(prefs: SharedPreferences, v: String) { prefs.edit().putString(ET_IP_PREF, v.trim()).apply() }
