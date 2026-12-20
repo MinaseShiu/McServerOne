@@ -403,8 +403,8 @@ internal object ChmlFrpProvider : TunnelProvider {
 /** Marker stored as the tunnel selection when a server uses a pasted config file. */
 internal const val PASTED_CONFIG_IDS = "cfg"
 
-private fun pastedConfigPref(instanceId: String) = "tunnel_chml_cfg_$instanceId"
-private fun pastedConfigListPref(instanceId: String) = "tunnel_chml_cfgs_$instanceId"
+private const val PASTED_CONFIGS_GLOBAL_PREF = "tunnel_chml_cfgs_global"
+private const val PASTED_CONFIG_LEGACY_PREFIX = "tunnel_chml_cfg_" // also covers "tunnel_chml_cfgs_<id>" from the per-server era
 
 /** One saved config file (one tunnel card). [id] is stable; selection is stored as "cfg:<id>,…". */
 internal class PastedConfig(val id: String, val config: String)
@@ -413,27 +413,38 @@ internal fun isPastedSelection(ids: String): Boolean = ids == PASTED_CONFIG_IDS 
 internal fun pastedSelectedIds(ids: String): List<String> =
     ids.split(',').map { it.trim() }.filter { it.startsWith("$PASTED_CONFIG_IDS:") }.map { it.removePrefix("$PASTED_CONFIG_IDS:") }
 
-/** All configs saved for a server (encrypted at rest). The old single-config format is read as one card. */
-internal fun loadPastedConfigs(context: Context, instanceId: String?): List<PastedConfig> {
-    if (instanceId == null) return emptyList()
+/**
+ * The config list belongs to the account, not to a server (like the tunnel list of the other providers): every
+ * server sees the same cards and only chooses which ones to enable. Configs saved per server by earlier builds are
+ * merged into the shared list the first time it is read.
+ */
+internal fun loadPastedConfigs(context: Context, @Suppress("UNUSED_PARAMETER") instanceId: String? = null): List<PastedConfig> {
     val prefs = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
-    prefs.getString(pastedConfigListPref(instanceId), null)?.let { enc ->
+    prefs.getString(PASTED_CONFIGS_GLOBAL_PREF, null)?.let { enc ->
         val arr = runCatching { org.json.JSONArray(SecretStore.decrypt(enc)) }.getOrNull() ?: return emptyList()
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
             .map { PastedConfig(it.optString("id"), it.optString("cfg")) }.filter { it.id.isNotBlank() && it.config.isNotBlank() }
     }
-    val legacy = prefs.getString(pastedConfigPref(instanceId), null) ?: return emptyList()
-    val text = runCatching { SecretStore.decrypt(legacy) }.getOrNull()?.takeIf { it.isNotBlank() } ?: return emptyList()
-    return listOf(PastedConfig("1", text))
+    val texts = mutableListOf<String>()
+    prefs.all.filterKeys { (it.startsWith(PASTED_CONFIG_LEGACY_PREFIX) || it.startsWith("tunnel_chml_cfgs_")) && it != PASTED_CONFIGS_GLOBAL_PREF }.toSortedMap().forEach { (key, value) ->
+        val enc = value as? String ?: return@forEach
+        val plain = runCatching { SecretStore.decrypt(enc) }.getOrNull()?.takeIf { it.isNotBlank() } ?: return@forEach
+        if (key.startsWith("tunnel_chml_cfgs_")) {
+            val arr = runCatching { org.json.JSONArray(plain) }.getOrNull() ?: return@forEach
+            for (n in 0 until arr.length()) arr.optJSONObject(n)?.optString("cfg")?.takeIf { it.isNotBlank() }?.let { texts += it }
+        } else texts += plain
+    }
+    val merged = texts.distinct().mapIndexed { n, t -> PastedConfig((n + 1).toString(), t) }
+    if (merged.isNotEmpty()) savePastedConfigs(prefs, "", merged)
+    return merged
 }
 
 /** The configs hold the user key and node token, so the whole list is kept encrypted like the access keys. */
-internal fun savePastedConfigs(prefs: SharedPreferences, instanceId: String, list: List<PastedConfig>): Boolean {
-    val edit = prefs.edit().remove(pastedConfigPref(instanceId))
-    if (list.isEmpty()) { edit.remove(pastedConfigListPref(instanceId)).apply(); return true }
+internal fun savePastedConfigs(prefs: SharedPreferences, @Suppress("UNUSED_PARAMETER") instanceId: String, list: List<PastedConfig>): Boolean {
+    if (list.isEmpty()) { prefs.edit().putString(PASTED_CONFIGS_GLOBAL_PREF, SecretStore.encrypt("[]")).apply(); return true }
     val arr = org.json.JSONArray()
     list.forEach { arr.put(JSONObject().put("id", it.id).put("cfg", it.config)) }
-    return runCatching { edit.putString(pastedConfigListPref(instanceId), SecretStore.encrypt(arr.toString())).apply() }.isSuccess
+    return runCatching { prefs.edit().putString(PASTED_CONFIGS_GLOBAL_PREF, SecretStore.encrypt(arr.toString())).apply() }.isSuccess
 }
 
 internal fun newPastedConfigId(list: List<PastedConfig>): String =

@@ -1359,7 +1359,7 @@
     <string name="tunnel_cfg_delete">Delete config</string>
     <string name="tunnel_cfg_save">Add</string>
     <string name="tunnel_cfg_saved_hint">A config is saved (encrypted) for this server. To replace it, copy a new one and tap “Paste from clipboard and save”.</string>
-    <string name="tunnel_cfg_paste_hint">On the panel go to Tunnels → Config file, pick a node and generate the config, copy it all, then tap “Add from clipboard” here. You can add several configs and switch on the ones to use (configs on the same node can run together).</string>
+    <string name="tunnel_cfg_paste_hint">On the panel go to Tunnels → Config file, pick a node and generate the config, copy it all, then tap “Add from clipboard” here. Configs are shared by all servers; tick the ones this server should use (configs on the same node can run together).</string>
     <string name="tunnel_cfg_label">Config file content</string>
     <string name="ib_quick_backup">Back up selected instances</string>
     <string name="ib_quick_backing_up">Backing up %1$d instance(s)…</string>

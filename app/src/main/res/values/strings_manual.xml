@@ -87,7 +87,7 @@
     <string name="tunnel_cfg_delete">删除配置</string>
     <string name="tunnel_cfg_save">添加</string>
     <string name="tunnel_cfg_saved_hint">已为这台服务器保存了配置文件（已加密）。要更换，重新复制后点“从剪贴板粘贴并保存”。</string>
-    <string name="tunnel_cfg_paste_hint">在面板“隧道管理 → 配置文件”里选节点生成配置，整段复制，回到这里点“从剪贴板添加”。可以添加多个配置，用开关选择要启用的（同一节点的可以一起启用）。</string>
+    <string name="tunnel_cfg_paste_hint">在面板“隧道管理 → 配置文件”里选节点生成配置，整段复制，回到这里点“从剪贴板添加”。配置对所有服务器共用，每台服务器在下面勾选要启用的（同一节点的可以一起启用）。</string>
     <string name="tunnel_cfg_label">配置文件内容</string>
     <string name="ib_quick_backup">备份所选实例</string>
     <string name="ib_quick_backing_up">正在备份 %1$d 个实例…</string>
