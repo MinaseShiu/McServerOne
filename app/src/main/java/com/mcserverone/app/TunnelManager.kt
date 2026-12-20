@@ -110,6 +110,7 @@ internal object TunnelAuto {
     fun canRun(context: Context, instanceId: String?): Boolean {
         val prefs = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
         val pid = currentProviderId(prefs)
+        if (pid == EASYTIER_ID) return prefs.getBoolean(TUNNEL_AUTO_PREF, false) && easyTierInstalled(context) && easyTierRoomReady(prefs)
         return prefs.getBoolean(TUNNEL_AUTO_PREF, false) && frpcFile(context, pid).canExecute() &&
             loadTunnelKey(prefs, pid).isNotBlank() && loadTunnelIds(prefs, instanceId, pid).isNotBlank()
     }
@@ -270,7 +271,7 @@ internal object TunnelState {
     private var statusId by mutableStateOf(R.string.tunnel_manager_013)
     private var statusArgs by mutableStateOf<List<Any?>>(emptyList())
     val status: String get() = tr(statusId, *statusArgs.toTypedArray())
-    fun isConnectedStatus(): Boolean = statusId == R.string.tunnel_manager_058
+    fun isConnectedStatus(): Boolean = statusId == R.string.tunnel_manager_058 || statusId == R.string.easytier_status_running
     fun setStatus(id: Int, vararg args: Any?) { statusId = id; statusArgs = args.toList() }
     val log = mutableStateListOf<String>()
     val addresses = mutableStateListOf<String>()
@@ -469,6 +470,7 @@ class TunnelService : Service() {
         startForeground(NOTIFICATION_ID, notification())
         if (TunnelState.process?.isAlive == true) return START_NOT_STICKY
         val prefs = getSharedPreferences("download_settings", MODE_PRIVATE)
+        if (currentProviderId(prefs) == EASYTIER_ID) return startEasyTier(prefs, intent?.getStringExtra(EXTRA_INSTANCE_ID))
         val provider = TunnelProviders.get(currentProviderId(prefs))
         val key = loadTunnelKey(prefs, provider.id).trim()
         val ids = loadTunnelIds(prefs, intent?.getStringExtra(EXTRA_INSTANCE_ID), provider.id)
@@ -542,6 +544,72 @@ class TunnelService : Service() {
                 TunnelState.setProblem(tr(R.string.tunnel_manager_052, e.message), true)
             } finally {
                 if (TunnelState.stopRequested) TunnelState.setProblem(null) // a stop asked for by the app is not a failure
+                TunnelState.process = null
+                TunnelState.running = false
+                TunnelState.setStatus(R.string.tunnel_manager_013)
+                TunnelState.secret = ""
+                android.os.Handler(android.os.Looper.getMainLooper()).post { TunnelState.addresses.clear() }
+                try { wakeLock?.takeIf { it.isHeld }?.release() } catch (_: Exception) {}
+                wakeLock = null
+                if (!ServerRuntimeState.running) KeepAliveOverlay.hide(this)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    /** EasyTier provider: runs easytier-core in the same foreground service, reporting through [TunnelState]. */
+    private fun startEasyTier(prefs: android.content.SharedPreferences, instanceId: String?): Int {
+        TunnelState.boundInstanceId = instanceId
+        TunnelState.knownAddresses = emptyList()
+        val room = loadEasyTierRoom(prefs)
+        if (room == null || !easyTierInstalled(this)) {
+            TunnelState.append(tr(R.string.easytier_log_not_ready))
+            TunnelState.setProblem(tr(R.string.easytier_err_not_ready), true)
+            stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+            return START_NOT_STICKY
+        }
+        TunnelState.secret = room.secret
+        android.os.Handler(android.os.Looper.getMainLooper()).post { TunnelState.addresses.clear() }
+        TunnelState.running = true
+        TunnelState.setStatus(R.string.tunnel_manager_042)
+        try {
+            wakeLock = getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "McServerOne:easytier")
+                ?.apply { setReferenceCounted(false); acquire() }
+        } catch (_: Exception) {}
+        if (prefs.getBoolean(KeepAliveOverlay.PREF, false)) KeepAliveOverlay.show(this)
+        TunnelState.stopRequested = false; TunnelState.connected = false; TunnelState.warning = null
+        TunnelState.setProblem(null)
+        val port = currentServerPort(this) ?: 25565
+        thread(name = "easytier") {
+            try {
+                var attempt = 0
+                while (!TunnelState.stopRequested && !TunnelState.fatal) {
+                    val code = runEasyTierOnce(this, room, port)
+                    if (TunnelState.stopRequested || TunnelState.fatal) break
+                    if (TunnelState.connected) { attempt = 0; TunnelState.connected = false }
+                    attempt++
+                    if (attempt > MAX_RETRIES) {
+                        TunnelState.append(tr(R.string.tunnel_manager_046, MAX_RETRIES))
+                        if (TunnelState.problem == null) TunnelState.setProblem(tr(R.string.tunnel_manager_047, code))
+                        break
+                    }
+                    val wait = minOf(5L shl (attempt - 1), 60L)
+                    TunnelState.setStatus(R.string.tunnel_manager_048, attempt)
+                    TunnelState.append(tr(R.string.tunnel_manager_049, wait, attempt, MAX_RETRIES))
+                    var waited = 0L
+                    while (!TunnelState.stopRequested && (waited < wait || !hasNetwork(this))) {
+                        if (!hasNetwork(this)) TunnelState.setStatus(R.string.tunnel_manager_050)
+                        Thread.sleep(1000); waited++
+                        if (waited > 600) break
+                    }
+                }
+            } catch (e: Exception) {
+                TunnelState.append(tr(R.string.tunnel_manager_051, e.message))
+                TunnelState.setProblem(tr(R.string.tunnel_manager_052, e.message), true)
+            } finally {
+                if (TunnelState.stopRequested) TunnelState.setProblem(null)
                 TunnelState.process = null
                 TunnelState.running = false
                 TunnelState.setStatus(R.string.tunnel_manager_013)

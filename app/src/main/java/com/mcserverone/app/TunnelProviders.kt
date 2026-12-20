@@ -11,7 +11,7 @@ internal const val OPENFRP_ID = "openfrp"
 private const val PROVIDER_PREF = "tunnel_provider"
 
 internal fun currentProviderId(prefs: SharedPreferences): String =
-    prefs.getString(PROVIDER_PREF, null)?.takeIf { id -> TunnelProviders.all.any { it.id == id } } ?: SAKURA_ID
+    prefs.getString(PROVIDER_PREF, null)?.takeIf { id -> id == EASYTIER_ID || TunnelProviders.all.any { it.id == id } } ?: SAKURA_ID
 
 internal fun saveCurrentProvider(prefs: SharedPreferences, id: String) {
     prefs.edit().putString(PROVIDER_PREF, id).apply()
