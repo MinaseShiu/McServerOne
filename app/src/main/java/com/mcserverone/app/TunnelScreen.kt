@@ -1,5 +1,7 @@
 package com.mcserverone.app
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import android.content.SharedPreferences
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -526,7 +528,7 @@ internal fun TunnelScreen(
                             androidx.compose.material3.IconButton(enabled = !running, onClick = {
                                 commit(cfgs.filter { it.id != c.id }, selected - c.id)
                                 AppSnackbar.show(tr(R.string.tunnel_cfg_deleted))
-                            }) { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Delete, contentDescription = tr(R.string.tunnel_cfg_delete)) }
+                            }) { androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = tr(R.string.tunnel_cfg_delete)) }
                         }
                     }
                 }
