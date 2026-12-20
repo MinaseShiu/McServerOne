@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,7 +57,10 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
             Text(tr(R.string.easytier_room_nav_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             if (room == null) {
                 Text(tr(R.string.easytier_card_noroom), style = sub, color = muted)
-                Button(onClick = { create() }, enabled = !running) { Text(tr(R.string.easytier_room_create)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { create() }, enabled = !running) { Text(tr(R.string.easytier_room_create)) }
+                    OutlinedButton(onClick = { customDialog = true }, enabled = !running) { Text(tr(R.string.easytier_room_join)) }
+                }
             } else {
                 Text(tr(R.string.easytier_room_network), style = sub, color = muted)
                 Text(room.network, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
@@ -70,7 +75,7 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
                 }) { Text(tr(R.string.easytier_copy_invite)) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { confirmRegen = true }, enabled = !running) { Text(tr(R.string.easytier_room_regen)) }
-                    OutlinedButton(onClick = { customDialog = true }, enabled = !running) { Text(tr(R.string.easytier_room_custom)) }
+                    OutlinedButton(onClick = { customDialog = true }, enabled = !running) { Text(tr(R.string.easytier_room_join)) }
                 }
                 if (running) Text(tr(R.string.easytier_room_running_note), style = sub, color = muted)
             }
@@ -116,22 +121,41 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
     if (customDialog) {
         var net by remember { mutableStateOf(room?.network.orEmpty()) }
         var sec by remember { mutableStateOf(room?.secret.orEmpty()) }
+        var node by remember { mutableStateOf(peers.lines().firstOrNull().orEmpty()) }
+        var vip by remember { mutableStateOf(ip) }
+        var paste by remember { mutableStateOf("") }
+        fun grab(vararg labels: String) = Regex("(?:" + labels.joinToString("|") + ")\\s*[:：]\\s*(\\S+)", RegexOption.IGNORE_CASE).find(paste)?.groupValues?.get(1)
         AlertDialog(
             onDismissRequest = { customDialog = false },
-            title = { Text(tr(R.string.easytier_room_custom)) },
+            title = { Text(tr(R.string.easytier_room_join)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr(R.string.easytier_join_hint), style = sub, color = muted)
+                    OutlinedTextField(
+                        value = paste, minLines = 2, maxLines = 4, label = { Text(tr(R.string.easytier_join_paste)) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
+                        onValueChange = {
+                            paste = it
+                            grab("网络名称", "Network name")?.let { v -> net = v }
+                            grab("网络密钥", "Network secret")?.let { v -> sec = v }
+                            grab("公共节点", "Public node")?.let { v -> node = v }
+                        }
+                    )
                     OutlinedTextField(value = net, onValueChange = { net = it.trim() }, singleLine = true, label = { Text(tr(R.string.easytier_room_network)) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         value = sec, onValueChange = { sec = it.trim() }, singleLine = true, label = { Text(tr(R.string.easytier_room_secret)) },
                         visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(value = node, onValueChange = { node = it.trim() }, singleLine = true, label = { Text(tr(R.string.easytier_room_peers)) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = vip, onValueChange = { vip = it.trim() }, singleLine = true, isError = !isValidIpv4(vip), label = { Text(tr(R.string.easytier_room_ip)) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
-                TextButton(enabled = net.isNotBlank() && sec.isNotBlank(), onClick = {
-                    if (saveEasyTierRoom(prefs, net, sec)) { version++; onChanged(); customDialog = false }
-                    else AppSnackbar.show(tr(R.string.tunnel_screen_074, tr(R.string.easytier_room_secret)))
+                TextButton(enabled = net.isNotBlank() && sec.isNotBlank() && isValidIpv4(vip), onClick = {
+                    if (saveEasyTierRoom(prefs, net, sec)) {
+                        ip = vip; saveEasyTierIp(prefs, vip)
+                        if (node.isNotBlank()) { peers = node; saveEasyTierPeers(prefs, node) }
+                        version++; onChanged(); customDialog = false
+                    } else AppSnackbar.show(tr(R.string.tunnel_screen_074, tr(R.string.easytier_room_secret)))
                 }) { Text(tr(R.string.server_file_tools_185)) }
             },
             dismissButton = { TextButton(onClick = { customDialog = false }) { Text(tr(R.string.mod_screens_066)) } }

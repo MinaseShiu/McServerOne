@@ -116,4 +116,7 @@
     <string name="easytier_client_title">客户端（easytier-core）</string>
     <string name="easytier_client_missing">未安装。可以自动下载（来自 GitHub 官方发布页），也可以导入自己下载的 linux-aarch64 压缩包或 easytier-core 文件。</string>
     <string name="easytier_err_no_download">没有找到适合这台手机的 EasyTier 下载（linux-aarch64）</string>
+    <string name="easytier_room_join">加入房间</string>
+    <string name="easytier_join_paste">粘贴邀请信息</string>
+    <string name="easytier_join_hint">可以直接粘贴别人发来的邀请信息，会自动填入下面各项。虚拟 IP 请填该网络里没被占用的地址。</string>
 </resources>
