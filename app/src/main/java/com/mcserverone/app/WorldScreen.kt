@@ -322,7 +322,7 @@ internal fun WorldManagerScreen(
 
         WorldTaskCard(instanceId)
 
-        TabRow(selectedTabIndex = tab) {
+        androidx.compose.material3.ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
             Tab(selected = tab == 0, onClick = { tab = 0; selectedBackups.clear() }, text = { Text(tr(R.string.world_screen_036, worlds.size)) })
             Tab(selected = tab == 1, onClick = { tab = 1; selectedBackups.clear() }, text = { Text(tr(R.string.tab_world_backups, backups.size), maxLines = 1, softWrap = false) })
             Tab(selected = tab == 2, onClick = { tab = 2; selectedBackups.clear() }, text = { Text(tr(R.string.tab_instance_backups, instanceBackups.size), maxLines = 1, softWrap = false) })
