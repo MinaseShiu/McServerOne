@@ -77,4 +77,16 @@
     <string name="ib_backup_before_delete_failed">备份失败，已取消删除：%1$s</string>
     <string name="ib_backing_up_before_delete">正在备份 %1$s…</string>
     <string name="tunnel_pasted_config_summary">使用已粘贴的配置文件</string>
+    <string name="tunnel_cfg_not_config">这不像是配置文件：缺少 serverAddr / server_addr</string>
+    <string name="tunnel_cfg_deleted">已删除配置文件</string>
+    <string name="tunnel_cfg_saved">配置文件已保存</string>
+    <string name="tunnel_cfg_encrypt_failed">无法用系统密钥库加密，未保存</string>
+    <string name="tunnel_cfg_address">连接地址：%1$s</string>
+    <string name="tunnel_cfg_clip_empty">剪贴板是空的，请先在面板里复制配置</string>
+    <string name="tunnel_cfg_paste_clip">从剪贴板粘贴并保存</string>
+    <string name="tunnel_cfg_delete">删除配置</string>
+    <string name="tunnel_cfg_save">保存配置</string>
+    <string name="tunnel_cfg_saved_hint">已为这台服务器保存了配置文件（已加密）。要更换，重新复制后点“从剪贴板粘贴并保存”。</string>
+    <string name="tunnel_cfg_paste_hint">在面板“隧道管理 → 配置文件”里选节点生成配置，整段复制，回到这里点“从剪贴板粘贴并保存”。每台服务器只需要做一次。</string>
+    <string name="tunnel_cfg_label">配置文件内容</string>
 </resources>

@@ -1349,4 +1349,16 @@
     <string name="ib_backup_before_delete_failed">Backup failed, deletion cancelled: %1$s</string>
     <string name="ib_backing_up_before_delete">Backing up %1$s…</string>
     <string name="tunnel_pasted_config_summary">Using the pasted config file</string>
+    <string name="tunnel_cfg_not_config">This does not look like a config file: serverAddr / server_addr is missing</string>
+    <string name="tunnel_cfg_deleted">Config file deleted</string>
+    <string name="tunnel_cfg_saved">Config file saved</string>
+    <string name="tunnel_cfg_encrypt_failed">Could not encrypt with the system keystore; not saved</string>
+    <string name="tunnel_cfg_address">Address: %1$s</string>
+    <string name="tunnel_cfg_clip_empty">The clipboard is empty. Copy the config from the panel first</string>
+    <string name="tunnel_cfg_paste_clip">Paste from clipboard and save</string>
+    <string name="tunnel_cfg_delete">Delete config</string>
+    <string name="tunnel_cfg_save">Save config</string>
+    <string name="tunnel_cfg_saved_hint">A config is saved (encrypted) for this server. To replace it, copy a new one and tap “Paste from clipboard and save”.</string>
+    <string name="tunnel_cfg_paste_hint">On the panel go to Tunnels → Config file, pick a node and generate the config, copy it all, then tap “Paste from clipboard and save” here. Once per server.</string>
+    <string name="tunnel_cfg_label">Config file content</string>
 </resources>

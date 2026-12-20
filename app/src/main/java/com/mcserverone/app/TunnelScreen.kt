@@ -442,8 +442,8 @@ internal fun TunnelScreen(
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (running) Text(tr(R.string.tunnel_screen_064), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val list = tunnels
-            when {
+            val list = if (provider.usesPastedConfig) null else tunnels
+            if (!provider.usesPastedConfig) when {
                 key.isBlank() -> {
                     Text(tr(R.string.tunnel_screen_065, provider.keyLabel), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { page = TunnelPage.Provider }) { Text(tr(R.string.tunnel_screen_066)) }
@@ -461,37 +461,53 @@ internal fun TunnelScreen(
                 }
             }
             if (provider.manualTunnelIds) {
-                provider.lastListError?.takeIf { list.isNullOrEmpty() }?.let {
-                    Text("自动读取隧道失败：$it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
                 if (provider.usesPastedConfig) {
                     var draft by remember(instanceId, providerId) { mutableStateOf("") }
                     val saved = ids == PASTED_CONFIG_IDS
                     Text(
-                        if (saved) "已为这台服务器保存了配置文件（已加密）。要更换，重新粘贴并保存；清空后保存即可删除。"
-                        else "在面板“隧道管理 → 配置文件”里选节点生成配置，整段复制后粘贴到这里。",
+                        if (saved) tr(R.string.tunnel_cfg_saved_hint)
+                        else tr(R.string.tunnel_cfg_paste_hint),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = draft, onValueChange = { draft = it },
                         enabled = !running && instanceId != null, minLines = 4, maxLines = 8,
-                        label = { Text("配置文件内容") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                        label = { Text(tr(R.string.tunnel_cfg_label)) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                     )
-                    Button(
-                        enabled = !running && instanceId != null && (draft.isNotBlank() || saved),
-                        onClick = {
-                            val text = draft.trim()
-                            if (text.isNotBlank() && !(text.contains("serverAddr") || text.contains("server_addr"))) {
-                                AppSnackbar.show("这不像是配置文件：缺少 serverAddr / server_addr")
-                            } else if (instanceId != null && savePastedConfig(prefs, instanceId, text)) {
-                                ids = if (text.isBlank()) "" else PASTED_CONFIG_IDS
-                                saveTunnelIds(prefs, instanceId, providerId, ids)
-                                userKeyFromConfig(text)?.let { u -> if (saveTunnelKey(prefs, providerId, u)) key = u }
-                                draft = ""
-                                AppSnackbar.show(if (text.isBlank()) "已删除配置文件" else "配置文件已保存")
-                            } else AppSnackbar.show("无法用系统密钥库加密，未保存")
+                    fun saveConfig(raw: String) {
+                        val text = raw.trim()
+                        if (text.isNotBlank() && !(text.contains("serverAddr") || text.contains("server_addr"))) {
+                            AppSnackbar.show(tr(R.string.tunnel_cfg_not_config))
+                        } else if (instanceId != null && savePastedConfig(prefs, instanceId, text)) {
+                            ids = if (text.isBlank()) "" else PASTED_CONFIG_IDS
+                            saveTunnelIds(prefs, instanceId, providerId, ids)
+                            userKeyFromConfig(text)?.let { u -> if (saveTunnelKey(prefs, providerId, u)) key = u }
+                            draft = ""
+                            AppSnackbar.show(if (text.isBlank()) tr(R.string.tunnel_cfg_deleted) else tr(R.string.tunnel_cfg_saved))
+                        } else AppSnackbar.show(tr(R.string.tunnel_cfg_encrypt_failed))
+                    }
+                    val cfgSummary = remember(ids, instanceId, key) {
+                        loadPastedConfig(context, instanceId)?.let { c ->
+                            val host = Regex("(?m)^\\s*(?:serverAddr|server_addr)\\s*=\\s*\"?([^\"\\r\\n]+)\"?").find(c)?.groupValues?.get(1)?.trim()
+                            val ports = Regex("(?m)^\\s*(?:remotePort|remote_port)\\s*=\\s*(\\d+)").findAll(c).map { it.groupValues[1] }.toList()
+                            if (host == null || ports.isEmpty()) null else ports.joinToString("、") { "$host:$it" }
                         }
-                    ) { Text(if (draft.isBlank() && saved) "删除配置" else "保存配置") }
+                    }
+                    if (saved && cfgSummary != null) Text(tr(R.string.tunnel_cfg_address, cfgSummary), fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !running && instanceId != null,
+                            onClick = {
+                                val clip = (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                    .primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                if (clip.isBlank()) AppSnackbar.show(tr(R.string.tunnel_cfg_clip_empty)) else saveConfig(clip)
+                            }
+                        ) { Text(tr(R.string.tunnel_cfg_paste_clip)) }
+                        if (draft.isNotBlank() || saved) OutlinedButton(
+                            enabled = !running && instanceId != null,
+                            onClick = { saveConfig(draft) }
+                        ) { Text(if (draft.isBlank() && saved) tr(R.string.tunnel_cfg_delete) else tr(R.string.tunnel_cfg_save)) }
+                    }
                 }
             }
             list?.forEach { t ->
