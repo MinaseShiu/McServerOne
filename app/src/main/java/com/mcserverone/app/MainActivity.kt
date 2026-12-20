@@ -371,15 +371,6 @@ private fun MCServerOneHome(
     LaunchedEffect(downloads.size) {
         if (downloads.isNotEmpty()) InstallKeepAliveService.start(context, downloads.size) else InstallKeepAliveService.stop(context)
     }
-    // Offer the newest stable release now and then: at most once per 3 days, never while a server runs,
-    // and not at all for 7 days after the user chose "mute".
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(8000)
-        val now = System.currentTimeMillis()
-        val muted = now < preferences.getLong("update_snooze_until", 0L)
-        val recent = now - preferences.getLong("update_last_prompt", 0L) < 3L * 24 * 3600 * 1000
-        if (!muted && !recent && !ServerRuntimeState.running) checkForUpdate(silent = true)
-    }
     var showBackgroundDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(2500)
@@ -471,6 +462,15 @@ private fun MCServerOneHome(
                 updateChecking = false
             }
         }
+    }
+    // Offer the newest stable release now and then: at most once per 3 days, never while a server runs,
+    // and not at all for 7 days after the user chose "mute".
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(8000)
+        val now = System.currentTimeMillis()
+        val muted = now < preferences.getLong("update_snooze_until", 0L)
+        val recent = now - preferences.getLong("update_last_prompt", 0L) < 3L * 24 * 3600 * 1000
+        if (!muted && !recent && !ServerRuntimeState.running) checkForUpdate(silent = true)
     }
     fun startUpdateDownload() {
         val info = updateInfo ?: return
