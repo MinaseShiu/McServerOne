@@ -2241,7 +2241,7 @@ private fun MCServerOneHome(
                     DetailInfoRow(tr(R.string.main_activity_130), preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId)
                     DetailInfoRow(tr(R.string.main_activity_131), runtimeStatusFor(configInstanceId))
                     OutlinedButton(onClick = { if (detailHasJar) { selectedTab = "serverSettings" } else { downloadTargetId = configInstanceId; selectedTab = "downloads" } }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && (detailHasJar || configInstanceId !in downloads)) { Text(if (detailHasJar) tr(R.string.main_activity_132) else tr(R.string.main_activity_133)) }
-                    OutlinedButton(
+                    if (detailHasJar) OutlinedButton(
                         onClick = { selectedTab = "worlds" },
                         enabled = isReady && hasServerFolder && configInstanceId !in downloads,
                         modifier = Modifier.fillMaxWidth()
@@ -2359,7 +2359,7 @@ private fun MCServerOneHome(
                 }
             }
             }
-            Card(modifier = Modifier.fillMaxWidth()) {
+            if (detailHasJar) Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(tr(R.string.main_activity_157), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     val modCore = preferences.getString("mc_core_$configInstanceId", null)
@@ -2692,6 +2692,8 @@ private fun MCServerOneHome(
                     }
                     status = tr(R.string.main_activity_191, target, result)
                     preferences.edit()
+                        .putBoolean("instance_has_jar_$target", true)
+                        .putBoolean("instance_has_folder_$target", true)
                         .putString("mc_core_$target", coreName)
                         .putString("mc_version_$target", versionName)
                         .putInt("mc_build_$target", if (coreName == "Paper") buildId else -1)

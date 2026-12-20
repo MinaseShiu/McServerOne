@@ -3,7 +3,7 @@ package com.mcserverone.app
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Undo
 import java.util.Locale
 
 /** 应用语言：跟随系统 / 简体中文 / English。保存在 download_settings 偏好里。 */
@@ -67,7 +67,7 @@ fun tr(id: Int, vararg args: Any?): String {
 fun BackIconButton(onClick: () -> Unit, enabled: Boolean = true, description: String = tr(R.string.mod_screens_009)) {
     androidx.compose.material3.IconButton(onClick = onClick, enabled = enabled) {
         androidx.compose.material3.Icon(
-            androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack,
+            androidx.compose.material.icons.Icons.AutoMirrored.Filled.Undo,
             contentDescription = description
         )
     }

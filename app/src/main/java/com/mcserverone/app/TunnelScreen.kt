@@ -356,10 +356,11 @@ internal fun TunnelScreen(
                     }
                 }
             }
+            val pastedCount = remember(instanceId, providerId, ids, page) { if (provider.usesPastedConfig) loadPastedConfigs(context, instanceId).size else null }
             Text(tr(R.string.common_tunnel), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             NavCard(
                 title = if (instanceId == null) tr(R.string.common_tunnel) else tr(R.string.tunnel_screen_044, instanceName), summary = tunnelSummary,
-                badge = tunnels?.let { tr(R.string.tunnel_screen_045, it.size) }
+                badge = if (provider.usesPastedConfig) pastedCount?.let { tr(R.string.tunnel_screen_045, it) } else tunnels?.let { tr(R.string.tunnel_screen_045, it.size) }
             ) { page = TunnelPage.Tunnels }
             Spacer(Modifier.height(24.dp))
         }
@@ -521,7 +522,7 @@ internal fun TunnelScreen(
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                             }
-                            androidx.compose.material3.Switch(
+                            androidx.compose.material3.Checkbox(
                                 checked = on, enabled = !running,
                                 onCheckedChange = { v -> commit(cfgs, if (v) selected + c.id else selected - c.id) }
                             )
