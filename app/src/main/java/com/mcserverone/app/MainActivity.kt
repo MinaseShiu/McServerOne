@@ -466,7 +466,7 @@ private fun MCServerOneHome(
     // Offer the newest stable release now and then: at most once per 3 days, never while a server runs,
     // and not at all for 7 days after the user chose "mute".
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(8000)
+        kotlinx.coroutines.delay(3000)
         val now = System.currentTimeMillis()
         val muted = now < preferences.getLong("update_snooze_until", 0L)
         val recent = now - preferences.getLong("update_last_prompt", 0L) < 3L * 24 * 3600 * 1000
@@ -1038,6 +1038,8 @@ private fun MCServerOneHome(
                     }
                 }
                 javaInstallMessages[major] = withContext(Dispatchers.IO) { describeJavaRuntime(context, major) }
+                // Mark it installed before the progress state is cleared, otherwise the row flashes "Download" until the re-detect finishes.
+                javaInstalled[major] = true
                 status = tr(R.string.main_activity_031, major)
                 AppSnackbar.show(tr(R.string.main_activity_032, major))
             } catch (error: Exception) {
