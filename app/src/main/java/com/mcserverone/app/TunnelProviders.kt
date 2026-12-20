@@ -325,6 +325,13 @@ internal object ChmlFrpProvider : TunnelProvider {
         val raw = source ?: error(reasons.joinToString("；").replace(key, "****"))
 
         val toml = raw.contains("serverAddr")
+        if (toml) {
+            // TOML needs frp >= 0.52; ChmlFrp's own 0.51.x client reads it as INI and fails with "not found [common] section".
+            val ver = runCatching { smokeTestFrpc(frpcFile(context, id)) }.getOrDefault("")
+            val m = Regex("(\\d+)\\.(\\d+)").find(ver)
+            if (m != null && m.groupValues[1] == "0" && m.groupValues[2].toInt() < 52)
+                error("当前安装的是 ChmlFrp 旧版客户端（$ver），读不了新格式配置。请在服务商页点“重新下载”换成标准 frp 客户端后再启动")
+        }
         val text = if (toml) {
             if (Regex("(?m)^\\s*dnsServer\\s*=").containsMatchIn(raw)) raw else "dnsServer = \"223.6.6.6\"\n$raw"
         } else if (Regex("(?m)^\\s*dns_server\\s*=").containsMatchIn(raw)) raw
