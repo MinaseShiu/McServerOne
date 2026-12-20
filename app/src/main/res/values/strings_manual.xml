@@ -76,4 +76,5 @@
     <string name="ib_backup_before_delete">删除前先备份（不含核心和日志）</string>
     <string name="ib_backup_before_delete_failed">备份失败，已取消删除：%1$s</string>
     <string name="ib_backing_up_before_delete">正在备份 %1$s…</string>
+    <string name="tunnel_pasted_config_summary">使用已粘贴的配置文件</string>
 </resources>
