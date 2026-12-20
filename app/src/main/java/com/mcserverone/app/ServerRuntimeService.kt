@@ -719,16 +719,22 @@ class ServerRuntimeService : Service() {
         android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
     )
 
-    /** "Players 2/20 · CPU 12% · RAM 1.2 GB · Up 01:23:45" while the server process is running. */
+    /** Title line: "CPU 12% · RAM 5.2/11.7 GB · Players 2/20" (system memory, like the server page); null when the server is not running. */
     private fun statsLine(): String? {
         if (!ServerRuntimeState.running || ServerRuntimeState.startedAtMs <= 0L) return null
-        val online = ServerRuntimeState.isOnline
-        val players = if (online) "${ServerRuntimeState.players.size}/" + (ServerRuntimeState.maxPlayers.takeIf { it > 0 }?.toString() ?: "?") else "-/-"
-        val mb = ServerRuntimeState.rssMb
-        val ram = if (mb >= 1024) "%.1f GB".format(mb / 1024f) else "$mb MB"
+        val players = if (ServerRuntimeState.isOnline) "${ServerRuntimeState.players.size}/" + (ServerRuntimeState.maxPlayers.takeIf { it > 0 }?.toString() ?: "?") else "-/-"
+        val ram = runCatching {
+            val info = android.app.ActivityManager.MemoryInfo()
+            getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(info)
+            val gb = 1024.0 * 1024.0 * 1024.0
+            "%.1f/%.1f GB".format((info.totalMem - info.availMem) / gb, info.totalMem / gb)
+        }.getOrDefault("--")
+        return tr(R.string.notif_stats, "%.0f".format(ServerRuntimeState.cpuPercent), ram, players)
+    }
+
+    private fun uptimeText(): String {
         val secs = ((System.currentTimeMillis() - ServerRuntimeState.startedAtMs) / 1000).coerceAtLeast(0)
-        val up = "%02d:%02d:%02d".format(secs / 3600, (secs % 3600) / 60, secs % 60)
-        return tr(R.string.notif_stats, players, "%.0f".format(ServerRuntimeState.cpuPercent), ram, up)
+        return tr(R.string.notif_uptime, "%02d:%02d:%02d".format(secs / 3600, (secs % 3600) / 60, secs % 60))
     }
 
     private fun notification(text: String): Notification {
@@ -742,10 +748,8 @@ class ServerRuntimeService : Service() {
         val stats = statsLine()
         return NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("MC Server One")
-            .setContentText(stats ?: text)
-            .setSubText(if (stats != null) text else null)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(if (stats != null) "$text\n$stats" else text))
+            .setContentTitle(stats ?: "MC Server One")
+            .setContentText(if (stats != null) uptimeText() + " · " + text else text)
             .setContentIntent(openAppIntent())
             .setOnlyAlertOnce(true)
             .setOngoing(true)

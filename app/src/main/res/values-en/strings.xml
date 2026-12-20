@@ -1392,8 +1392,9 @@
     <string name="tunnel_cfg_local">Local port %1$s</string>
     <string name="update_snooze">Mute for 7 days</string>
     <string name="update_snoozed">No automatic update prompts for 7 days; you can still check manually in Settings</string>
-    <string name="notif_stats">Players %1$s · CPU %2$s%% · RAM %3$s · Up %4$s</string>
+    <string name="notif_stats">CPU %1$s%% · RAM %2$s · Players %3$s</string>
     <string name="notif_alert_channel">Server alerts</string>
     <string name="notif_crash_title">Server stopped unexpectedly</string>
     <string name="notif_crash_text">“%1$s” exited unexpectedly (exit code %2$d). Tap to open the app and check the log.</string>
+    <string name="notif_uptime">Up %1$s</string>
 </resources>
