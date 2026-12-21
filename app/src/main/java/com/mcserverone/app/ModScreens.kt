@@ -39,6 +39,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
@@ -184,7 +186,11 @@ internal fun ModManagerScreen(
         return
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    var pageBottomPx by remember { mutableStateOf(0f) }
+    Column(
+        Modifier.fillMaxSize().onGloballyPositioned { pageBottomPx = it.boundsInWindow().bottom },
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -319,19 +325,41 @@ internal fun ModManagerScreen(
                     Text(category?.label ?: tr(R.string.mod_screens_021), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = tr(R.string.mod_screens_022))
                 }
-                // Zero-size anchor over the arrow, so the menu opens right below it.
-                androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp).size(24.dp)) {
-                    androidx.compose.material3.DropdownMenu(
-                        expanded = categorySheet, onDismissRequest = { categorySheet = false },
-                        // Fixed width + negative offset: the menu's right edge sits under the arrow.
-                        offset = androidx.compose.ui.unit.DpOffset(24.dp - 180.dp, 0.dp),
-                        modifier = Modifier.width(180.dp).heightIn(max = 360.dp)
+                if (categorySheet) {
+                    // Own popup: right edge on the button, top edge on the button's bottom, never taller than the space above the navigation bar.
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    var buttonBottomPx by remember { mutableStateOf(0f) }
+                    androidx.compose.ui.window.Popup(
+                        popupPositionProvider = object : androidx.compose.ui.window.PopupPositionProvider {
+                            override fun calculatePosition(
+                                anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                                layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize
+                            ): androidx.compose.ui.unit.IntOffset {
+                                buttonBottomPx = anchorBounds.bottom.toFloat()
+                                return androidx.compose.ui.unit.IntOffset(anchorBounds.right - popupContentSize.width, anchorBounds.bottom)
+                            }
+                        },
+                        onDismissRequest = { categorySheet = false },
+                        properties = androidx.compose.ui.window.PopupProperties(focusable = true)
                     ) {
-                        (listOf<ModCategory?>(null) + categories).forEach { option ->
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(option?.label ?: tr(R.string.mod_screens_021), fontWeight = if (category?.id == option?.id) FontWeight.SemiBold else FontWeight.Normal) },
-                                onClick = { category = option; categorySheet = false }
-                            )
+                        val maxH = with(density) { (pageBottomPx - buttonBottomPx).coerceAtLeast(160f).toDp() }
+                        Surface(
+                            modifier = Modifier.width(200.dp).heightIn(max = maxH - 4.dp),
+                            shape = MaterialTheme.shapes.medium, tonalElevation = 6.dp, shadowElevation = 8.dp,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                                (listOf<ModCategory?>(null) + categories).forEach { option ->
+                                    Text(
+                                        option?.label ?: tr(R.string.mod_screens_021),
+                                        fontWeight = if (category?.id == option?.id) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (category?.id == option?.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth().clickable { category = option; categorySheet = false }
+                                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -365,7 +393,7 @@ internal fun ModManagerScreen(
                         if (displayedSource == source && nearEnd && canLoadMore && !loading && results.isNotEmpty()) runSearch(results.size)
                     }
                 }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(results, key = { it.source.name + it.id }) { project ->
                         Surface(
                             modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { opened = project },
@@ -733,7 +761,7 @@ private fun InstalledModsPanel(
             Text(tr(R.string.mod_screens_060), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
         }
         val shownRows = rows.filter { search.isBlank() || it.fileName.contains(search.trim(), true) || (it.record?.title?.contains(search.trim(), true) == true) }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shownRows, key = { it.fileName }) { row ->
                 val isSelected = row.fileName in selected
                 val update = updates[row.fileName]

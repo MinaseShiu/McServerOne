@@ -1626,7 +1626,7 @@ private fun MCServerOneHome(
                 // otherwise a 16dp strip of plain background shows above the bar.
                 .padding(
                     start = 18.dp, end = 18.dp, top = 16.dp,
-                    bottom = if (tab == "home" || tab == "settings" || tab == "instances" || tab == "tunnel") 0.dp else 16.dp
+                    bottom = if (tab == "home" || tab == "settings" || tab == "instances" || tab == "tunnel" || tab == "mods") 0.dp else 16.dp
                 ),
         verticalArrangement = Arrangement.spacedBy(if (tab == "terminal") 8.dp else 16.dp)
     ) {
