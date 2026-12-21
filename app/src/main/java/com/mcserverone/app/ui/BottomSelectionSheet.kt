@@ -144,15 +144,17 @@ private fun SheetSurface(
 
 /** One selectable row inside [BottomSelectionSheet]; shared by every picker so they look the same. */
 @Composable
-internal fun SelectionOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun SelectionOptionRow(label: String, selected: Boolean, fixedGrey: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        color = if (fixedGrey) (if (selected) androidx.compose.ui.graphics.Color(0xFFA9A9AF) else androidx.compose.ui.graphics.Color(0xFFBDBDC2))
+            else if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        contentColor = if (fixedGrey) androidx.compose.ui.graphics.Color(0xFF1C1C1E) else androidx.compose.material3.contentColorFor(MaterialTheme.colorScheme.surface),
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            if (selected) MaterialTheme.colorScheme.primary else if (fixedGrey) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
         Row(

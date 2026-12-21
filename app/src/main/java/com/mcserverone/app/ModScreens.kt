@@ -255,10 +255,10 @@ internal fun ModManagerScreen(
             Surface(
                 modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { modModeMenu = true },
                 // Fixed light grey, independent of the theme.
-                shape = MaterialTheme.shapes.medium, color = Color(0xFFE8E8EA), contentColor = Color(0xFF1C1C1E)
+                shape = MaterialTheme.shapes.medium, color = Color(0xFFBDBDC2), contentColor = Color(0xFF1C1C1E)
             ) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = Color(0xFF5F6063), maxLines = 1, softWrap = false)
+                    Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = Color(0xFF3A3A3D), maxLines = 1, softWrap = false)
                     Spacer(Modifier.weight(1f))
                     Text(modModes.firstOrNull { it.first == modMode }?.second.orEmpty(), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
@@ -268,7 +268,7 @@ internal fun ModManagerScreen(
         if (modModeMenu) {
             BottomSelectionSheet(title = tr(R.string.mod_screens_016), subtitle = null, onDismiss = { modModeMenu = false }) {
                 items(modModes, key = { it.first }) { (id, label) ->
-                    SelectionOptionRow(label, modMode == id) {
+                    SelectionOptionRow(label, modMode == id, fixedGrey = true) {
                         modModeMenu = false
                         if (modMode != id) {
                             modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs)
