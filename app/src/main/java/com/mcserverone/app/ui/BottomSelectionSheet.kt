@@ -144,15 +144,17 @@ private fun SheetSurface(
 
 /** One selectable row inside [BottomSelectionSheet]; shared by every picker so they look the same. */
 @Composable
-internal fun SelectionOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun SelectionOptionRow(label: String, selected: Boolean, fixedGrey: Boolean = false, onClick: () -> Unit) {
+    val fixedBackground = if (selected) Color(0xFFA9A9AF) else Color(0xFFBDBDC2)
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        color = if (fixedGrey) fixedBackground else if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        contentColor = if (fixedGrey) Color(0xFF1C1C1E) else androidx.compose.material3.contentColorFor(MaterialTheme.colorScheme.surface),
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            if (selected) MaterialTheme.colorScheme.primary else if (fixedGrey) Color.Transparent else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
         Row(
@@ -161,7 +163,7 @@ internal fun SelectionOptionRow(label: String, selected: Boolean, onClick: () ->
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-            if (selected) Text("✓", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            if (selected) Text("✓", color = if (fixedGrey) Color(0xFF1C1C1E) else MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }
     }
 }
