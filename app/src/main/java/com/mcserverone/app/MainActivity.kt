@@ -2511,8 +2511,8 @@ private fun MCServerOneHome(
                         }
                         Text(tr(R.string.main_activity_173, selectedDeleteIds.size), fontWeight = FontWeight.SemiBold)
                     }
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.material3.IconButton(
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CircleIconButton(
                             onClick = {
                                 val allFav = selectedDeleteIds.all { it in favoriteIds }
                                 favoriteIds = if (allFav) favoriteIds - selectedDeleteIds else favoriteIds + selectedDeleteIds
@@ -2527,7 +2527,7 @@ private fun MCServerOneHome(
                                 tint = if (selectedDeleteIds.isNotEmpty()) Color(0xFFFFC107) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                             )
                         }
-                        androidx.compose.material3.IconButton(
+                        CircleIconButton(
                             onClick = {
                                 val targetId = selectedDeleteIds.singleOrNull()
                                 if (targetId != null) {
@@ -2538,7 +2538,7 @@ private fun MCServerOneHome(
                             },
                             enabled = selectedDeleteIds.size == 1 && !isCheckingDirectory
                         ) { androidx.compose.material3.Icon(Icons.Filled.Edit, contentDescription = tr(R.string.main_activity_175)) }
-                        androidx.compose.material3.IconButton(
+                        CircleIconButton(
                             onClick = {
                                 val tree = selectedTreeUri
                                 val targets = selectedDeleteIds.toList()
@@ -2570,13 +2570,10 @@ private fun MCServerOneHome(
                             },
                             enabled = selectedDeleteIds.isNotEmpty() && !isCheckingDirectory
                         ) { androidx.compose.material3.Icon(Icons.Filled.Backup, contentDescription = tr(R.string.ib_quick_backup)) }
-                        androidx.compose.material3.IconButton(
+                        CircleIconButton(
                             onClick = { showBatchDeleteDialog = true },
                             enabled = selectedDeleteIds.isNotEmpty(),
-                            colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error,
-                                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            )
+                            contentColor = MaterialTheme.colorScheme.error
                         ) { androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = tr(R.string.main_activity_176)) }
                     }
                 }
@@ -5090,5 +5087,25 @@ private fun SettingsItem(
                 modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+
+/** A 40dp round icon button: the ripple is always a circle, so equal spacing between buttons looks equal. */
+@Composable
+private fun CircleIconButton(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    content: @Composable () -> Unit
+) {
+    Box(
+        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides (if (enabled) contentColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+        ) { content() }
     }
 }

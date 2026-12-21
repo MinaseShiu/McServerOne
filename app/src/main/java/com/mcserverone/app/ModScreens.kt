@@ -162,7 +162,8 @@ internal fun ModManagerScreen(
         }
     }
 
-    LaunchedEffect(source, submittedQuery, mcVersion, tab, category) {
+    var sourceModeKey by remember { mutableStateOf(0) }
+    LaunchedEffect(source, submittedQuery, mcVersion, tab, category, sourceModeKey) {
         if (tab == "browse" && opened == null) runSearch(0)
     }
 
@@ -249,7 +250,12 @@ internal fun ModManagerScreen(
             listOf("auto" to tr(R.string.mod_screens_017), "mirror" to tr(R.string.mod_screens_018), "official" to tr(R.string.mod_screens_019)).forEach { (id, label) ->
                 androidx.compose.material3.FilterChip(
                     selected = modMode == id,
-                    onClick = { modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs) },
+                    onClick = {
+                        if (modMode != id) {
+                            modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs)
+                            sourceModeKey++
+                        }
+                    },
                     label = { Text(label) }
                 )
             }

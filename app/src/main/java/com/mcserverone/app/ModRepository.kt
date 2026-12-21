@@ -328,6 +328,17 @@ internal class ModRepository(private val curseForgeKey: String) {
         val source = main.source
         val seen = HashSet<String>(installedKeys)
         seen.add(modKey(source, main.projectId))
+        fun norm(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
+        // Mods can be installed by hand or from the other source, so also match by file name / title.
+        val installedFiles = serverDir?.let { d -> File(d, "mods").listFiles()?.map { it.name.lowercase().removeSuffix(".disabled") } }.orEmpty()
+        val installedNorm = installedFiles.map { norm(it) }
+        val recordTitles = serverDir?.let { d -> readInstalledMods(d).map { norm(it.title) } }.orEmpty().filter { it.isNotEmpty() }.toSet()
+        fun alreadyHave(title: String?, fileName: String): Boolean {
+            if (installedFiles.contains(fileName.lowercase())) return true
+            val t = title?.let { norm(it) }.orEmpty()
+            if (t.length < 3) return false
+            return t in recordTitles || installedNorm.any { it.startsWith(t) }
+        }
         val required = mutableListOf<ModPlanEntry>()
         val optional = mutableListOf<ModPlanEntry>()
         val warnings = mutableListOf<String>()
@@ -345,7 +356,10 @@ internal class ModRepository(private val curseForgeKey: String) {
                     DepKind.REQUIRED -> if (seen.add(key)) {
                         val info = projectInfo(source, depId)
                         val rec = recommended(versionsFor(source, depId, mcVersion, loaders))
-                        if (rec == null) warnings.add(tr(R.string.mod_repository_024, info?.title ?: depId, mcVersion))
+                        if (rec != null && alreadyHave(info?.title, rec.fileName)) {
+                            // present already: do not offer it again, but still check its own dependencies
+                            if (depth < 3) queue.add(rec to depth + 1)
+                        } else if (rec == null) warnings.add(tr(R.string.mod_repository_024, info?.title ?: depId, mcVersion))
                         else {
                             required.add(ModPlanEntry(info, rec))
                             if (depth < 3) queue.add(rec to depth + 1)
@@ -358,7 +372,7 @@ internal class ModRepository(private val curseForgeKey: String) {
         // Most Fabric mods need Fabric API but many do not declare it, so add it when it is not installed yet.
         if (loaders.any { it.equals("fabric", ignoreCase = true) } && !main.fileName.lowercase().startsWith("fabric-api")) {
             val apiId = if (source == ModSource.MODRINTH) "P7dR8mSH" else "306612"
-            val hasFile = serverDir?.let { d -> File(d, "mods").listFiles()?.any { it.name.lowercase().startsWith("fabric-api") } } ?: false
+            val hasFile = installedNorm.any { it.startsWith("fabricapi") } || recordTitles.any { it.startsWith("fabricapi") }
             if (main.projectId != apiId && !hasFile && seen.add(modKey(source, apiId))) {
                 val rec = try { recommended(versionsFor(source, apiId, mcVersion, loaders)) } catch (_: Exception) { null }
                 if (rec != null) required.add(ModPlanEntry(projectInfo(source, apiId), rec))
@@ -370,7 +384,9 @@ internal class ModRepository(private val curseForgeKey: String) {
             val depId = dependencyProjectId(source, dep) ?: continue
             if (!seen.add(modKey(source, depId))) continue
             val rec = recommended(versionsFor(source, depId, mcVersion, loaders)) ?: continue
-            optional.add(ModPlanEntry(projectInfo(source, depId), rec))
+            val info = projectInfo(source, depId)
+            if (alreadyHave(info?.title, rec.fileName)) continue
+            optional.add(ModPlanEntry(info, rec))
         }
         return ModPlan(main, required, optional, warnings)
     }
