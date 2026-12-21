@@ -46,7 +46,9 @@ internal fun resolveServerDirectory(
     if (!selectedRoot.toPath().startsWith(externalRoot.toPath())) {
         throw IOException(tr(R.string.server_path_resolver_003))
     }
-    val serverDirectory = File(selectedRoot, "$SERVER_APP_DIRECTORY_NAME/servers/$folderName").canonicalFile
+    val appDirectoryName = findServerAppDirectory(DocumentFile.fromTreeUri(context, treeUri))?.name
+        ?: SERVER_APP_DIRECTORY_NAME
+    val serverDirectory = File(selectedRoot, "$appDirectoryName/servers/$folderName").canonicalFile
     if (!serverDirectory.toPath().startsWith(selectedRoot.toPath())) {
         throw IOException(tr(R.string.server_path_resolver_004))
     }
