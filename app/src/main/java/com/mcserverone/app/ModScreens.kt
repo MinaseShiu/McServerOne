@@ -345,7 +345,7 @@ internal fun ModManagerScreen(
                     onDismissRequest = { categorySheet = false },
                     modifier = Modifier.width(with(density) { categoryAnchorWidthPx.toDp() }).heightIn(max = categoryMenuMaxHeight)
                 ) {
-                    listOf<ModCategory?>(null) + categories.forEach { option ->
+                    (listOf<ModCategory?>(null) + categories).forEach { option ->
                         DropdownMenuItem(
                             text = { Text(option?.label ?: tr(R.string.mod_screens_021), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             onClick = {
