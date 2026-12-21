@@ -681,34 +681,11 @@ private fun MCServerOneHome(
     LaunchedEffect(selectedTreeUri, instanceIds) {
         val tree = selectedTreeUri
         if (tree != null) {
-            // Prevent the periodic folder reconciler from observing a directory halfway through
-            // its one-time migration and mistakenly treating the instance as deleted.
-            // Only the one-time folder migration needs the "checking" lock. The orphan-installer sweep below walks every
-            // server folder through SAF (slow, one query per entry) and must not keep the Start button disabled.
-            val needsMigration = instanceIds.any { (preferences.getString("instance_folder_$it", it) ?: it) != it }
+            // Physical instance folder names are user/storage controlled. Never force-rename them
+            // back to the internal server-xxx ID when the app resumes.
+            val needsMigration = false
             if (needsMigration) isCheckingDirectory = true
             try {
-            // Older releases used the display name as the physical folder name. Migrate known
-            // instances to their stable ASCII instance IDs before scanning or launching them.
-            // Never rename a directory while a server process may still be using it.
-            if (!ServerRuntimeState.running && !ServerRuntimeState.starting) {
-                val migrationErrors = withContext(Dispatchers.IO) {
-                    instanceIds.mapNotNull { id ->
-                        val oldFolder = preferences.getString("instance_folder_$id", id) ?: id
-                        if (oldFolder == id) null else try {
-                            renameServerInstance(context, tree, id, oldFolder, id)
-                            preferences.edit().putString("instance_folder_$id", id).apply()
-                            null
-                        } catch (error: Exception) {
-                            tr(R.string.instance_migrate_failed_item, id, error.message ?: tr(R.string.instance_migrate_failed_default))
-                        }
-                    }
-                }
-                if (migrationErrors.isNotEmpty()) {
-                    status = tr(R.string.main_activity_021) + migrationErrors.joinToString(tr(R.string.main_activity_022))
-                    AppSnackbar.show(status)
-                }
-            }
             // Backfill display names for instances created by older app versions. Their names
             // may still exist in preferences, so persist them before a reinstall can erase them.
             withContext(Dispatchers.IO) {
@@ -833,14 +810,21 @@ private fun MCServerOneHome(
                     ?.isAtLeast(Lifecycle.State.STARTED) ?: true
                 if (isForeground && !isCheckingDirectory && !isDownloading) {
                     try {
-                        val actualFolders = withContext(Dispatchers.IO) {
+                        val folderSnapshot = withContext(Dispatchers.IO) {
                             val root = DocumentFile.fromTreeUri(context, tree)
                                 ?: return@withContext null
                             val servers = findServerAppDirectory(root)?.findFile("servers")
                                 ?: return@withContext null
-                            servers.listFiles().filter { it.isDirectory }
-                                .mapNotNull { it.name }.toSet()
+                            val folders = servers.listFiles().filter { it.isDirectory }
+                            val names = folders.mapNotNull { it.name }.toSet()
+                            val idsByFolder = folders.mapNotNull { folder ->
+                                val folderName = folder.name ?: return@mapNotNull null
+                                val storedId = readInstanceId(context, folder)
+                                storedId?.let { it to folderName }
+                            }.toMap()
+                            names to idsByFolder
                         }
+                        val actualFolders = folderSnapshot?.first
                         if (actualFolders == null && isRestoringStorage) {
                             isRestoringStorage = false
                             isReady = true
@@ -851,7 +835,12 @@ private fun MCServerOneHome(
                                 currentIds = instanceIds,
                                 selectedId = selectedInstanceId.takeIf { it.isNotBlank() },
                                 actualFolders = actualFolders
-                            ) { id -> preferences.getString("instance_folder_$id", id) ?: id }
+                            ) { id ->
+                                val savedFolder = preferences.getString("instance_folder_$id", id) ?: id
+                                savedFolder.takeIf { it in actualFolders }
+                                    ?: folderSnapshot.second[id]
+                                    ?: savedFolder
+                            }
 
                             clearFavoriteInstances(sync.removedIds)
                             sync.removedIds.forEach { id ->
@@ -4655,6 +4644,15 @@ private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: Str
     writeTextFile(context, serverFolder, "server.properties",
         "motd=MC Server One\nserver-port=25565\nmax-players=20\nonline-mode=true\n")
     writeInstanceDisplayName(context, serverFolder, instanceId, displayName)
+}
+
+private fun readInstanceId(context: Context, serverFolder: DocumentFile): String? {
+    val file = serverFolder.findFile("server-info.json") ?: return null
+    return runCatching {
+        context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use {
+            JSONObject(it.readText()).optString("instanceId").trim().takeIf(String::isNotEmpty)
+        }
+    }.getOrNull()
 }
 
 private fun readInstanceDisplayName(context: Context, serverFolder: DocumentFile): String? {
