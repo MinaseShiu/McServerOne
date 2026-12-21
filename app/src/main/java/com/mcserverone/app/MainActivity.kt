@@ -287,9 +287,12 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
+                  val rootFocus = LocalFocusManager.current
                   androidx.compose.foundation.layout.Box(
                     Modifier.fillMaxSize()
                         .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        // App-wide: tapping any blank area drops the text-field focus (cursor + keyboard).
+                        .pointerInput(Unit) { detectTapGestures { rootFocus.clearFocus(force = true) } }
                   ) {
                     MCServerOneHome(
                         themeMode = themeMode,
