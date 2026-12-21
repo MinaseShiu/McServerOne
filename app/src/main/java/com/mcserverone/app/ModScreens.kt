@@ -249,7 +249,7 @@ internal fun ModManagerScreen(
         repo.downloadMode = DownloadSources.effective(modMode, modPrefs)
         val modModes = listOf("auto" to tr(R.string.mod_screens_017), "mirror" to tr(R.string.mod_screens_018), "official" to tr(R.string.mod_screens_019))
         var modModeMenu by remember { mutableStateOf(false) }
-        Box(Modifier.fillMaxWidth()) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
             Surface(
                 modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { modModeMenu = true },
                 shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant
