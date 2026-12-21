@@ -64,6 +64,7 @@ internal fun runLoaderInstaller(
         "-Djava.io.tmpdir=${temp.absolutePath}",
         "-Duser.home=${home.absolutePath}",
         "-Djava.awt.headless=true",
+        *UTF8_JVM_FLAGS,
         "-jar", installerName,
         "--installServer"
     ).directory(directory).redirectErrorStream(true)
@@ -129,6 +130,7 @@ internal fun runQuiltInstaller(
         "-Djava.io.tmpdir=${temp.absolutePath}",
         "-Duser.home=${home.absolutePath}",
         "-Djava.awt.headless=true",
+        *UTF8_JVM_FLAGS,
         "-jar", installerName,
         "install", "server", minecraftVersion, loaderVersion,
         "--download-server", "--install-dir=."

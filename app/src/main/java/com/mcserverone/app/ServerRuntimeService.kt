@@ -517,6 +517,7 @@ class ServerRuntimeService : Service() {
                 add("-Djava.io.tmpdir=${temp.absolutePath}")
                 add("-Duser.home=${home.absolutePath}")
                 add("-Djava.awt.headless=true")
+                addAll(UTF8_JVM_FLAGS)
                 // Forge 1.12–1.16 在世界与模组不一致时会要求在控制台输入 /fml confirm。启动前已自动备份世界时，
                 // 直接自动确认，省去手动输入（数据有备份可回滚）。
                 if (!jarName.startsWith("@") && startCfg != null && startCfg.enabled && startCfg.onStart &&

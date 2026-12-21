@@ -5,6 +5,13 @@ import java.io.File
 import java.io.IOException
 
 /** Environment shared by every Java process the app starts (server and Forge/NeoForge installers). */
+/**
+ * Android's C locale makes the JVM decode file paths as ASCII, so a folder with Chinese characters turns into
+ * "????" and Forge/NeoForge (which resolve every library from @unix_args.txt) cannot find their files.
+ * Force UTF-8 for file names and console output, like the client launchers do.
+ */
+internal val UTF8_JVM_FLAGS = arrayOf("-Dfile.encoding=UTF-8", "-Dsun.jnu.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
+
 internal fun configureJavaEnvironment(
     context: Context,
     env: MutableMap<String, String>,
@@ -17,6 +24,8 @@ internal fun configureJavaEnvironment(
     env["JAVA_HOME"] = runtime.absolutePath
     env["HOME"] = home.absolutePath
     env["TMPDIR"] = temp.absolutePath
+    env["LANG"] = "C.UTF-8"
+    env["LC_ALL"] = "C.UTF-8"
     val libraryPath = runtime.walkTopDown().maxDepth(4)
         .filter { directory ->
             directory.isDirectory && directory.listFiles()?.any { file ->
