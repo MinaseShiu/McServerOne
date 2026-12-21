@@ -17,7 +17,7 @@ import java.util.zip.ZipOutputStream
 
 /**
  * 实例备份：把整个服务器实例目录（世界、模组/插件、配置，可选核心与日志）打成一个 zip。
- * 备份文件放在 `MC Server One/instance-backups/<实例文件夹>/`，不在实例目录里，这样删除实例不会连备份一起删掉。
+ * 备份文件放在 `MCServerOne/instance-backups/<实例文件夹>/`，不在实例目录里，这样删除实例不会连备份一起删掉。
  */
 internal data class InstanceBackupOptions(val includeCore: Boolean = false, val includeLogs: Boolean = false)
 
