@@ -186,9 +186,8 @@ internal fun ModManagerScreen(
         return
     }
 
-    var pageBottomPx by remember { mutableStateOf(0f) }
     Column(
-        Modifier.fillMaxSize().onGloballyPositioned { pageBottomPx = it.boundsInWindow().bottom },
+        Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Card(
@@ -325,44 +324,6 @@ internal fun ModManagerScreen(
                     Text(category?.label ?: tr(R.string.mod_screens_021), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = tr(R.string.mod_screens_022))
                 }
-                if (categorySheet) {
-                    // Own popup: right edge on the button, top edge on the button's bottom, never taller than the space above the navigation bar.
-                    val density = androidx.compose.ui.platform.LocalDensity.current
-                    var buttonBottomPx by remember { mutableStateOf(0f) }
-                    androidx.compose.ui.window.Popup(
-                        popupPositionProvider = object : androidx.compose.ui.window.PopupPositionProvider {
-                            override fun calculatePosition(
-                                anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
-                                layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize
-                            ): androidx.compose.ui.unit.IntOffset {
-                                buttonBottomPx = anchorBounds.bottom.toFloat()
-                                return androidx.compose.ui.unit.IntOffset(anchorBounds.right - popupContentSize.width, anchorBounds.bottom)
-                            }
-                        },
-                        onDismissRequest = { categorySheet = false },
-                        properties = androidx.compose.ui.window.PopupProperties(focusable = true)
-                    ) {
-                        val maxH = with(density) { (pageBottomPx - buttonBottomPx).coerceAtLeast(160f).toDp() }
-                        Surface(
-                            modifier = Modifier.width(200.dp).heightIn(max = maxH - 4.dp),
-                            shape = MaterialTheme.shapes.medium, tonalElevation = 6.dp, shadowElevation = 8.dp,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
-                                (listOf<ModCategory?>(null) + categories).forEach { option ->
-                                    Text(
-                                        option?.label ?: tr(R.string.mod_screens_021),
-                                        fontWeight = if (category?.id == option?.id) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (category?.id == option?.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.fillMaxWidth().clickable { category = option; categorySheet = false }
-                                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
         AnimatedContent(
@@ -418,6 +379,24 @@ internal fun ModManagerScreen(
                             loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
                             results.isEmpty() && searchError == null -> Text(tr(R.string.mod_screens_025, core, mcVersion), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                         }
+                    }
+                }
+            }
+        }
+
+        if (categorySheet) {
+            BottomSelectionSheet(
+                title = tr(R.string.mod_screens_022),
+                subtitle = tr(R.string.mod_screens_026),
+                onDismiss = { categorySheet = false }
+            ) {
+                items(
+                    listOf<ModCategory?>(null) + categories,
+                    key = { it?.id ?: "__all_categories__" }
+                ) { option ->
+                    SelectionOptionRow(option?.label ?: tr(R.string.mod_screens_021), category?.id == option?.id) {
+                        category = option
+                        categorySheet = false
                     }
                 }
             }
