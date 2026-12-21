@@ -258,12 +258,11 @@ internal fun ModManagerScreen(
         var modModeMenu by remember { mutableStateOf(false) }
         androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
             Surface(
-                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { modModeMenu = true },
-                // Fixed light grey, independent of the theme.
-                shape = MaterialTheme.shapes.medium, color = Color(0xFFBDBDC2), contentColor = Color(0xFF1C1C1E)
+                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable { modModeMenu = true },
+                shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = Color(0xFF3A3A3D), maxLines = 1, softWrap = false)
+                    Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                     Spacer(Modifier.weight(1f))
                     Text(modModes.firstOrNull { it.first == modMode }?.second.orEmpty(), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
@@ -273,7 +272,7 @@ internal fun ModManagerScreen(
         run {
             BottomSelectionSheet(visible = modModeMenu, title = tr(R.string.mod_screens_016), subtitle = null, onDismiss = { modModeMenu = false }) {
                 items(modModes, key = { it.first }) { (id, label) ->
-                    SelectionOptionRow(label, modMode == id, fixedGrey = true) {
+                    SelectionOptionRow(label, modMode == id) {
                         modModeMenu = false
                         if (modMode != id) {
                             modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs)
