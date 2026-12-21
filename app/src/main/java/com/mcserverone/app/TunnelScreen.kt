@@ -44,6 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -587,7 +589,11 @@ internal fun TunnelScreen(
         },
         label = "tunnelPage"
     ) { p ->
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val tunnelFocus = androidx.compose.ui.platform.LocalFocusManager.current
+        Column(
+            Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { tunnelFocus.clearFocus(force = true) } },
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             when (p) {
                 TunnelPage.Main -> MainPage()
                 TunnelPage.Provider -> ProviderPage()

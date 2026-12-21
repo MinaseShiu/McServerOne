@@ -1401,4 +1401,5 @@
     <string name="notif_perm_text">The notification shows the server\'s status (CPU, memory, players, uptime) and alerts you when the server stops unexpectedly. The system will now ask whether to allow notifications.</string>
     <string name="notif_perm_allow">Continue</string>
     <string name="notif_perm_later">Not now</string>
+    <string name="launch_locked_hint">Stop the server before changing launch settings</string>
 </resources>

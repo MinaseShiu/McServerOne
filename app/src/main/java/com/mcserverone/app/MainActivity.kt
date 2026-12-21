@@ -2290,19 +2290,21 @@ private fun MCServerOneHome(
                 }
             }
             if (detailHasJar) {
+            val launchLocked = ServerRuntimeState.activeInstanceId == configInstanceId &&
+                (ServerRuntimeState.running || ServerRuntimeState.starting || ServerRuntimeState.stopping || ServerRuntimeState.process?.isAlive == true)
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(16.dp).graphicsLayer { alpha = if (launchLocked) 0.5f else 1f }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                             androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.padding(9.dp), tint = MaterialTheme.colorScheme.primary)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(tr(R.string.main_activity_136), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(tr(R.string.main_activity_137), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(if (launchLocked) tr(R.string.launch_locked_hint) else tr(R.string.main_activity_137), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Surface(
-                        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(enabled = detailHasJar) { selectionSheet = "java" },
+                        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(enabled = detailHasJar && !launchLocked) { selectionSheet = "java" },
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
@@ -2338,6 +2340,7 @@ private fun MCServerOneHome(
                             Text(tr(R.string.main_activity_145).format(xmxNow, xmxNow / 1024f), fontWeight = FontWeight.SemiBold)
                         }
                         androidx.compose.material3.Slider(
+                            enabled = !launchLocked,
                             value = xmxNow.coerceIn(512, maxSliderMb).toFloat(),
                             onValueChange = { configuredXmx = ((it / 256f).roundToInt() * 256).toString() },
                             onValueChangeFinished = { persistMemory() },
@@ -2361,6 +2364,7 @@ private fun MCServerOneHome(
                     androidx.compose.animation.AnimatedVisibility(visible = launchAdvanced) {
                         Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
+                                enabled = !launchLocked,
                                 value = configuredXms,
                                 onValueChange = { raw ->
                                     val digits = raw.filter { it.isDigit() }.take(6)
@@ -2377,8 +2381,8 @@ private fun MCServerOneHome(
                             } else if (xmsValue > xmxNow) {
                                 Text(tr(R.string.main_activity_150), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
-                            OutlinedTextField(value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text(tr(R.string.main_activity_151)) }, placeholder = { Text(tr(R.string.main_activity_152)) }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
-                            OutlinedTextField(value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text(tr(R.string.main_activity_153)) }, placeholder = { Text(tr(R.string.main_activity_154)) }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                            OutlinedTextField(enabled = !launchLocked, value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text(tr(R.string.main_activity_151)) }, placeholder = { Text(tr(R.string.main_activity_152)) }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                            OutlinedTextField(enabled = !launchLocked, value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text(tr(R.string.main_activity_153)) }, placeholder = { Text(tr(R.string.main_activity_154)) }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
                             Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
                                 Text(tr(R.string.main_activity_155, configuredXms, configuredXmx), modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -2386,7 +2390,7 @@ private fun MCServerOneHome(
                                 configuredJavaMajor = recommendedJavaMajor(versionFor(configInstanceId))
                                 configuredXms = DEFAULT_XMS_MB.toString(); configuredXmx = DEFAULT_XMX_MB.toString(); configuredJvmArgs = ""; configuredServerArgs = "nogui"
                                 preferences.edit().remove("java_user_set_$configInstanceId").putInt("java_major_$configInstanceId", configuredJavaMajor).putString("jvm_xms_$configInstanceId", configuredXms).putString("jvm_xmx_$configInstanceId", configuredXmx).putString("jvm_args_$configInstanceId", "").putString("server_args_$configInstanceId", "nogui").apply()
-                            }, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.main_activity_156)) }
+                            }, enabled = !launchLocked, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.main_activity_156)) }
                         }
                     }
                     }

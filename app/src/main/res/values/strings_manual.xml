@@ -129,4 +129,5 @@
     <string name="notif_perm_text">通知栏会显示服务器的运行状态（CPU、内存、在线玩家、运行时间），并在服务器异常停止时提醒你。接下来系统会询问是否允许通知。</string>
     <string name="notif_perm_allow">继续</string>
     <string name="notif_perm_later">暂不</string>
+    <string name="launch_locked_hint">服务器运行中，需先停止才能修改启动设置</string>
 </resources>
