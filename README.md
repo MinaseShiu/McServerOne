@@ -92,6 +92,14 @@ MSO 直接把 JVM 作为子进程运行，没有虚拟机或容器层。
 - 构建记录：[GitHub Actions](https://github.com/MinaseShiu/McServerOne/actions)（CI 产物仅用于测试）。
 - 问题请到 [Issues](https://github.com/MinaseShiu/McServerOne/issues) 反馈，并附：应用版本和构建号、Android 版本、核心名称和版本、Java 版本、操作步骤、相关日志（提交前请去掉路径、地址、密钥等敏感内容）。
 
+## 许可证
+
+MC Server One（MSO）项目自身代码采用 **GNU General Public License v3.0（GPL-3.0-only）** 授权。完整许可证条款见仓库根目录的 [LICENSE](LICENSE)。
+
+GPL-3.0 是强互惠自由软件许可证：允许个人和组织使用、修改、复制和分发软件，也允许商业使用或收费分发；分发受 GPL 覆盖的修改版本或衍生作品时，必须遵守 GPL-3.0 的对应源码提供、许可证和版权声明等要求。仅在本地修改和使用、没有向他人传递作品时，通常不触发分发源码义务。
+
+本许可证仅适用于 MSO 项目自身受版权保护的部分。第三方库、运行环境、服务端核心及其他随附组件仍分别适用其各自的许可证和条款，请在使用或再分发时单独核对。
+
 ## 免责声明
 
 Minecraft 及相关名称、核心和加载器的商标与知识产权归各自权利人所有。MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。请遵守 Minecraft 最终用户许可协议及各核心、模组和插件的许可条款。
