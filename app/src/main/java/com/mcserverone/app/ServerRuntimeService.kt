@@ -536,6 +536,14 @@ class ServerRuntimeService : Service() {
                 addAll(serverArgs)
             }
             ServerRuntimeState.append(tr(R.string.server_runtime_service_027) + command.joinToString(" "))
+            // Diagnostic for non-ASCII server folders: show which encodings this JVM really ends up with.
+            if (working.absolutePath.any { it.code > 127 }) runCatching {
+                val probe = ProcessBuilder(java.absolutePath, *UTF8_JVM_FLAGS, "-XshowSettings:properties", "-version").redirectErrorStream(true)
+                configureJavaEnvironment(this, probe.environment(), runtime, home, temp, isJava8) { }
+                val out = probe.start().inputStream.bufferedReader(Charsets.UTF_8).readText()
+                val lines = out.lines().map { it.trim() }.filter { it.startsWith("sun.jnu.encoding") || it.startsWith("file.encoding") || it.startsWith("native.encoding") || it.startsWith("user.language") }
+                ServerRuntimeState.append("[MC Server One] JVM encoding: " + lines.joinToString("; "))
+            }
             if (autoConfirmFml) ServerRuntimeState.append(tr(R.string.fml_auto_confirm))
             // Helps diagnose "missing dependency" crashes: show exactly which mods the process will see.
             runCatching {
