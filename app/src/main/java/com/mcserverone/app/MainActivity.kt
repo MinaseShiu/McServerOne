@@ -838,7 +838,7 @@ private fun MCServerOneHome(
                             ) { id ->
                                 val savedFolder = preferences.getString("instance_folder_$id", id) ?: id
                                 savedFolder.takeIf { it in actualFolders }
-                                    ?: folderSnapshot.second[id]
+                                    ?: folderSnapshot?.second?.get(id)
                                     ?: savedFolder
                             }
 
