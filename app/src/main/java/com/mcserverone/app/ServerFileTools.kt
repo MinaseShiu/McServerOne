@@ -76,7 +76,7 @@ internal fun isServerInstanceLocked(instanceId: String): Boolean =
 
 internal fun locateInstanceFolder(context: Context, treeUri: Uri, folderName: String): DocumentFile {
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException(tr(R.string.server_file_tools_001))
-    val app = root.findFile("MC Server One") ?: throw IOException(tr(R.string.server_file_tools_002))
+    val app = findServerAppDirectory(root) ?: throw IOException(tr(R.string.server_file_tools_002))
     val servers = app.findFile("servers") ?: throw IOException(tr(R.string.server_file_tools_003))
     return servers.findFile(folderName)?.takeIf { it.isDirectory }
         ?: throw IOException(tr(R.string.server_file_tools_004, folderName))
