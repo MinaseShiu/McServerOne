@@ -1,3 +1,5 @@
+[简体中文](README.md) | [English](README_EN.md)
+
 # MC Server One
 
 **MC Server One（MSO）** 是面向 Android ARM64 手机和平板的 Minecraft Java 版服务端管理器：在手机上创建、启动和管理服务器，不需要 Termux 或 PRoot。
