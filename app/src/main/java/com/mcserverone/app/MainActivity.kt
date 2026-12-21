@@ -1801,10 +1801,11 @@ private fun MCServerOneHome(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-            if (isDownloading) {
+            // Only for the server selected on the home page, and only while that one is installing.
+            if (selectedInstanceId in downloads) {
                 // Fixed height, one line per text and no installer log lines: nothing here changes size.
-                val names = downloads.keys.sorted().joinToString(tr(R.string.main_activity_078)) { preferences.getString("instance_name_$it", it) ?: it }
-                val values = downloads.values.map { it.progress }
+                val names = preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
+                val values = listOfNotNull(downloads[selectedInstanceId]?.progress)
                 val determinate = values.isNotEmpty() && values.all { it >= 0f }
                 Card(
                     modifier = Modifier.fillMaxWidth().height(84.dp),
@@ -1812,7 +1813,7 @@ private fun MCServerOneHome(
                 ) {
                     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.Center) {
                         Text(
-                            tr(R.string.main_activity_079, downloads.size, names),
+                            tr(R.string.main_activity_079, 1, names),
                             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer,
                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
