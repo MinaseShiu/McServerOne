@@ -734,12 +734,13 @@ internal fun AdvancedServerSettingsScreen(
         }
     }
 
-    if (showDifficultySelector) {
+    run {
         val choices = listOf("peaceful" to tr(R.string.server_file_tools_177), "easy" to tr(R.string.server_file_tools_178), "normal" to tr(R.string.server_file_tools_179), "hard" to tr(R.string.server_file_tools_180))
         val currentDifficulty = draft.lineSequence()
             .firstOrNull { it.substringBefore('=').trim().equals("difficulty", true) }
             ?.substringAfter('=')?.trim()?.substringBefore(" #")?.trim().orEmpty()
         BottomSelectionSheet(
+            visible = showDifficultySelector,
             title = tr(R.string.server_file_tools_188),
             subtitle = tr(R.string.server_file_tools_189),
             onDismiss = { showDifficultySelector = false }

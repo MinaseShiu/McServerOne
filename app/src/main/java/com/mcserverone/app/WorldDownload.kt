@@ -406,8 +406,9 @@ internal fun WorldDownloadScreen(
                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = tr(R.string.world_download_029))
                 }
             }
-            if (categorySheet) {
+            run {
                 BottomSelectionSheet(
+                    visible = categorySheet,
                     title = tr(R.string.world_download_029),
                     subtitle = tr(R.string.world_download_030),
                     onDismiss = { categorySheet = false }
