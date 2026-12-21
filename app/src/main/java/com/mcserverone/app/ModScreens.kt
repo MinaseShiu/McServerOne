@@ -273,7 +273,7 @@ internal fun ModManagerScreen(
         run {
             BottomSelectionSheet(visible = modModeMenu, title = tr(R.string.mod_screens_016), subtitle = null, onDismiss = { modModeMenu = false }) {
                 items(modModes, key = { it.first }) { (id, label) ->
-                    SelectionOptionRow(label, modMode == id, fixedGrey = true) {
+                    SelectionOptionRow(label, modMode == id) {
                         modModeMenu = false
                         if (modMode != id) {
                             modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs)
