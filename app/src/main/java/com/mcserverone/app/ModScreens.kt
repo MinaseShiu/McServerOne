@@ -247,19 +247,33 @@ internal fun ModManagerScreen(
         var modMode by remember { mutableStateOf(DownloadSources.normalize(modPrefs.getString("mod_source", "auto"))) }
         // 自动 follows the global choice from Settings; 官方/镜像 here wins over it.
         repo.downloadMode = DownloadSources.effective(modMode, modPrefs)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-            listOf("auto" to tr(R.string.mod_screens_017), "mirror" to tr(R.string.mod_screens_018), "official" to tr(R.string.mod_screens_019)).forEach { (id, label) ->
-                androidx.compose.material3.FilterChip(
-                    selected = modMode == id,
-                    onClick = {
-                        if (modMode != id) {
-                            modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs)
-                            sourceModeKey++
+        val modModes = listOf("auto" to tr(R.string.mod_screens_017), "mirror" to tr(R.string.mod_screens_018), "official" to tr(R.string.mod_screens_019))
+        var modModeMenu by remember { mutableStateOf(false) }
+        Box(Modifier.fillMaxWidth()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { modModeMenu = true },
+                shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    Spacer(Modifier.weight(1f))
+                    Text(modModes.firstOrNull { it.first == modMode }?.second.orEmpty(), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
+            }
+            androidx.compose.material3.DropdownMenu(expanded = modModeMenu, onDismissRequest = { modModeMenu = false }) {
+                modModes.forEach { (id, label) ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(label, fontWeight = if (modMode == id) FontWeight.SemiBold else FontWeight.Normal) },
+                        onClick = {
+                            modModeMenu = false
+                            if (modMode != id) {
+                                modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs)
+                                sourceModeKey++
+                            }
                         }
-                    },
-                    label = { Text(label, maxLines = 1, softWrap = false) }
-                )
+                    )
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
