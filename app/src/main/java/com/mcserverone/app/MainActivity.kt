@@ -848,14 +848,18 @@ private fun MCServerOneHome(
                                 preferences.edit().remove("instance_name_$id")
                                     .remove("instance_folder_$id").apply()
                             }
-                            sync.instances.filter { it.id in sync.addedIds }.forEach { item ->
-                                val recoveredName = withContext(Dispatchers.IO) {
-                                    val root = DocumentFile.fromTreeUri(context, tree)
-                                    val folder = findServerAppDirectory(root)?.findFile("servers")?.findFile(item.folderName)
-                                    folder?.let { readInstanceDisplayName(context, it) }
-                                } ?: item.folderName
-                                preferences.edit().putString("instance_folder_${item.id}", item.folderName)
-                                    .putString("instance_name_${item.id}", recoveredName).apply()
+                            sync.instances.forEach { item ->
+                                val editor = preferences.edit()
+                                    .putString("instance_folder_${item.id}", item.folderName)
+                                if (item.id in sync.addedIds) {
+                                    val recoveredName = withContext(Dispatchers.IO) {
+                                        val root = DocumentFile.fromTreeUri(context, tree)
+                                        val folder = findServerAppDirectory(root)?.findFile("servers")?.findFile(item.folderName)
+                                        folder?.let { readInstanceDisplayName(context, it) }
+                                    } ?: item.folderName
+                                    editor.putString("instance_name_${item.id}", recoveredName)
+                                }
+                                editor.apply()
                             }
 
                             val updatedIds = sync.instances.map { it.id }
