@@ -713,7 +713,7 @@ private fun MCServerOneHome(
             // may still exist in preferences, so persist them before a reinstall can erase them.
             withContext(Dispatchers.IO) {
                 val root = DocumentFile.fromTreeUri(context, tree)
-                val servers = root?.findFile("MC Server One")?.findFile("servers")
+                val servers = findServerAppDirectory(root)?.findFile("servers")
                 instanceIds.forEach { id ->
                     runCatching {
                         val folderName = preferences.getString("instance_folder_$id", id) ?: id
@@ -743,7 +743,7 @@ private fun MCServerOneHome(
                             // the folder, otherwise a half-written JAR is mistaken for an installed core.
                             if (downloads.isEmpty()) runCatching { recoverInterruptedCoreInstall(context, tree, id, folder) }
                             val root = DocumentFile.fromTreeUri(context, tree)
-                            val server = root?.findFile("MC Server One")?.findFile("servers")?.findFile(folder)
+                            val server = findServerAppDirectory(root)?.findFile("servers")?.findFile(folder)
                             val jarNames = server?.listFiles()?.filter { it.isFile && it.name?.endsWith(".jar", true) == true && it.name?.contains("installer", true) != true }?.mapNotNull { it.name }.orEmpty()
                             val info = server?.findFile("server-info.json")?.let { file ->
                                 context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { JSONObject(it.readText()) }
@@ -836,7 +836,7 @@ private fun MCServerOneHome(
                         val actualFolders = withContext(Dispatchers.IO) {
                             val root = DocumentFile.fromTreeUri(context, tree)
                                 ?: return@withContext null
-                            val servers = root.findFile("MC Server One")?.findFile("servers")
+                            val servers = findServerAppDirectory(root)?.findFile("servers")
                                 ?: return@withContext null
                             servers.listFiles().filter { it.isDirectory }
                                 .mapNotNull { it.name }.toSet()
@@ -862,7 +862,7 @@ private fun MCServerOneHome(
                             sync.instances.filter { it.id in sync.addedIds }.forEach { item ->
                                 val recoveredName = withContext(Dispatchers.IO) {
                                     val root = DocumentFile.fromTreeUri(context, tree)
-                                    val folder = root?.findFile("MC Server One")?.findFile("servers")?.findFile(item.folderName)
+                                    val folder = findServerAppDirectory(root)?.findFile("servers")?.findFile(item.folderName)
                                     folder?.let { readInstanceDisplayName(context, it) }
                                 } ?: item.folderName
                                 preferences.edit().putString("instance_folder_${item.id}", item.folderName)
@@ -971,7 +971,7 @@ private fun MCServerOneHome(
         } else {
             val folderState = withContext(Dispatchers.IO) {
                 val root = DocumentFile.fromTreeUri(context, tree)
-                val appFolder = root?.findFile("MC Server One")
+                val appFolder = findServerAppDirectory(root)
                 val serversFolder = appFolder?.findFile("servers")
                 val folderName = preferences.getString("instance_folder_$dataInstanceId", dataInstanceId) ?: dataInstanceId
                 val serverFolder = serversFolder?.findFile(folderName)
@@ -1186,7 +1186,7 @@ private fun MCServerOneHome(
                         val restored = withContext(Dispatchers.IO) {
                             val root = DocumentFile.fromTreeUri(context, uri)
                                 ?: throw IOException(tr(R.string.main_activity_044))
-                            val servers = root.findFile("MC Server One")
+                            val servers = findServerAppDirectory(root)
                                 ?.findFile("servers")
                             servers?.listFiles()
                                 ?.filter { it.isDirectory }
@@ -1211,7 +1211,7 @@ private fun MCServerOneHome(
                         sync.instances.filter { it.id in sync.addedIds }.forEach { item ->
                             val recoveredName = withContext(Dispatchers.IO) {
                                 val root = DocumentFile.fromTreeUri(context, uri)
-                                val folder = root?.findFile("MC Server One")?.findFile("servers")?.findFile(item.folderName)
+                                val folder = findServerAppDirectory(root)?.findFile("servers")?.findFile(item.folderName)
                                 folder?.let { readInstanceDisplayName(context, it) }
                             } ?: item.folderName
                             preferences.edit().putString("instance_folder_${item.id}", item.folderName)
@@ -3258,7 +3258,7 @@ private fun MCServerOneHome(
                                             val root = selectedTreeUri?.let { DocumentFile.fromTreeUri(context, it) }
                                                 ?: throw IOException(tr(R.string.main_activity_311))
                                             val folderName = preferences.getString("instance_folder_$targetId", targetId) ?: targetId
-                                            val serverFolder = root.findFile("MC Server One")?.findFile("servers")?.findFile(folderName)
+                                            val serverFolder = findServerAppDirectory(root)?.findFile("servers")?.findFile(folderName)
                                                 ?: throw IOException(tr(R.string.main_activity_312, folderName))
                                             writeInstanceDisplayName(context, serverFolder, targetId, cleanName)
                                         }
@@ -4127,7 +4127,7 @@ private suspend fun downloadSelectedServer(
     val sourceTag = when (source) { "bmclapi" -> tr(R.string.main_activity_404); "custom" -> tr(R.string.main_activity_405); "official" -> tr(R.string.main_activity_406); else -> "" }
     onProgress(0f, tr(R.string.main_activity_407) + info.versionLabel + tr(R.string.main_activity_408) + sourceTag + "……")
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
-    val appFolder = getOrCreateDirectory(root, "MC Server One")
+    val appFolder = getOrCreateServerAppDirectory(root)
     val serversFolder = getOrCreateDirectory(appFolder, "servers")
     val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
     val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
@@ -4231,7 +4231,7 @@ private fun removeInstallerFiles(context: Context, treeUri: Uri, folderName: Str
  */
 private fun cleanupOrphanCoreInstallersOnStartup(context: Context, treeUri: Uri) {
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: return
-    val serversFolder = root.findFile("MC Server One")?.findFile("servers") ?: return
+    val serversFolder = findServerAppDirectory(root)?.findFile("servers") ?: return
     val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
     val knownIds = preferences.getStringSet("instance_ids", emptySet()).orEmpty()
     val folderToId = knownIds.associate { id ->
@@ -4341,7 +4341,7 @@ private fun recoverInterruptedCoreInstall(
     folderName: String
 ) {
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: return
-    val serverFolder = root.findFile("MC Server One")
+    val serverFolder = findServerAppDirectory(root)
         ?.findFile("servers")
         ?.findFile(folderName) ?: return
     val markerFile = serverFolder.findFile(CORE_INSTALL_MARKER)
@@ -4646,7 +4646,7 @@ private suspend fun downloadFileToDocument(
 @Throws(IOException::class)
 private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: String, displayName: String, folderName: String = instanceId) {
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
-    val appFolder = getOrCreateDirectory(root, "MC Server One")
+    val appFolder = getOrCreateServerAppDirectory(root)
     val serversFolder = getOrCreateDirectory(appFolder, "servers")
     val serverFolder = getOrCreateDirectory(serversFolder, folderName)
     listOf("plugins", "mods", "logs", "world", "config").forEach { getOrCreateDirectory(serverFolder, it) }
@@ -4683,7 +4683,7 @@ private fun writeInstanceDisplayName(context: Context, serverFolder: DocumentFil
 
 private fun renameServerInstance(context: Context, treeUri: Uri, instanceId: String, oldFolderName: String, newFolderName: String) {
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
-    val appFolder = root.findFile("MC Server One") ?: throw IOException(tr(R.string.main_activity_432))
+    val appFolder = findServerAppDirectory(root) ?: throw IOException(tr(R.string.main_activity_432))
     val serversFolder = appFolder.findFile("servers") ?: throw IOException(tr(R.string.main_activity_433))
     if (oldFolderName == newFolderName) return
     val oldFolder = serversFolder.findFile(oldFolderName)
@@ -4697,7 +4697,7 @@ private fun renameServerInstance(context: Context, treeUri: Uri, instanceId: Str
 
 private fun deleteServerInstance(context: Context, treeUri: Uri, instanceId: String) {
     val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
-    val appFolder = root.findFile("MC Server One") ?: return
+    val appFolder = findServerAppDirectory(root) ?: return
     val serversFolder = appFolder.findFile("servers") ?: return
     val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
     val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
@@ -4719,6 +4719,9 @@ private fun writeServerInfo(context: Context, parent: DocumentFile, content: Str
         throw IOException(tr(R.string.server_downloaded_but_meta_failed, error.message ?: tr(R.string.common_storage_error)), error)
     }
 }
+
+private fun getOrCreateServerAppDirectory(root: DocumentFile): DocumentFile =
+    findServerAppDirectory(root) ?: getOrCreateDirectory(root, SERVER_APP_DIRECTORY_NAME)
 
 private fun getOrCreateDirectory(parent: DocumentFile, name: String): DocumentFile {
     val existing = parent.findFile(name)
