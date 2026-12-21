@@ -277,8 +277,8 @@
     <string name="mod_screens_054">Delete</string>
     <string name="mod_screens_055">Search installed mods</string>
     <string name="mod_screens_056">Checking…</string>
-    <string name="mod_screens_057">%1$s updatable</string>
-    <string name="mod_screens_058">Check for updates</string>
+    <string name="mod_screens_057">%1$s new</string>
+    <string name="mod_screens_058">Updates</string>
     <string name="mod_screens_059">Select mode</string>
     <string name="mod_screens_060">No mods in the mods directory yet.</string>
     <string name="mod_screens_061">Added manually; can\'t check for updates</string>

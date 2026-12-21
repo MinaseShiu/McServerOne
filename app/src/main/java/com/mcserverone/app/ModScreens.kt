@@ -153,6 +153,8 @@ internal fun ModManagerScreen(
             if (offset == 0) results.clear()
             results.addAll(page.filter { p -> results.none { it.id == p.id } })
             canLoadMore = page.size >= 20
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e // a newer search (source/filter switch) replaced this one; not an error
         } catch (e: Exception) {
             searchError = tr(R.string.mod_search_failed, e.message ?: tr(R.string.common_network_error))
             if (offset == 0) results.clear()
@@ -246,7 +248,7 @@ internal fun ModManagerScreen(
         // 自动 follows the global choice from Settings; 官方/镜像 here wins over it.
         repo.downloadMode = DownloadSources.effective(modMode, modPrefs)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
             listOf("auto" to tr(R.string.mod_screens_017), "mirror" to tr(R.string.mod_screens_018), "official" to tr(R.string.mod_screens_019)).forEach { (id, label) ->
                 androidx.compose.material3.FilterChip(
                     selected = modMode == id,
@@ -256,7 +258,7 @@ internal fun ModManagerScreen(
                             sourceModeKey++
                         }
                     },
-                    label = { Text(label) }
+                    label = { Text(label, maxLines = 1, softWrap = false) }
                 )
             }
         }
@@ -409,6 +411,8 @@ private fun ModDetailPage(
             val list = withContext(Dispatchers.IO) { repo.versionsFor(project.source, project.id, mcVersion, loaders) }
             versions = list
             chosen = repo.recommended(list)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             versionError = tr(R.string.mod_version_read_failed, e.message ?: tr(R.string.common_network_error))
             versions = emptyList()
@@ -422,6 +426,8 @@ private fun ModDetailPage(
         try {
             plan = withContext(Dispatchers.IO) { repo.buildPlan(c, mcVersion, loaders, installedModKeys(dir), dir) }
             optionalChecked.clear()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             versionError = tr(R.string.mod_deps_failed, e.message ?: tr(R.string.common_network_error))
         } finally {
@@ -545,6 +551,8 @@ private fun ModDetailPage(
                         }
                         status = tr(R.string.mod_screens_040, queue.size)
                         onInstalled()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         failure = e.message ?: tr(R.string.mod_screens_041)
                         status = null
@@ -685,11 +693,11 @@ private fun InstalledModsPanel(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = search, onValueChange = { search = it }, singleLine = true,
-                placeholder = { Text(tr(R.string.mod_screens_055)) },
+                placeholder = { Text(tr(R.string.mod_screens_055), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
             )
             OutlinedButton(onClick = { scope.launch { checkUpdates() } }, enabled = !checking && !busy) {
-                Text(if (checking) tr(R.string.mod_screens_056) else if (updates.isNotEmpty()) tr(R.string.mod_screens_057, updates.size) else tr(R.string.mod_screens_058))
+                Text(if (checking) tr(R.string.mod_screens_056) else if (updates.isNotEmpty()) tr(R.string.mod_screens_057, updates.size) else tr(R.string.mod_screens_058), maxLines = 1, softWrap = false)
             }
             IconButton(
                 onClick = { if (selectMode) { selectMode = false; selected.clear() } else { selected.clear(); selectMode = true } },
