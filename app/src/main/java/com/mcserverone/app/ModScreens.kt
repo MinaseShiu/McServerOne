@@ -270,8 +270,8 @@ internal fun ModManagerScreen(
                 }
             }
         }
-        if (modModeMenu) {
-            BottomSelectionSheet(title = tr(R.string.mod_screens_016), subtitle = null, onDismiss = { modModeMenu = false }) {
+        run {
+            BottomSelectionSheet(visible = modModeMenu, title = tr(R.string.mod_screens_016), subtitle = null, onDismiss = { modModeMenu = false }) {
                 items(modModes, key = { it.first }) { (id, label) ->
                     SelectionOptionRow(label, modMode == id, fixedGrey = true) {
                         modModeMenu = false
@@ -384,8 +384,9 @@ internal fun ModManagerScreen(
             }
         }
 
-        if (categorySheet) {
+        run {
             BottomSelectionSheet(
+                visible = categorySheet,
                 title = tr(R.string.mod_screens_022),
                 subtitle = tr(R.string.mod_screens_026),
                 onDismiss = { categorySheet = false }
