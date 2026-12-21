@@ -115,8 +115,6 @@ internal fun ModManagerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val screenHeightDp = LocalConfiguration.current.screenHeightDp
     val repo = remember { ModRepository(BuildConfig.CURSEFORGE_API_KEY).also { r -> context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE).let { r.downloadMode = DownloadSources.effective(it.getString("mod_source", "auto"), it) } } }
     val loaders = remember(core, loaderVariant) { modLoadersFor(core, loaderVariant).orEmpty() }
 
