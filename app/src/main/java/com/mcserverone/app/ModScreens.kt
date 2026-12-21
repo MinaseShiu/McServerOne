@@ -39,6 +39,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -261,18 +263,17 @@ internal fun ModManagerScreen(
                     Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                 }
             }
-            androidx.compose.material3.DropdownMenu(expanded = modModeMenu, onDismissRequest = { modModeMenu = false }) {
-                modModes.forEach { (id, label) ->
-                    androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(label, fontWeight = if (modMode == id) FontWeight.SemiBold else FontWeight.Normal) },
-                        onClick = {
-                            modModeMenu = false
-                            if (modMode != id) {
-                                modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs)
-                                sourceModeKey++
-                            }
+        }
+        if (modModeMenu) {
+            BottomSelectionSheet(title = tr(R.string.mod_screens_016), subtitle = null, onDismiss = { modModeMenu = false }) {
+                items(modModes, key = { it.first }) { (id, label) ->
+                    SelectionOptionRow(label, modMode == id) {
+                        modModeMenu = false
+                        if (modMode != id) {
+                            modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs)
+                            sourceModeKey++
                         }
-                    )
+                    }
                 }
             }
         }
@@ -316,6 +317,20 @@ internal fun ModManagerScreen(
                 ) {
                     Text(category?.label ?: tr(R.string.mod_screens_021), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = tr(R.string.mod_screens_022))
+                }
+                // Zero-size anchor over the arrow, so the menu opens right below it.
+                androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomEnd).padding(end = 12.dp).size(24.dp)) {
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = categorySheet, onDismissRequest = { categorySheet = false },
+                        modifier = Modifier.widthIn(min = 160.dp).heightIn(max = 360.dp)
+                    ) {
+                        (listOf<ModCategory?>(null) + categories).forEach { option ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(option?.label ?: tr(R.string.mod_screens_021), fontWeight = if (category?.id == option?.id) FontWeight.SemiBold else FontWeight.Normal) },
+                                onClick = { category = option; categorySheet = false }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -372,23 +387,6 @@ internal fun ModManagerScreen(
                             loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
                             results.isEmpty() && searchError == null -> Text(tr(R.string.mod_screens_025, core, mcVersion), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
                         }
-                    }
-                }
-            }
-        }
-        if (categorySheet) {
-            BottomSelectionSheet(
-                title = tr(R.string.mod_screens_022),
-                subtitle = tr(R.string.mod_screens_026),
-                onDismiss = { categorySheet = false }
-            ) {
-                items(
-                    listOf<ModCategory?>(null) + categories,
-                    key = { it?.id ?: "__all_categories__" }
-                ) { option ->
-                    SelectionOptionRow(option?.label ?: tr(R.string.mod_screens_021), category?.id == option?.id) {
-                        category = option
-                        categorySheet = false
                     }
                 }
             }
