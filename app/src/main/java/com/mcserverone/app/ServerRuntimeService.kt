@@ -508,6 +508,22 @@ class ServerRuntimeService : Service() {
                 File(runtime, "release").let { it.isFile && it.readText().contains("JAVA_VERSION=\"1.8") }
             val userChoseGc = jvmArgs.any { Regex("^-XX:[+-]Use[A-Za-z0-9]+GC$", RegexOption.IGNORE_CASE).matches(it) }
             var autoConfirmFml = false
+            // Forge/NeoForge's SecureJarHandler fails ("Bad escape") when a jar path holds non-ASCII characters.
+            // Give the JVM an ASCII symlink to the server folder as its working directory instead.
+            val asciiLink: File? = if (jarName.startsWith("@") && working.absolutePath.any { it.code > 127 }) runCatching {
+                val linksDir = File(filesDir, "server-runtime/links").apply { mkdirs() }
+                val id = (runInstanceId ?: "server").filter { it.code < 128 && (it.isLetterOrDigit() || it == '-' || it == '_') }.ifEmpty { "server" }
+                val link = File(linksDir, id)
+                val target = working.toPath()
+                val linkPath = link.toPath()
+                if (java.nio.file.Files.isSymbolicLink(linkPath)) {
+                    if (java.nio.file.Files.readSymbolicLink(linkPath) != target) { java.nio.file.Files.delete(linkPath); java.nio.file.Files.createSymbolicLink(linkPath, target) }
+                } else {
+                    link.delete()
+                    java.nio.file.Files.createSymbolicLink(linkPath, target)
+                }
+                link
+            }.onFailure { ServerRuntimeState.append("[MC Server One] ASCII link failed: " + it) }.getOrNull() else null
             val command = buildList {
                 add(java.absolutePath)
                 add("-Xms$xms")
@@ -518,6 +534,7 @@ class ServerRuntimeService : Service() {
                 add("-Duser.home=${home.absolutePath}")
                 add("-Djava.awt.headless=true")
                 addAll(UTF8_JVM_FLAGS)
+                if (asciiLink != null) add("-Duser.dir=${asciiLink.absolutePath}")
                 // Forge 1.12–1.16 在世界与模组不一致时会要求在控制台输入 /fml confirm。启动前已自动备份世界时，
                 // 直接自动确认，省去手动输入（数据有备份可回滚）。
                 if (!jarName.startsWith("@") && startCfg != null && startCfg.enabled && startCfg.onStart &&
@@ -550,6 +567,7 @@ class ServerRuntimeService : Service() {
                 val mods = File(working, "mods").listFiles()?.map { it.name }?.filter { it.endsWith(".jar") || it.endsWith(".jar.disabled") }?.sorted().orEmpty()
                 if (mods.isNotEmpty()) ServerRuntimeState.append(tr(R.string.server_runtime_service_028, mods.size) + mods.joinToString(tr(R.string.server_runtime_service_029)))
             }
+            if (asciiLink != null) ServerRuntimeState.append("[MC Server One] non-ASCII folder: using " + asciiLink.absolutePath)
             val builder = ProcessBuilder(command)
                 .directory(working)
                 .redirectErrorStream(true)
