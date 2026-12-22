@@ -3217,15 +3217,18 @@ private fun MCServerOneHome(
         }
 
         if (showRenameInstanceDialog) {
+            // Errors are shown inside the dialog: a snackbar would sit behind the scrim and the keyboard.
+            var renameError by remember(renameTargetInstanceId) { mutableStateOf<String?>(null) }
             AlertDialog(
                 onDismissRequest = { showRenameInstanceDialog = false; renameTargetInstanceId = null },
                 title = { Text(tr(R.string.main_activity_307)) },
                 text = {
                     OutlinedTextField(
                         value = renameInstanceDraft,
-                        onValueChange = { renameInstanceDraft = it },
+                        onValueChange = { renameInstanceDraft = it; renameError = null },
+                        isError = renameError != null,
                         label = { Text(tr(R.string.main_activity_308)) },
-                        supportingText = { Text(tr(R.string.main_activity_309)) },
+                        supportingText = { Text(renameError ?: tr(R.string.main_activity_309)) },
                         singleLine = true
                     )
                 },
@@ -3235,11 +3238,13 @@ private fun MCServerOneHome(
                         val cleanName = renameInstanceDraft.trim()
                         when {
                             targetId == null || targetId !in instanceIds ->
-                                AppSnackbar.show(tr(R.string.main_activity_310))
+                                renameError = tr(R.string.main_activity_310)
                             cleanName.isBlank() || cleanName == "." || cleanName == ".." || cleanName.contains("/") || cleanName.contains("\\") ->
-                                AppSnackbar.show(tr(R.string.main_activity_298))
+                                renameError = tr(R.string.main_activity_298)
                             instanceIds.any { it != targetId && (preferences.getString("instance_name_$it", it) ?: it).equals(cleanName, true) } ->
-                                AppSnackbar.show(tr(R.string.main_activity_299))
+                                renameError = tr(R.string.main_activity_299)
+                            instanceFolderFor(cleanName, preferences.getString("mc_core_$targetId", null)) == null ->
+                                renameError = tr(R.string.forge_name_ascii_only)
                             else -> {
                                 scope.launch {
                                     isCheckingDirectory = true
@@ -3263,7 +3268,7 @@ private fun MCServerOneHome(
                                         selectedDeleteIds = emptySet()
                                     } catch (error: Exception) {
                                         status = tr(R.string.main_activity_314) + (error.message ?: tr(R.string.main_activity_315))
-                                        AppSnackbar.show(status)
+                                        renameError = error.message ?: tr(R.string.main_activity_315)
                                     } finally {
                                         isCheckingDirectory = false
                                     }
