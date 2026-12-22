@@ -3171,9 +3171,12 @@ private fun MCServerOneHome(
         // "<core>-<version>" when its core is installed. It can be renamed at any time afterwards.
         if (createInstanceDialog) {
             LaunchedEffect(Unit) {
+                // Clearing the flag removes this block from the composition and cancels this effect, so the
+                // real work runs in the screen-level scope instead.
                 createInstanceDialog = false
+                scope.launch {
                 val tree = selectedTreeUri
-                if (tree == null) { AppSnackbar.show(tr(R.string.main_activity_300)); return@LaunchedEffect }
+                if (tree == null) { AppSnackbar.show(tr(R.string.main_activity_300)); return@launch }
                 val newId = nextAvailableServerInstanceId(instanceIds.toSet())
                 val takenNames = instanceIds.map { preferences.getString("instance_name_$it", it) ?: it }
                 val cleanName = uniqueInstanceName(tr(R.string.new_instance_default_name), takenNames)
@@ -3209,6 +3212,7 @@ private fun MCServerOneHome(
                     AppSnackbar.show(tr(R.string.main_activity_304) + cleanName)
                 } catch (error: Exception) { status = tr(R.string.main_activity_305) + (error.message ?: tr(R.string.main_activity_030)); AppSnackbar.show(status) }
                 finally { isCheckingDirectory = false }
+                }
             }
         }
 
