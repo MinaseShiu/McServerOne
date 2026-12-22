@@ -824,10 +824,15 @@ private fun MCServerOneHome(
                             status = tr(R.string.main_activity_025)
                         }
                         if (actualFolders != null) {
+                            // Only folders the app does not know yet need their server-info.json read (cheap in the steady state).
+                            val knownFolders = instanceIds.map { preferences.getString("instance_folder_$it", it) ?: it }.toSet()
+                            val unknownFolders = actualFolders - knownFolders
+                            val metas = if (unknownFolders.isEmpty()) emptyMap() else readFolderMetas(context, tree, unknownFolders)
                             val sync = reconcileInstances(
                                 currentIds = instanceIds,
                                 selectedId = selectedInstanceId.takeIf { it.isNotBlank() },
-                                actualFolders = actualFolders
+                                actualFolders = actualFolders,
+                                folderMeta = metas
                             ) { id -> preferences.getString("instance_folder_$id", id) ?: id }
 
                             clearFavoriteInstances(sync.removedIds)
@@ -836,14 +841,17 @@ private fun MCServerOneHome(
                                 preferences.edit().remove("instance_name_$id")
                                     .remove("instance_folder_$id").apply()
                             }
-                            sync.instances.filter { it.id in sync.addedIds }.forEach { item ->
-                                val recoveredName = withContext(Dispatchers.IO) {
-                                    val root = DocumentFile.fromTreeUri(context, tree)
-                                    val folder = root?.findFile("MC Server One")?.findFile("servers")?.findFile(item.folderName)
-                                    folder?.let { readInstanceDisplayName(context, it) }
-                                } ?: item.folderName
+                            sync.instances.filter { it.id in sync.addedIds || it.id in sync.movedIds }.forEach { item ->
+                                val name = item.displayName ?: item.folderName
                                 preferences.edit().putString("instance_folder_${item.id}", item.folderName)
-                                    .putString("instance_name_${item.id}", recoveredName).apply()
+                                    .putString("instance_name_${item.id}", name).apply()
+                                if (item.rewriteInfo || item.id in sync.movedIds) withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val folder = DocumentFile.fromTreeUri(context, tree)?.findFile("MC Server One")
+                                            ?.findFile("servers")?.findFile(item.folderName)
+                                        if (folder != null) writeInstanceDisplayName(context, folder, item.id, name)
+                                    }
+                                }
                             }
 
                             val updatedIds = sync.instances.map { it.id }
@@ -1173,10 +1181,12 @@ private fun MCServerOneHome(
                         }
                         val previousIds = preferences.getStringSet("instance_ids", emptySet()).orEmpty().toList()
                         val previousSelected = preferences.getString("selected_instance", null)
+                        val restoredMetas = readFolderMetas(context, uri, restored.toSet() - previousIds.map { preferences.getString("instance_folder_$it", it) ?: it }.toSet())
                         val sync = reconcileInstances(
                             currentIds = previousIds,
                             selectedId = previousSelected,
-                            actualFolders = restored.toSet()
+                            actualFolders = restored.toSet(),
+                            folderMeta = restoredMetas
                         ) { id ->
                             preferences.getString("instance_folder_$id", id) ?: id
                         }
@@ -1185,14 +1195,17 @@ private fun MCServerOneHome(
                             preferences.edit().remove("instance_name_$id")
                                 .remove("instance_folder_$id").apply()
                         }
-                        sync.instances.filter { it.id in sync.addedIds }.forEach { item ->
-                            val recoveredName = withContext(Dispatchers.IO) {
-                                val root = DocumentFile.fromTreeUri(context, uri)
-                                val folder = root?.findFile("MC Server One")?.findFile("servers")?.findFile(item.folderName)
-                                folder?.let { readInstanceDisplayName(context, it) }
-                            } ?: item.folderName
+                        sync.instances.filter { it.id in sync.addedIds || it.id in sync.movedIds }.forEach { item ->
+                            val name = item.displayName ?: item.folderName
                             preferences.edit().putString("instance_folder_${item.id}", item.folderName)
-                                .putString("instance_name_${item.id}", recoveredName).apply()
+                                .putString("instance_name_${item.id}", name).apply()
+                            if (item.rewriteInfo || item.id in sync.movedIds) withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val folder = DocumentFile.fromTreeUri(context, uri)?.findFile("MC Server One")
+                                        ?.findFile("servers")?.findFile(item.folderName)
+                                    if (folder != null) writeInstanceDisplayName(context, folder, item.id, name)
+                                }
+                            }
                         }
                         val finalIds = sync.instances.map { it.id }
                         val activeId = previousSelected?.takeIf { it in finalIds } ?: sync.selectedId.orEmpty()
@@ -4650,6 +4663,25 @@ private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: Str
         "motd=MC Server One\nserver-port=25565\nmax-players=20\nonline-mode=true\n")
     writeInstanceDisplayName(context, serverFolder, instanceId, displayName)
 }
+
+/** Reads server-info.json of the given server folders (IO thread work; missing/broken files give empty metadata). */
+private suspend fun readFolderMetas(context: Context, treeUri: Uri, folders: Collection<String>): Map<String, FolderMeta> =
+    withContext(Dispatchers.IO) {
+        val servers = DocumentFile.fromTreeUri(context, treeUri)?.findFile("MC Server One")?.findFile("servers")
+            ?: return@withContext emptyMap()
+        folders.associateWith { name ->
+            runCatching {
+                val file = servers.findFile(name)?.findFile("server-info.json") ?: return@runCatching FolderMeta(null, null)
+                context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                    val json = JSONObject(it.readText())
+                    FolderMeta(
+                        json.optString("instanceId").trim().takeIf(String::isNotEmpty),
+                        json.optString("displayName").trim().takeIf(String::isNotEmpty)
+                    )
+                } ?: FolderMeta(null, null)
+            }.getOrDefault(FolderMeta(null, null))
+        }
+    }
 
 private fun readInstanceDisplayName(context: Context, serverFolder: DocumentFile): String? {
     val file = serverFolder.findFile("server-info.json") ?: return null
