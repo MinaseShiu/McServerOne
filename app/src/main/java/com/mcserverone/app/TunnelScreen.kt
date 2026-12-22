@@ -87,18 +87,20 @@ internal fun TunnelScreen(
     // One provider is in use at a time; credentials, client and tunnel selection are kept per provider.
     var providerId by remember { mutableStateOf(currentProviderId(prefs)) }
     val provider = TunnelProviders.get(providerId)
+    val isET = providerId == EASYTIER_ID
+    var roomVersion by remember { mutableStateOf(0) }
     var key by remember(providerId) { mutableStateOf(loadTunnelKey(prefs, providerId)) }
     val serverPort = remember(instanceId) { currentServerPort(context) }
     // Tunnel selection is bound to the server; credentials and the frpc client are shared.
     var ids by remember(instanceId, providerId) { mutableStateOf(loadTunnelIds(prefs, instanceId, providerId)) }
     var url by remember(providerId) { mutableStateOf(prefs.getString(tunnelUrlPref(providerId), "").orEmpty()) }
     var showKey by remember { mutableStateOf(false) }
-    var installed by remember(providerId) { mutableStateOf(frpcFile(context, providerId).let { it.isFile && it.canExecute() }) }
+    var installed by remember(providerId) { mutableStateOf(if (providerId == EASYTIER_ID) easyTierInstalled(context) else frpcFile(context, providerId).let { it.isFile && it.canExecute() }) }
     var working by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(-1f) }
     fun verifiedId(k: String) = "$providerId|$k"
     // 先显示本次运行或上次保存的结果，避免每次进入页面都闪一下“验证中/空白”，后台再静默刷新。
-    val initialTunnels = remember(providerId, key) { if (key.isBlank()) null else TunnelState.verified[verifiedId(key)] ?: loadTunnelCache(prefs, providerId) }
+    val initialTunnels = remember(providerId, key) { if (providerId == EASYTIER_ID || key.isBlank()) null else TunnelState.verified[verifiedId(key)] ?: loadTunnelCache(prefs, providerId) }
     var tunnels by remember(providerId) { mutableStateOf<List<TunnelInfo>?>(initialTunnels) }
     var loadingTunnels by remember { mutableStateOf(false) }
     var tunnelError by remember { mutableStateOf<String?>(null) }
@@ -110,7 +112,9 @@ internal fun TunnelScreen(
     var logFullscreen by remember { mutableStateOf(false) }
     val running = TunnelState.running
     val idList = ids.split(',', '，', ' ').filter { it.isNotBlank() }
-    val ready = instanceId != null && installed && key.isNotBlank() && keyValid != false && idList.isNotEmpty()
+    val roomReady = remember(roomVersion, providerId) { easyTierRoomReady(prefs) }
+    val ready = if (isET) instanceId != null && installed && roomReady
+        else instanceId != null && installed && key.isNotBlank() && keyValid != false && idList.isNotEmpty()
     val green = Color(0xFF2E9E5B)
 
     BackHandler(enabled = page != TunnelPage.Main) { page = TunnelPage.Main }
@@ -121,7 +125,7 @@ internal fun TunnelScreen(
         scope.launch {
             val r = runCatching { withContext(Dispatchers.IO) { block() } }
             working = false
-            installed = frpcFile(context, providerId).let { it.isFile && it.canExecute() }
+            installed = if (providerId == EASYTIER_ID) easyTierInstalled(context) else frpcFile(context, providerId).let { it.isFile && it.canExecute() }
             AppSnackbar.show(if (r.isSuccess) tr(R.string.tunnel_screen_001) + r.getOrNull().orEmpty() else tr(R.string.tunnel_screen_002, r.exceptionOrNull()?.message))
         }
     }
@@ -129,7 +133,7 @@ internal fun TunnelScreen(
     fun refreshTunnels() {
         val k = key
         val p = provider
-        if (k.isBlank()) return
+        if (k.isBlank() || providerId == EASYTIER_ID) return
         val myCheck = ++checkId
         loadingTunnels = true; tunnelError = null
         scope.launch {
@@ -151,6 +155,7 @@ internal fun TunnelScreen(
     }
     // Whenever the key changes, forget everything that belonged to the old one, then verify the new key.
     LaunchedEffect(providerId, key) {
+        if (providerId == EASYTIER_ID) return@LaunchedEffect // the key here is the room secret: it is never sent anywhere
         if (key.isNotBlank() && TunnelState.verified.containsKey(verifiedId(key)) && keyValid == true) return@LaunchedEffect // already verified in this session
         if (key.isBlank()) { tunnels = null; tunnelError = null; keyValid = null; checkId++; loadingTunnels = false; return@LaunchedEffect }
         // 有缓存时保留已显示的内容，仅在后台静默校验；没有缓存才显示“验证中”。
@@ -163,16 +168,17 @@ internal fun TunnelScreen(
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runInstall { importFrpc(context, providerId, uri) { progress = it } }
+        if (uri != null) runInstall { if (providerId == EASYTIER_ID) importEasyTier(context, uri) { progress = it } else importFrpc(context, providerId, uri) { progress = it } }
     }
 
+    val siteUrl = if (isET) ET_SITE else provider.siteUrl
     fun openSakuraSite() {
         runCatching {
             context.startActivity(
-                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(provider.siteUrl))
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(siteUrl))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-        }.onFailure { AppSnackbar.show(tr(R.string.tunnel_screen_004, provider.siteUrl)) }
+        }.onFailure { AppSnackbar.show(tr(R.string.tunnel_screen_004, siteUrl)) }
     }
 
     val keyStatus = when { key.isBlank() -> tr(R.string.tunnel_screen_005, provider.keyLabel); keyValid == false -> tr(R.string.tunnel_screen_006, provider.keyLabel); keyValid == true -> tr(R.string.tunnel_screen_007, provider.keyLabel); else -> tr(R.string.tunnel_screen_008) }
@@ -228,7 +234,7 @@ internal fun TunnelScreen(
                     ) {}
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(tr(R.string.tunnel_screen_018), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(if (isET) tr(R.string.easytier_console_title) else tr(R.string.tunnel_screen_018), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(TunnelState.status, style = MaterialTheme.typography.bodySmall, color = if (TunnelState.isConnectedStatus()) green else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Button(
@@ -254,9 +260,10 @@ internal fun TunnelScreen(
                     }
                     if (instanceId == null) Missing(tr(R.string.tunnel_screen_022), tr(R.string.tunnel_screen_023), onPickServer)
                     if (!installed) Missing(tr(R.string.tunnel_screen_024), tr(R.string.tunnel_screen_025)) { page = TunnelPage.Provider }
-                    if (key.isBlank()) Missing(tr(R.string.tunnel_screen_026, provider.keyLabel), tr(R.string.tunnel_screen_027)) { keyDialog = true }
+                    if (isET) { if (!roomReady) Missing(tr(R.string.easytier_missing_room), tr(R.string.easytier_missing_room_action)) { page = TunnelPage.Tunnels } }
+                    else if (key.isBlank()) Missing(tr(R.string.tunnel_screen_026, provider.keyLabel), tr(R.string.tunnel_screen_027)) { keyDialog = true }
                     else if (keyValid == false) Missing(tr(R.string.tunnel_screen_006, provider.keyLabel), tr(R.string.tunnel_screen_028)) { keyDialog = true }
-                    if (instanceId != null && idList.isEmpty()) Missing(tr(R.string.tunnel_screen_010), tr(R.string.tunnel_screen_029)) { page = TunnelPage.Tunnels }
+                    if (!isET && instanceId != null && idList.isEmpty()) Missing(tr(R.string.tunnel_screen_010), tr(R.string.tunnel_screen_029)) { page = TunnelPage.Tunnels }
                 }
                 TunnelState.addresses.forEach { addr ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -266,6 +273,12 @@ internal fun TunnelScreen(
                             AppSnackbar.show(tr(R.string.tunnel_screen_030))
                         }) { Text(tr(R.string.tunnel_screen_031)) }
                     }
+                }
+                if (isET && roomReady) {
+                    Text(tr(R.string.easytier_console_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = {
+                        loadEasyTierRoom(prefs)?.let { copyToClipboard(context, "easytier invite", easyTierInvite(it, serverPort ?: 25565)); AppSnackbar.show(tr(R.string.easytier_invite_copied)) }
+                    }) { Text(tr(R.string.easytier_copy_invite)) }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -328,8 +341,8 @@ internal fun TunnelScreen(
             Console()
             Text(tr(R.string.tunnel_screen_038), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TunnelProviders.all.forEach { p ->
-                    val current = p.id == providerId
+                (TunnelProviders.all.map { it.id to it.displayName } + (EASYTIER_ID to "EasyTier")).forEach { (pid, pname) ->
+                    val current = pid == providerId
                     Card(
                         Modifier.width(190.dp).clickable {
                             when {
@@ -337,20 +350,21 @@ internal fun TunnelScreen(
                                 running -> AppSnackbar.show(tr(R.string.tunnel_screen_039))
                                 else -> {
                                     // A provider that already has its client and credential needs no setup page.
-                                    val ready = frpcFile(context, p.id).canExecute() && loadTunnelKey(prefs, p.id).isNotBlank()
-                                    saveCurrentProvider(prefs, p.id); providerId = p.id
+                                    val ready = if (pid == EASYTIER_ID) easyTierInstalled(context) && easyTierRoomReady(prefs)
+                                        else frpcFile(context, pid).canExecute() && loadTunnelKey(prefs, pid).isNotBlank()
+                                    saveCurrentProvider(prefs, pid); providerId = pid
                                     TunnelState.warning = null; TunnelState.setProblem(null)
-                                    if (ready) AppSnackbar.show(tr(R.string.tunnel_screen_040, p.displayName)) else page = TunnelPage.Provider
+                                    if (ready) AppSnackbar.show(tr(R.string.tunnel_screen_040, pname)) else page = TunnelPage.Provider
                                 }
                             }
                         },
                         colors = CardDefaults.cardColors(containerColor = if (current) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(p.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                            Text(pname, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                                 color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
                             Text(
-                                if (current) tr(R.string.tunnel_screen_041, keyStatus) + if (installed) "" else tr(R.string.tunnel_screen_042) else tr(R.string.tunnel_screen_043),
+                                if (current) tr(R.string.tunnel_screen_041, if (isET) (if (roomReady) tr(R.string.easytier_card_ready) else tr(R.string.easytier_card_noroom)) else keyStatus) + if (installed) "" else tr(R.string.tunnel_screen_042) else tr(R.string.tunnel_screen_043),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (current) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -358,25 +372,43 @@ internal fun TunnelScreen(
                     }
                 }
             }
+            if (isET) {
+                Text(tr(R.string.easytier_room_nav_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val etNet = loadEasyTierNetwork(prefs)
+                NavCard(
+                    title = tr(R.string.easytier_room_nav_title),
+                    summary = if (roomReady) tr(R.string.easytier_room_nav_summary, etNet, loadEasyTierIp(prefs)) else tr(R.string.easytier_room_nav_none)
+                ) { page = TunnelPage.Tunnels }
+            } else {
             val pastedCount = remember(instanceId, providerId, ids, page) { if (provider.usesPastedConfig) loadPastedConfigs(context, instanceId).size else null }
             Text(tr(R.string.common_tunnel), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             NavCard(
                 title = if (instanceId == null) tr(R.string.common_tunnel) else tr(R.string.tunnel_screen_044, instanceName), summary = tunnelSummary,
                 badge = if (provider.usesPastedConfig) pastedCount?.let { tr(R.string.tunnel_screen_045, it) } else tunnels?.let { tr(R.string.tunnel_screen_045, it.size) }
             ) { page = TunnelPage.Tunnels }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    @Composable
+    fun androidx.compose.foundation.layout.ColumnScope.RoomPage() {
+        SubHeader(tr(R.string.easytier_room_nav_title))
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            EasyTierRoomContent(prefs, serverPort, running) { roomVersion++ }
             Spacer(Modifier.height(24.dp))
         }
     }
 
     @Composable
     fun androidx.compose.foundation.layout.ColumnScope.ProviderPage() {
-        SubHeader(provider.displayName)
+        SubHeader(if (isET) "EasyTier" else provider.displayName)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(tr(R.string.tunnel_screen_046), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(if (isET) tr(R.string.easytier_client_title) else tr(R.string.tunnel_screen_046), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (installed) tr(R.string.tunnel_screen_047) else tr(R.string.tunnel_screen_048, provider.displayName),
+                        if (installed) tr(R.string.tunnel_screen_047) else if (isET) tr(R.string.easytier_client_missing) else tr(R.string.tunnel_screen_048, provider.displayName),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
@@ -393,11 +425,14 @@ internal fun TunnelScreen(
                         Button(onClick = {
                             runInstall {
                                 val manual = url.trim()
-                                val candidates = if (manual.isBlank()) provider.findClientUrls().ifEmpty { error(tr(R.string.tunnel_screen_050)) } else listOf(manual to true)
+                                val candidates = if (manual.isBlank()) {
+                                    if (isET) findEasyTierUrls().map { it to true }.ifEmpty { error(tr(R.string.easytier_err_no_download)) }
+                                    else provider.findClientUrls().ifEmpty { error(tr(R.string.tunnel_screen_050)) }
+                                } else listOf(manual to true)
                                 val failures = mutableListOf<String>()
                                 for ((link, native) in candidates) {
                                     try {
-                                        val version = downloadFrpc(context, providerId, link) { progress = it }
+                                        val version = if (isET) downloadEasyTier(context, link) { progress = it } else downloadFrpc(context, providerId, link) { progress = it }
                                         // Only the Linux build may be on offer: it passed the ELF check and a test run, but say so.
                                         return@runInstall if (native) version else tr(R.string.tunnel_screen_051, version)
                                     } catch (e: Exception) {
@@ -414,7 +449,12 @@ internal fun TunnelScreen(
                     }
                 }
             }
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            if (isET) Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(tr(R.string.easytier_provider_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = { openSakuraSite() }) { Text(tr(R.string.tunnel_screen_062, "EasyTier")) }
+                }
+            } else Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -597,7 +637,7 @@ internal fun TunnelScreen(
             when (p) {
                 TunnelPage.Main -> MainPage()
                 TunnelPage.Provider -> ProviderPage()
-                TunnelPage.Tunnels -> TunnelsPage()
+                TunnelPage.Tunnels -> if (isET) RoomPage() else TunnelsPage()
             }
         }
     }
