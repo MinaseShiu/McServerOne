@@ -3030,8 +3030,27 @@ private fun MCServerOneHome(
             val powerManager = remember { context.getSystemService(android.os.PowerManager::class.java) }
             var overlayOn by remember { mutableStateOf(preferences.getBoolean(KeepAliveOverlay.PREF, false)) }
             var overlayGranted by remember { mutableStateOf(KeepAliveOverlay.canDraw(context)) }
+            // The switch only turns on once the permission really exists; this remembers that the user asked for it
+            // and is in the system settings page granting it.
+            var overlayPending by remember { mutableStateOf(false) }
             // The permission is granted on another screen; poll while this page is showing.
-            LaunchedEffect(Unit) { while (true) { overlayGranted = KeepAliveOverlay.canDraw(context); if (overlayOn && overlayGranted && ServerRuntimeState.isOnline) KeepAliveOverlay.show(context); kotlinx.coroutines.delay(1000) } }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    overlayGranted = KeepAliveOverlay.canDraw(context)
+                    if (overlayPending && overlayGranted) {
+                        overlayPending = false; overlayOn = true
+                        preferences.edit().putBoolean(KeepAliveOverlay.PREF, true).apply()
+                    }
+                    if (overlayOn && !overlayGranted) {
+                        // Permission was withdrawn in system settings: the feature is not actually active.
+                        overlayOn = false
+                        preferences.edit().putBoolean(KeepAliveOverlay.PREF, false).apply()
+                        KeepAliveOverlay.hide(context)
+                    }
+                    if (overlayOn && overlayGranted && ServerRuntimeState.isOnline) KeepAliveOverlay.show(context)
+                    kotlinx.coroutines.delay(1000)
+                }
+            }
             val unrestricted = BackgroundAccess.isUnrestricted(context)
             val installedJava = SUPPORTED_JAVA_VERSIONS.filter { javaInstalled[it] == true }
             val icons = Icons.Filled
@@ -3074,15 +3093,24 @@ private fun MCServerOneHome(
                 SettingsItem(
                     icons.PictureInPictureAlt, tr(R.string.main_activity_272),
                     tr(R.string.main_activity_273) +
-                        if (overlayOn && !overlayGranted) tr(R.string.main_activity_274) else "",
+                        if (overlayPending && !overlayGranted) tr(R.string.main_activity_274) else "",
                     null, null,
                     trailing = {
-                        androidx.compose.material3.Switch(checked = overlayOn, onCheckedChange = {
-                            overlayOn = it
-                            preferences.edit().putBoolean(KeepAliveOverlay.PREF, it).apply()
-                            if (it && !KeepAliveOverlay.canDraw(context)) KeepAliveOverlay.openPermissionSettings(context)
-                            if (it && KeepAliveOverlay.canDraw(context) && ServerRuntimeState.isOnline) KeepAliveOverlay.show(context)
-                            if (!it) KeepAliveOverlay.hide(context)
+                        androidx.compose.material3.Switch(checked = overlayOn, onCheckedChange = { on ->
+                            if (!on) {
+                                overlayPending = false
+                                overlayOn = false
+                                preferences.edit().putBoolean(KeepAliveOverlay.PREF, false).apply()
+                                KeepAliveOverlay.hide(context)
+                            } else if (KeepAliveOverlay.canDraw(context)) {
+                                overlayOn = true
+                                preferences.edit().putBoolean(KeepAliveOverlay.PREF, true).apply()
+                                if (ServerRuntimeState.isOnline) KeepAliveOverlay.show(context)
+                            } else {
+                                // No permission yet: stay off, send the user to grant it; the switch turns on by itself afterwards.
+                                overlayPending = true
+                                KeepAliveOverlay.openPermissionSettings(context)
+                            }
                         })
                     }
                 )
