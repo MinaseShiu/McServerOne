@@ -9,17 +9,27 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
 
 /** Helpers for asking Android to stop restricting the app in the background. */
 internal object BackgroundAccess {
+    /** Set when the user was just sent to the system prompt; the vendor hint dialog is shown once it is granted. */
+    var vendorHintPending by androidx.compose.runtime.mutableStateOf(false)
+
+    /** Phone makers whose system adds its own background manager on top of Android's battery optimisation list. */
+    fun hasVendorBatteryManager(): Boolean = Build.MANUFACTURER.lowercase() in setOf(
+        "oneplus", "oppo", "realme", "vivo", "iqoo", "xiaomi", "redmi", "poco", "huawei", "honor", "meizu", "samsung"
+    )
+
     fun isUnrestricted(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
 
     /** Opens the system "allow background activity" prompt; falls back to the battery optimisation list. */
     fun requestUnrestricted(context: Context) {
+        vendorHintPending = true
         val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {

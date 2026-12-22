@@ -17,7 +17,9 @@ internal const val EASYTIER_ID = "easytier"
 private const val ET_NETWORK_PREF = "easytier_network"
 private const val ET_PEERS_PREF = "easytier_peers"
 private const val ET_IP_PREF = "easytier_host_ip"
-internal const val ET_DEFAULT_PEERS = "tcp://public.easytier.top:11010"
+internal const val ET_COMMUNITY_PEER = "tcp://dreamlife.indevs.in:11010" // community node (the official public nodes are down); it only introduces peers, it does not relay
+internal const val ET_DEFAULT_PEERS = ET_COMMUNITY_PEER
+private val ET_DEAD_DEFAULTS = setOf("tcp://public.easytier.top:11010", "tcp://public.easytier.cn:11010")
 internal const val ET_DEFAULT_IP = "10.144.144.1"
 internal const val ET_SITE = "https://easytier.cn/"
 internal const val ET_RELEASES_API = "https://api.github.com/repos/EasyTier/EasyTier/releases/latest"
@@ -29,7 +31,7 @@ internal fun easyTierInstalled(context: Context): Boolean = easyTierFile(context
 
 internal fun loadEasyTierNetwork(prefs: SharedPreferences): String = prefs.getString(ET_NETWORK_PREF, "").orEmpty()
 internal fun loadEasyTierPeers(prefs: SharedPreferences): String =
-    prefs.getString(ET_PEERS_PREF, ET_DEFAULT_PEERS).orEmpty().replace("public.easytier.cn", "public.easytier.top") // the first default used a wrong domain
+    prefs.getString(ET_PEERS_PREF, ET_DEFAULT_PEERS).orEmpty().let { if (it.trim() in ET_DEAD_DEFAULTS) ET_DEFAULT_PEERS else it } // old defaults pointed at the (now offline) official node
 internal fun loadEasyTierIp(prefs: SharedPreferences): String = prefs.getString(ET_IP_PREF, ET_DEFAULT_IP).orEmpty().ifBlank { ET_DEFAULT_IP }
 internal fun saveEasyTierPeers(prefs: SharedPreferences, v: String) { prefs.edit().putString(ET_PEERS_PREF, v.trim()).apply() }
 internal fun saveEasyTierIp(prefs: SharedPreferences, v: String) { prefs.edit().putString(ET_IP_PREF, v.trim()).apply() }
@@ -153,6 +155,7 @@ private fun resolveByDoh(host: String, problems: MutableList<String>): String? =
 
 internal fun easyTierArgs(room: EasyTierRoom, resolvedPeers: List<String>): List<String> = buildList {
     add("--no-tun")
+    add("--no-listener") // a phone behind mobile data cannot be reached anyway, and a fixed port clashes with other EasyTier instances
     add("--network-name"); add(room.network)
     add("--network-secret"); add(room.secret)
     add("--ipv4"); add(room.hostIp)
@@ -163,7 +166,7 @@ internal fun easyTierArgs(room: EasyTierRoom, resolvedPeers: List<String>): List
 
 /** Text a friend needs to join: network name, secret, and the address to type into Minecraft. */
 internal fun easyTierInvite(room: EasyTierRoom, port: Int): String = tr(
-    R.string.easytier_invite_text, room.network, room.secret, room.peers.firstOrNull().orEmpty(), "${room.hostIp}:$port"
+    R.string.easytier_invite_text, room.network, room.secret, room.peers.joinToString("\n").ifBlank { "-" }, "${room.hostIp}:$port"
 )
 
 private fun smokeTestEasyTier(file: File): String {
@@ -266,9 +269,17 @@ internal fun classifyEasyTierLine(line: String): String? {
 /** Runs easytier-core once and returns its exit code. Called on the service's worker thread. */
 internal fun runEasyTierOnce(context: Context, room: EasyTierRoom, hostPort: Int): Int {
     TunnelState.setStatus(R.string.tunnel_manager_042)
-    val resolved = try { room.peers.map { resolveEasyTierPeer(it) } } catch (e: Exception) {
-        TunnelState.append(tr(R.string.easytier_log_resolve_failed, e.message))
-        TunnelState.setProblem(tr(R.string.easytier_err_resolve_hint, e.message), false)
+    val resolved = mutableListOf<String>()
+    var resolveError: Exception? = null
+    for (peer in room.peers) {
+        try { resolved += resolveEasyTierPeer(peer) } catch (e: Exception) {
+            resolveError = e
+            TunnelState.append(tr(R.string.easytier_log_resolve_failed, e.message))
+        }
+    }
+    // Some peers resolving is enough to start; only give up (and retry later) when none of the entered nodes could be resolved.
+    if (resolved.isEmpty() && resolveError != null) {
+        TunnelState.setProblem(tr(R.string.easytier_err_resolve_hint, resolveError.message), false)
         return -1
     }
     TunnelState.append("[EasyTier] peers: " + resolved.joinToString(", ").ifBlank { "(none)" })

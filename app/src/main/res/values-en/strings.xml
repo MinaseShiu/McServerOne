@@ -1350,7 +1350,7 @@
     <string name="ib_backing_up_before_delete">Backing up %1$s…</string>
     <string name="easytier_console_title">Virtual LAN</string>
     <string name="easytier_status_running">Running</string>
-    <string name="easytier_invite_text">EasyTier virtual LAN\nNetwork name: %1$s\nNetwork secret: %2$s\nPublic node: %3$s\nAfter joining, connect in Minecraft to: %4$s</string>
+    <string name="easytier_invite_text">[EasyTier virtual LAN · how to join]\nIn the EasyTier client, fill in:\n1. Network name: %1$s\n2. Network secret: %2$s\n3. Initial node (tap \"Add initial node\"):\n%3$s\n4. Keep DHCP ticked for the virtual IPv4, then start\nOnce it shows \"Running\", add a server in Minecraft with this address: %4$s</string>
     <string name="easytier_err_resolve">Cannot resolve node host %1$s</string>
     <string name="easytier_err_resolve_hint">Cannot resolve the EasyTier node host: %1$s. Check your network, or change the node to an IP address in the room settings.</string>
     <string name="easytier_log_resolve_failed">[EasyTier] Failed to resolve node: %1$s</string>
@@ -1379,7 +1379,11 @@
     <string name="easytier_room_ip">This device\'s virtual IP</string>
     <string name="easytier_room_ip_invalid">Enter a valid IPv4 address</string>
     <string name="easytier_room_peers">Nodes (one per line)</string>
-    <string name="easytier_room_peers_hint">The official EasyTier public node is used by default; you can also enter your own, e.g. tcp://1.2.3.4:11010</string>
+    <string name="easytier_room_peers_hint">A community node is used by default (the official public nodes are currently down). A node only introduces peers; you can enter your own, e.g. tcp://1.2.3.4:11010. Leave empty to use no node.</string>
+    <string name="background_vendor_title">One more setting in system</string>
+    <string name="background_vendor_message">The app is on Android\'s battery optimisation allow-list, but some phones (ColorOS / OxygenOS, MIUI, HarmonyOS, OriginOS...) have their own background manager that an app cannot switch on for you.\n\nOpen \"App info → Battery\" and set background behaviour to \"Allow background activity / Unrestricted\". Locking the app in the recent-tasks screen also helps; otherwise the server may still be killed.</string>
+    <string name="background_vendor_ok">Got it</string>
+    <string name="easytier_room_add_community">Add community node</string>
     <string name="easytier_room_reset">Reset to default</string>
     <string name="easytier_room_howto_title">How friends join</string>
     <string name="easytier_room_howto">1. Friends install an EasyTier or Astral client.\n2. They enter the network name and secret above (use “Copy invite” to send them).\n3. Once joined, they add a server in Minecraft using the “virtual IP:port” shown on the console.</string>

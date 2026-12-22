@@ -404,6 +404,7 @@ private fun MCServerOneHome(
         )
     }
     var showBackgroundDialog by remember { mutableStateOf(false) }
+    BackgroundVendorHint()
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(2500)
         while (showNotifDialog) kotlinx.coroutines.delay(500)
@@ -1155,8 +1156,8 @@ private fun MCServerOneHome(
 
     // Takes over a storage location: either a folder chosen with the system picker (SAF tree) or the plain
     // /storage/emulated/0 root used by the MSO folder (file:// URI, no picker needed).
-    fun adoptStorage(uri: Uri) {
-            AppStorage.apply(uri)
+    fun adoptStorage(uri: Uri, dirName: String? = null) {
+            AppStorage.apply(uri, dirName)
             try {
                 if (!AppStorage.isFileTree(uri)) context.contentResolver.takePersistableUriPermission(
                     uri,
@@ -1248,13 +1249,18 @@ private fun MCServerOneHome(
     }
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri -> if (uri != null) adoptStorage(uri) }
+    ) { uri ->
+        if (uri != null) {
+            val plain = AppStorage.resolvePicked(context, uri)
+            if (plain != null) adoptStorage(plain.first, plain.second) else adoptStorage(uri)
+        }
+    }
 
     var storagePickerForced by remember { mutableStateOf(false) }
     val chooseStorage = {
         // Default: the MSO folder in shared storage. Fall back to the system folder picker when the user asked
         // for it or when this device does not let us write to the storage root.
-        if (!storagePickerForced && AppStorage.canWriteRoot()) adoptStorage(AppStorage.fileTreeUri())
+        if (!storagePickerForced && AppStorage.canWriteRoot()) adoptStorage(AppStorage.fileTreeUri(), AppStorage.MSO_DIR)
         else folderPicker.launch(null)
     }
     val storagePermissionLauncher = rememberLauncherForActivityResult(

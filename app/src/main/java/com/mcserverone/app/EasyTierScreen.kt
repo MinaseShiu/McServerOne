@@ -90,6 +90,10 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
                 minLines = 2, maxLines = 5, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
             )
             TextButton(onClick = {
+                val lines = peers.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                if (ET_COMMUNITY_PEER !in lines) { peers = (lines + ET_COMMUNITY_PEER).joinToString("\n"); saveEasyTierPeers(prefs, peers) }
+            }, enabled = !running) { Text(tr(R.string.easytier_room_add_community), maxLines = 1, softWrap = false) }
+            TextButton(onClick = {
                 ip = ET_DEFAULT_IP; peers = ET_DEFAULT_PEERS
                 saveEasyTierIp(prefs, ip); saveEasyTierPeers(prefs, peers)
             }, enabled = !running) { Text(tr(R.string.easytier_room_reset)) }

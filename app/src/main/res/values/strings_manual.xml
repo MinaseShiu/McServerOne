@@ -78,7 +78,7 @@
     <string name="ib_backing_up_before_delete">正在备份 %1$s…</string>
     <string name="easytier_console_title">虚拟局域网</string>
     <string name="easytier_status_running">运行中</string>
-    <string name="easytier_invite_text">EasyTier 虚拟局域网\n网络名称：%1$s\n网络密钥：%2$s\n公共节点：%3$s\n加入后在 Minecraft 里连接：%4$s</string>
+    <string name="easytier_invite_text">【EasyTier 虚拟局域网 · 加入方法】\n在 EasyTier 客户端里按下面填写：\n1. 网络名称：%1$s\n2. 网络密码：%2$s\n3. 初始节点（点「添加初始节点」）：\n%3$s\n4. 虚拟 IPv4 保持勾选 DHCP，然后启动\n显示「运行中」后，在 Minecraft 里添加服务器，地址填：%4$s</string>
     <string name="easytier_err_resolve">无法解析节点域名 %1$s</string>
     <string name="easytier_err_resolve_hint">无法解析 EasyTier 节点域名：%1$s。请检查网络，或在房间设置里把节点改成 IP 地址。</string>
     <string name="easytier_log_resolve_failed">[EasyTier] 解析节点失败：%1$s</string>
@@ -107,7 +107,11 @@
     <string name="easytier_room_ip">本机虚拟 IP</string>
     <string name="easytier_room_ip_invalid">请输入有效的 IPv4 地址</string>
     <string name="easytier_room_peers">节点（每行一个）</string>
-    <string name="easytier_room_peers_hint">默认使用 EasyTier 官方公共节点，也可以填自建节点，例如 tcp://1.2.3.4:11010</string>
+    <string name="easytier_room_peers_hint">默认使用社区节点（官方公共节点目前不可用）。节点只负责牵线，也可以填自己的，例如 tcp://1.2.3.4:11010。留空则不连接节点。</string>
+    <string name="background_vendor_title">还需要在系统里再设置一次</string>
+    <string name="background_vendor_message">已加入系统的电池优化白名单，但部分手机（ColorOS / OxygenOS、MIUI、HarmonyOS、OriginOS 等）还有厂商自己的后台管理，应用无法替你打开。\n\n请打开「应用详情 → 耗电管理（或电池）」，把后台行为改为「允许后台运行 / 无限制」，并建议在最近任务里锁定本应用，否则服务器仍可能被系统结束。</string>
+    <string name="background_vendor_ok">知道了</string>
+    <string name="easytier_room_add_community">添加社区节点</string>
     <string name="easytier_room_reset">恢复默认</string>
     <string name="easytier_room_howto_title">朋友怎么加入</string>
     <string name="easytier_room_howto">1. 朋友安装 EasyTier 或 Astral 客户端。\n2. 填入上面的网络名称和网络密钥（点「复制邀请」发给他们即可）。\n3. 加入成功后，在 Minecraft 里添加服务器，地址填控制台里显示的「虚拟 IP:端口」。</string>

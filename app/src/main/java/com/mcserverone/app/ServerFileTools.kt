@@ -263,14 +263,14 @@ internal fun openServerDirectory(
         val target = if (path.isEmpty()) instanceRoot else resolveChildDirectory(instanceRoot, path)
         if (!target.isDirectory) throw IOException(tr(R.string.server_file_tools_041, title))
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(target.uri, "vnd.android.document/directory")
+            setDataAndType(AppStorage.shareableUri(target.uri), "vnd.android.document/directory")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
 
         // Some file managers omit Android's directory MIME filter but support generic VIEW.
         // Add only MT Manager and ZArchiver when their installed activities can resolve it.
         val genericIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(target.uri, "*/*")
+            setDataAndType(AppStorage.shareableUri(target.uri), "*/*")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
         val preferredPackages = setOf("bin.mt.plus", "ru.zdevs.zarchiver")
