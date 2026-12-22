@@ -69,21 +69,87 @@ internal fun resolveEasyTierPeer(url: String): String {
     val m = Regex("^(tcp|udp)://([^:/\\[\\]]+)(:\\d+)?(.*)$", RegexOption.IGNORE_CASE).find(url.trim()) ?: return url.trim()
     val host = m.groupValues[2]
     if (isValidIpv4(host)) return url.trim()
-    val ip = runCatching {
-        java.net.InetAddress.getAllByName(host).firstOrNull { it is java.net.Inet4Address }?.hostAddress
-    }.getOrNull() ?: resolveByDoh(host) ?: error(tr(R.string.easytier_err_resolve, host))
+    val problems = mutableListOf<String>()
+    val ip = resolveHost(host, problems)
+        ?: cachedPeerIp(host)?.also { android.util.Log.w("EasyTier", "using cached address $it for $host") }
+        ?: error(tr(R.string.easytier_err_resolve, host) + if (problems.isEmpty()) "" else "（" + problems.joinToString("；") + "）")
+    rememberPeerIp(host, ip)
     return "${m.groupValues[1].lowercase()}://$ip${m.groupValues[3]}${m.groupValues[4]}"
 }
 
+/** System resolver first, then plain DNS queries straight to public resolvers, then DNS over HTTPS. */
+private fun resolveHost(host: String, problems: MutableList<String>): String? {
+    runCatching {
+        java.net.InetAddress.getAllByName(host).firstOrNull { it is java.net.Inet4Address }?.hostAddress
+    }.onFailure { problems.add("system: ${it.javaClass.simpleName}") }.getOrNull()?.let { return it }
+    for (server in listOf("223.5.5.5", "119.29.29.29", "114.114.114.114", "1.1.1.1")) {
+        runCatching { queryDnsA(server, host) }
+            .onFailure { problems.add("$server: ${it.javaClass.simpleName}") }
+            .getOrNull()?.let { return it }
+    }
+    resolveByDoh(host, problems)?.let { return it }
+    return null
+}
+
+private const val ET_DNS_CACHE_PREFIX = "easytier_dns_"
+private fun cachedPeerIp(host: String): String? =
+    McApp.appContext?.getSharedPreferences("download_settings", Context.MODE_PRIVATE)?.getString(ET_DNS_CACHE_PREFIX + host, null)?.takeIf { isValidIpv4(it) }
+private fun rememberPeerIp(host: String, ip: String) {
+    McApp.appContext?.getSharedPreferences("download_settings", Context.MODE_PRIVATE)?.edit()?.putString(ET_DNS_CACHE_PREFIX + host, ip)?.apply()
+}
+
+/** A bare UDP DNS "A" query (no TLS, no system resolver), so it works where the system DNS or HTTPS lookups do not. */
+private fun queryDnsA(server: String, host: String): String? {
+    val id = java.security.SecureRandom().nextInt(0x10000)
+    val out = java.io.ByteArrayOutputStream()
+    fun u16(v: Int) { out.write(v shr 8); out.write(v and 0xff) }
+    u16(id); u16(0x0100); u16(1); u16(0); u16(0); u16(0)
+    host.split('.').filter { it.isNotEmpty() }.forEach { label -> out.write(label.length); out.write(label.toByteArray(Charsets.US_ASCII)) }
+    out.write(0); u16(1); u16(1)
+    val query = out.toByteArray()
+    java.net.DatagramSocket().use { socket ->
+        socket.soTimeout = 3000
+        socket.send(java.net.DatagramPacket(query, query.size, java.net.InetAddress.getByName(server), 53))
+        val buf = ByteArray(1500)
+        val packet = java.net.DatagramPacket(buf, buf.size)
+        socket.receive(packet)
+        val r = buf.copyOf(packet.length)
+        if (r.size < 12 || ((r[0].toInt() and 0xff) shl 8 or (r[1].toInt() and 0xff)) != id) return null
+        val answers = ((r[6].toInt() and 0xff) shl 8) or (r[7].toInt() and 0xff)
+        var pos = 12
+        fun skipName() {
+            while (pos < r.size) {
+                val len = r[pos].toInt() and 0xff
+                if (len == 0) { pos++; return }
+                if (len and 0xC0 == 0xC0) { pos += 2; return }
+                pos += len + 1
+            }
+        }
+        skipName(); pos += 4 // question: name + type + class
+        repeat(answers) {
+            skipName()
+            if (pos + 10 > r.size) return null
+            val type = ((r[pos].toInt() and 0xff) shl 8) or (r[pos + 1].toInt() and 0xff)
+            val rdLen = ((r[pos + 8].toInt() and 0xff) shl 8) or (r[pos + 9].toInt() and 0xff)
+            pos += 10
+            if (type == 1 && rdLen == 4 && pos + 4 <= r.size) {
+                return (0 until 4).joinToString(".") { (r[pos + it].toInt() and 0xff).toString() }
+            }
+            pos += rdLen
+        }
+    }
+    return null
+}
+
 /** The system resolver is sometimes polluted or blocked; ask AliDNS over HTTPS (by IP, so no DNS is needed) instead. */
-private fun resolveByDoh(host: String): String? = runCatching {
+private fun resolveByDoh(host: String, problems: MutableList<String>): String? = runCatching {
     val conn = URL("https://223.5.5.5/resolve?type=A&name=" + java.net.URLEncoder.encode(host, "UTF-8")).openConnection() as HttpURLConnection
     conn.connectTimeout = 6000; conn.readTimeout = 6000
     val body = conn.inputStream.bufferedReader().use { it.readText() }
     val answers = JSONObject(body).optJSONArray("Answer") ?: return@runCatching null
     (0 until answers.length()).map { answers.getJSONObject(it) }
         .firstOrNull { it.optInt("type") == 1 && isValidIpv4(it.optString("data")) }?.optString("data")
-}.getOrNull()
+}.onFailure { problems.add("DoH: ${it.javaClass.simpleName}") }.getOrNull()
 
 internal fun easyTierArgs(room: EasyTierRoom, resolvedPeers: List<String>): List<String> = buildList {
     add("--no-tun")
