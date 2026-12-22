@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.BufferedWriter
 import java.io.File
+import java.nio.file.Files as NioFiles
 import java.io.OutputStreamWriter
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -516,11 +517,11 @@ class ServerRuntimeService : Service() {
                 val link = File(linksDir, id)
                 val target = working.toPath()
                 val linkPath = link.toPath()
-                if (java.nio.file.Files.isSymbolicLink(linkPath)) {
-                    if (java.nio.file.Files.readSymbolicLink(linkPath) != target) { java.nio.file.Files.delete(linkPath); java.nio.file.Files.createSymbolicLink(linkPath, target) }
+                if (NioFiles.isSymbolicLink(linkPath)) {
+                    if (NioFiles.readSymbolicLink(linkPath) != target) { NioFiles.delete(linkPath); NioFiles.createSymbolicLink(linkPath, target) }
                 } else {
                     link.delete()
-                    java.nio.file.Files.createSymbolicLink(linkPath, target)
+                    NioFiles.createSymbolicLink(linkPath, target)
                 }
                 link
             }.onFailure { ServerRuntimeState.append("[MC Server One] ASCII link failed: " + it) }.getOrNull() else null
