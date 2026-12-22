@@ -130,4 +130,7 @@
     <string name="notif_perm_allow">继续</string>
     <string name="notif_perm_later">暂不</string>
     <string name="launch_locked_hint">服务器运行中，需先停止才能修改启动设置</string>
+    <string name="new_instance_default_name">新服务器</string>
+    <string name="forge_name_ascii_only">Forge 服务器的名称只能使用英文、数字和 . _ - 空格（Forge 在含中文等字符的目录下无法启动）</string>
+    <string name="rename_while_running">服务器运行中，无法重命名，请先停止服务器</string>
 </resources>

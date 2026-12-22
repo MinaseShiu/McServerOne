@@ -685,30 +685,7 @@ private fun MCServerOneHome(
             // its one-time migration and mistakenly treating the instance as deleted.
             // Only the one-time folder migration needs the "checking" lock. The orphan-installer sweep below walks every
             // server folder through SAF (slow, one query per entry) and must not keep the Start button disabled.
-            val needsMigration = instanceIds.any { (preferences.getString("instance_folder_$it", it) ?: it) != it }
-            if (needsMigration) isCheckingDirectory = true
             try {
-            // Older releases used the display name as the physical folder name. Migrate known
-            // instances to their stable ASCII instance IDs before scanning or launching them.
-            // Never rename a directory while a server process may still be using it.
-            if (!ServerRuntimeState.running && !ServerRuntimeState.starting) {
-                val migrationErrors = withContext(Dispatchers.IO) {
-                    instanceIds.mapNotNull { id ->
-                        val oldFolder = preferences.getString("instance_folder_$id", id) ?: id
-                        if (oldFolder == id) null else try {
-                            renameServerInstance(context, tree, id, oldFolder, id)
-                            preferences.edit().putString("instance_folder_$id", id).apply()
-                            null
-                        } catch (error: Exception) {
-                            tr(R.string.instance_migrate_failed_item, id, error.message ?: tr(R.string.instance_migrate_failed_default))
-                        }
-                    }
-                }
-                if (migrationErrors.isNotEmpty()) {
-                    status = tr(R.string.main_activity_021) + migrationErrors.joinToString(tr(R.string.main_activity_022))
-                    AppSnackbar.show(status)
-                }
-            }
             // Backfill display names for instances created by older app versions. Their names
             // may still exist in preferences, so persist them before a reinstall can erase them.
             withContext(Dispatchers.IO) {
@@ -2710,6 +2687,21 @@ private fun MCServerOneHome(
             scope.launch {
                 var lastUpdate = 0L
                 try {
+                    // Name the instance after its core before anything is written into the folder:
+                    // fresh instances become "<core>-<version>", and Forge (which cannot run from a
+                    // non-ASCII folder) never keeps a non-ASCII name.
+                    withContext(Dispatchers.IO) {
+                        val currentName = preferences.getString("instance_name_$target", target) ?: target
+                        val currentFolder = preferences.getString("instance_folder_$target", target) ?: target
+                        val auto = preferences.getBoolean("instance_autoname_$target", false)
+                        val forgeNeedsAscii = coreName.equals("Forge", true) && (!isAsciiName(currentFolder) || !isAsciiName(currentName))
+                        if ((auto || forgeNeedsAscii) && ServerRuntimeState.activeInstanceId != target) {
+                            val others = instanceIds.filter { it != target }.map { preferences.getString("instance_name_$it", it) ?: it }
+                            val newName = uniqueInstanceName("$coreName-$versionName", others)
+                            applyInstanceName(context, uri, preferences, target, newName, coreName)
+                        }
+                    }
+                    instanceName = if (selectedInstanceId == target) (preferences.getString("instance_name_$target", target) ?: target) else instanceName
                     for (major in javaToInstall) {
                         withContext(Dispatchers.IO) {
                             installJavaRuntime(context, major) { value, text ->
@@ -2731,6 +2723,7 @@ private fun MCServerOneHome(
                     }
                     status = tr(R.string.main_activity_191, target, result)
                     preferences.edit()
+                        .remove("instance_autoname_$target")
                         .putBoolean("instance_has_jar_$target", true)
                         .putBoolean("instance_has_folder_$target", true)
                         .putString("mc_core_$target", coreName)
@@ -3174,56 +3167,49 @@ private fun MCServerOneHome(
                 dismissButton = { TextButton(onClick = { javaDeleteTarget = null }) { Text(tr(R.string.main_activity_061)) } }
             )
         }
+        // Creating an instance no longer asks for a name: it gets a placeholder and is named
+        // "<core>-<version>" when its core is installed. It can be renamed at any time afterwards.
         if (createInstanceDialog) {
-            AlertDialog(
-                onDismissRequest = { createInstanceDialog = false },
-                title = { Text(tr(R.string.main_activity_085)) },
-                text = { OutlinedTextField(value = newInstanceName, onValueChange = { newInstanceName = it }, label = { Text(tr(R.string.main_activity_297)) }, singleLine = true) },
-                confirmButton = { Button(onClick = {
-                    val cleanName = newInstanceName.trim()
-                    if (cleanName.isBlank() || cleanName == "." || cleanName == ".." || cleanName.contains("/") || cleanName.contains("\\\\")) AppSnackbar.show(tr(R.string.main_activity_298))
-                    else if (instanceIds.any { (preferences.getString("instance_name_$it", it) ?: it).equals(cleanName, true) }) AppSnackbar.show(tr(R.string.main_activity_299))
-                    else if (selectedTreeUri == null) { AppSnackbar.show(tr(R.string.main_activity_300)); createInstanceDialog = false }
-                    else {
-                        val newId = nextAvailableServerInstanceId(instanceIds.toSet())
-                        createInstanceDialog = false
-                        scope.launch {
-                                isCheckingDirectory = true
-                                try {
-                                    withContext(Dispatchers.IO) { createServerSkeleton(context, selectedTreeUri!!, newId, cleanName, newId) }
-                                    val updated = (instanceIds + newId).sorted()
-                                    instanceIds = updated
-                                    // Instance numbers may be reused after deletion; do not inherit stale favorites.
-                                    clearFavoriteInstances(listOf(newId))
-                                    // A running/starting server keeps the home selection; the new instance is
-                                    // only the target of the downloads page.
-                                    val serverBusy = ServerRuntimeState.running || ServerRuntimeState.starting
-                                    if (!serverBusy) {
-                                        selectedInstanceId = newId
-                                        instanceName = cleanName
-                                        renameInstanceDraft = cleanName
-                                    }
-                                    downloadTargetId = newId
-                                    configInstanceId = newId
-                                    installedVersionOwner = newId
-                                    installedVersion = null
-                                    installedCore = null
-                                    installedBuild = null
-                                    detectedJarName = null
-                                    preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("instance_name_$newId", cleanName).putString("instance_folder_$newId", newId).apply()
-                                    if (!serverBusy) preferences.edit().putString("selected_instance", newId).apply()
-                                    status = tr(R.string.main_activity_301) + cleanName + tr(R.string.main_activity_302) + newId + tr(R.string.main_activity_303)
-                                    hasServerFolder = true
-                                    selectedTab = "downloads"
-                                    hasServerJar = false
-                                    AppSnackbar.show(tr(R.string.main_activity_304) + cleanName)
-                            } catch (error: Exception) { status = tr(R.string.main_activity_305) + (error.message ?: tr(R.string.main_activity_030)); AppSnackbar.show(status) }
-                            finally { isCheckingDirectory = false }
-                        }
+            LaunchedEffect(Unit) {
+                createInstanceDialog = false
+                val tree = selectedTreeUri
+                if (tree == null) { AppSnackbar.show(tr(R.string.main_activity_300)); return@LaunchedEffect }
+                val newId = nextAvailableServerInstanceId(instanceIds.toSet())
+                val takenNames = instanceIds.map { preferences.getString("instance_name_$it", it) ?: it }
+                val cleanName = uniqueInstanceName(tr(R.string.new_instance_default_name), takenNames)
+                isCheckingDirectory = true
+                try {
+                    withContext(Dispatchers.IO) { createServerSkeleton(context, tree, newId, cleanName, newId) }
+                    val updated = (instanceIds + newId).sorted()
+                    instanceIds = updated
+                    // Instance numbers may be reused after deletion; do not inherit stale favorites.
+                    clearFavoriteInstances(listOf(newId))
+                    // A running/starting server keeps the home selection; the new instance is
+                    // only the target of the downloads page.
+                    val serverBusy = ServerRuntimeState.running || ServerRuntimeState.starting
+                    if (!serverBusy) {
+                        selectedInstanceId = newId
+                        instanceName = cleanName
+                        renameInstanceDraft = cleanName
                     }
-                }) { Text(tr(R.string.main_activity_306)) } },
-                dismissButton = { OutlinedButton(onClick = { createInstanceDialog = false }) { Text(tr(R.string.main_activity_061)) } }
-            )
+                    downloadTargetId = newId
+                    configInstanceId = newId
+                    installedVersionOwner = newId
+                    installedVersion = null
+                    installedCore = null
+                    installedBuild = null
+                    detectedJarName = null
+                    preferences.edit().putStringSet("instance_ids", updated.toSet()).putString("instance_name_$newId", cleanName)
+                        .putString("instance_folder_$newId", newId).putBoolean("instance_autoname_$newId", true).apply()
+                    if (!serverBusy) preferences.edit().putString("selected_instance", newId).apply()
+                    status = tr(R.string.main_activity_301) + cleanName + tr(R.string.main_activity_302) + newId + tr(R.string.main_activity_303)
+                    hasServerFolder = true
+                    selectedTab = "downloads"
+                    hasServerJar = false
+                    AppSnackbar.show(tr(R.string.main_activity_304) + cleanName)
+                } catch (error: Exception) { status = tr(R.string.main_activity_305) + (error.message ?: tr(R.string.main_activity_030)); AppSnackbar.show(status) }
+                finally { isCheckingDirectory = false }
+            }
         }
 
         if (showRenameInstanceDialog) {
@@ -3254,15 +3240,14 @@ private fun MCServerOneHome(
                                 scope.launch {
                                     isCheckingDirectory = true
                                     try {
-                                        withContext(Dispatchers.IO) {
-                                            val root = selectedTreeUri?.let { DocumentFile.fromTreeUri(context, it) }
-                                                ?: throw IOException(tr(R.string.main_activity_311))
-                                            val folderName = preferences.getString("instance_folder_$targetId", targetId) ?: targetId
-                                            val serverFolder = root.findFile("MC Server One")?.findFile("servers")?.findFile(folderName)
-                                                ?: throw IOException(tr(R.string.main_activity_312, folderName))
-                                            writeInstanceDisplayName(context, serverFolder, targetId, cleanName)
+                                        if (ServerRuntimeState.activeInstanceId == targetId &&
+                                            (ServerRuntimeState.running || ServerRuntimeState.starting || ServerRuntimeState.stopping)) {
+                                            throw IOException(tr(R.string.rename_while_running))
                                         }
-                                        preferences.edit().putString("instance_name_$targetId", cleanName).apply()
+                                        withContext(Dispatchers.IO) {
+                                            val tree = selectedTreeUri ?: throw IOException(tr(R.string.main_activity_311))
+                                            applyInstanceName(context, tree, preferences, targetId!!, cleanName)
+                                        }
                                         if (selectedInstanceId == targetId) instanceName = cleanName
                                         if (configInstanceId == targetId) renameInstanceDraft = cleanName
                                         status = tr(R.string.main_activity_313, cleanName)
@@ -4679,6 +4664,41 @@ private fun writeInstanceDisplayName(context: Context, serverFolder: DocumentFil
     metadata.put("instanceId", instanceId)
     metadata.put("displayName", displayName)
     writeServerInfo(context, serverFolder, metadata.toString(2))
+}
+
+internal fun isAsciiName(value: String): Boolean = value.all { it.code in 32..126 }
+
+/** Folder name for a display name, or null when it is unusable for this core (Forge needs ASCII). */
+internal fun instanceFolderFor(display: String, core: String?): String? {
+    val folder = display.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trim('.').take(64).trim().trim('.')
+    if (folder.isEmpty()) return null
+    if (core.equals("Forge", true) && !isAsciiName(folder)) return null
+    return folder
+}
+
+internal fun uniqueInstanceName(base: String, taken: Collection<String>): String {
+    if (taken.none { it.equals(base, true) }) return base
+    var n = 2
+    while (taken.any { it.equals("$base $n", true) }) n++
+    return "$base $n"
+}
+
+/** Renames the instance's folder to match its display name and records both. Runs on the IO dispatcher. */
+@Throws(IOException::class)
+private fun applyInstanceName(
+    context: Context, tree: Uri, preferences: android.content.SharedPreferences, id: String, display: String,
+    coreOverride: String? = null
+) {
+    val core = coreOverride ?: preferences.getString("mc_core_$id", null)
+    val folder = instanceFolderFor(display, core) ?: throw IOException(tr(R.string.forge_name_ascii_only))
+    val oldFolder = preferences.getString("instance_folder_$id", id) ?: id
+    if (folder != oldFolder) renameServerInstance(context, tree, id, oldFolder, folder)
+    val root = DocumentFile.fromTreeUri(context, tree) ?: throw IOException(tr(R.string.main_activity_044))
+    val serverFolder = root.findFile("MC Server One")?.findFile("servers")?.findFile(folder)
+        ?: throw IOException(tr(R.string.main_activity_312, folder))
+    writeInstanceDisplayName(context, serverFolder, id, display)
+    preferences.edit().putString("instance_name_$id", display).putString("instance_folder_$id", folder)
+        .remove("instance_autoname_$id").apply()
 }
 
 private fun renameServerInstance(context: Context, treeUri: Uri, instanceId: String, oldFolderName: String, newFolderName: String) {

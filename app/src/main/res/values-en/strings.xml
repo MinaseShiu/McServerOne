@@ -1402,4 +1402,7 @@
     <string name="notif_perm_allow">Continue</string>
     <string name="notif_perm_later">Not now</string>
     <string name="launch_locked_hint">Stop the server before changing launch settings</string>
+    <string name="new_instance_default_name">New server</string>
+    <string name="forge_name_ascii_only">Forge server names may only use English letters, digits and . _ - space (Forge cannot start from a folder with non-ASCII characters)</string>
+    <string name="rename_while_running">Cannot rename while the server is running. Stop it first.</string>
 </resources>
