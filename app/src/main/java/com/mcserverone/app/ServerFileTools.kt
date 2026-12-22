@@ -262,16 +262,28 @@ internal fun openServerDirectory(
         } else requestedPath
         val target = if (path.isEmpty()) instanceRoot else resolveChildDirectory(instanceRoot, path)
         if (!target.isDirectory) throw IOException(tr(R.string.server_file_tools_041, title))
+        // Plain-folder (MSO) mode has no URI grant for the document URI, and asking Android to pass one on makes
+        // startActivity throw "UID ... does not have permission". The system file browser (DocumentsUI) can open
+        // the folder without a grant, so no grant flags are added there.
+        val plainFolder = target.uri.scheme == "file"
+        val viewUri = AppStorage.shareableUri(target.uri)
+        val grant = if (plainFolder) 0 else Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(AppStorage.shareableUri(target.uri), "vnd.android.document/directory")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            setDataAndType(viewUri, "vnd.android.document/directory")
+            addFlags(grant)
+        }
+        if (plainFolder) {
+            val documentsUi = listOf("com.android.documentsui", "com.google.android.documentsui")
+                .firstOrNull { pkg -> context.packageManager.queryIntentActivities(Intent(intent).setPackage(pkg), 0).isNotEmpty() }
+            context.startActivity(if (documentsUi != null) Intent(intent).setPackage(documentsUi) else intent)
+            return
         }
 
         // Some file managers omit Android's directory MIME filter but support generic VIEW.
         // Add only MT Manager and ZArchiver when their installed activities can resolve it.
         val genericIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(AppStorage.shareableUri(target.uri), "*/*")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            setDataAndType(viewUri, "*/*")
+            addFlags(grant)
         }
         val preferredPackages = setOf("bin.mt.plus", "ru.zdevs.zarchiver")
         val preferredHandlers = runCatching {
