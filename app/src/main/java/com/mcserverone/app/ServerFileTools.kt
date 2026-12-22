@@ -263,8 +263,7 @@ internal fun openServerDirectory(
         val target = if (path.isEmpty()) instanceRoot else resolveChildDirectory(instanceRoot, path)
         if (!target.isDirectory) throw IOException(tr(R.string.server_file_tools_041, title))
         // Plain-folder (MSO) mode has no URI grant for the document URI, and asking Android to pass one on makes
-        // startActivity throw "UID ... does not have permission". The system file browser (DocumentsUI) can open
-        // the folder without a grant, so no grant flags are added there.
+        // startActivity throw "UID ... does not have permission", so no grant flags are added there.
         val plainFolder = target.uri.scheme == "file"
         val viewUri = AppStorage.shareableUri(target.uri)
         val grant = if (plainFolder) 0 else Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -273,9 +272,29 @@ internal fun openServerDirectory(
             addFlags(grant)
         }
         if (plainFolder) {
+            // Plain folders are handed over by path: file managers like MT Manager and ZArchiver hold their own
+            // storage permission and can open it. targetSdk 28 only objects through StrictMode's file-URI check,
+            // which is switched off for this one launch.
+            runCatching { android.os.StrictMode.setVmPolicy(android.os.StrictMode.VmPolicy.Builder().build()) }
+            val fileUri = target.uri
+            val preferred = listOf("bin.mt.plus", "ru.zdevs.zarchiver").flatMap { pkg ->
+                listOf("resource/folder", "*/*").map { mime ->
+                    Intent(Intent.ACTION_VIEW).setDataAndType(fileUri, mime).setPackage(pkg)
+                }.filter { context.packageManager.queryIntentActivities(it, 0).isNotEmpty() }.take(1)
+            }
             val documentsUi = listOf("com.android.documentsui", "com.google.android.documentsui")
                 .firstOrNull { pkg -> context.packageManager.queryIntentActivities(Intent(intent).setPackage(pkg), 0).isNotEmpty() }
-            context.startActivity(if (documentsUi != null) Intent(intent).setPackage(documentsUi) else intent)
+            val systemIntent = if (documentsUi != null) Intent(intent).setPackage(documentsUi) else null
+            when {
+                preferred.isNotEmpty() && systemIntent != null -> context.startActivity(
+                    Intent.createChooser(systemIntent, tr(R.string.server_file_tools_042)).apply {
+                        putExtra(Intent.EXTRA_INITIAL_INTENTS, preferred.toTypedArray())
+                    }
+                )
+                preferred.isNotEmpty() -> context.startActivity(preferred.first())
+                systemIntent != null -> context.startActivity(systemIntent)
+                else -> context.startActivity(intent)
+            }
             return
         }
 
