@@ -38,6 +38,7 @@ class McApp : Application() {
     override fun onCreate() {
         super.onCreate()
         base = applicationContext
+        AppStorage.init(applicationContext)
         refresh()
     }
 

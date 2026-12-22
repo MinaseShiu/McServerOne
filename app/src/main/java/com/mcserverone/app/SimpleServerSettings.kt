@@ -536,7 +536,7 @@ private fun PlayerListPage(treeUri: Uri?, folderName: String, instanceId: String
     suspend fun writeList(list: List<JSONObject>) {
         withContext(Dispatchers.IO) {
             val r = root ?: throw IOException(tr(R.string.server_file_tools_164))
-            val f = r.findFile(listFileName(kind)) ?: r.createFile("application/octet-stream", listFileName(kind)) ?: throw IOException(tr(R.string.simple_server_settings_049))
+            val f = r.findFile(listFileName(kind)) ?: AppStorage.createFileIn(r, "application/octet-stream", listFileName(kind)) ?: throw IOException(tr(R.string.simple_server_settings_049))
             val arr = JSONArray(); list.forEach { arr.put(it) }
             writeDocumentText(context, f, arr.toString(2))
         }

@@ -911,9 +911,9 @@
     <string name="main_activity_077">离线</string>
     <string name="main_activity_078">、</string>
     <string name="main_activity_079">正在安装核心（%1$s）：%2$s</string>
-    <string name="main_activity_080">首先连接服务器存储位置</string>
-    <string name="main_activity_081">选择一个手机文件夹，用于保存实例、世界、模组和服务端文件。</string>
-    <string name="main_activity_082">选择存储位置</string>
+    <string name="main_activity_080">首先允许访问手机存储</string>
+    <string name="main_activity_081">授权后，MSO 会在手机存储根目录的 MSO 文件夹中保存实例、世界、模组和服务端文件；重装应用后授权即可自动找回。</string>
+    <string name="main_activity_082">授权并使用 MSO 文件夹</string>
     <string name="main_activity_083">当前没有可用实例</string>
     <string name="main_activity_084">实例文件夹可能已被移除。你可以创建一个新的服务器实例。</string>
     <string name="main_activity_085">创建服务器实例</string>
@@ -1002,7 +1002,7 @@
     <string name="main_activity_168">管理你的 Minecraft 实例</string>
     <string name="main_activity_169">创建实例</string>
     <string name="main_activity_170">选择实例</string>
-    <string name="main_activity_171">选择服务器存储位置</string>
+    <string name="main_activity_171">授权并使用 MSO 文件夹</string>
     <string name="main_activity_172">退出选择</string>
     <string name="main_activity_173">已选择 %1$s 项</string>
     <string name="main_activity_174">收藏</string>

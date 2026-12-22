@@ -12,21 +12,26 @@ internal fun resolveServerDirectory(
     treeUri: Uri,
     folderName: String
 ): File {
-    val documentId = try {
-        DocumentsContract.getTreeDocumentId(treeUri)
-    } catch (error: Exception) {
-        throw IOException(tr(R.string.server_path_resolver_001), error)
-    }
-    val parts = documentId.split(":", limit = 2)
-    if (parts.size != 2 || !parts[0].equals("primary", ignoreCase = true)) {
-        throw IOException(tr(R.string.server_path_resolver_002))
-    }
     val externalRoot = Environment.getExternalStorageDirectory().canonicalFile
-    val selectedRoot = File(externalRoot, parts[1]).canonicalFile
+    val selectedRoot = if (AppStorage.isFileTree(treeUri)) {
+        // MSO mode: the saved location is the shared-storage root itself.
+        File(treeUri.path ?: throw IOException(tr(R.string.server_path_resolver_001))).canonicalFile
+    } else {
+        val documentId = try {
+            DocumentsContract.getTreeDocumentId(treeUri)
+        } catch (error: Exception) {
+            throw IOException(tr(R.string.server_path_resolver_001), error)
+        }
+        val parts = documentId.split(":", limit = 2)
+        if (parts.size != 2 || !parts[0].equals("primary", ignoreCase = true)) {
+            throw IOException(tr(R.string.server_path_resolver_002))
+        }
+        File(externalRoot, parts[1]).canonicalFile
+    }
     if (!selectedRoot.toPath().startsWith(externalRoot.toPath())) {
         throw IOException(tr(R.string.server_path_resolver_003))
     }
-    val serverDirectory = File(selectedRoot, "MC Server One/servers/$folderName").canonicalFile
+    val serverDirectory = File(selectedRoot, "${AppStorage.appDirName}/servers/$folderName").canonicalFile
     if (!serverDirectory.toPath().startsWith(selectedRoot.toPath())) {
         throw IOException(tr(R.string.server_path_resolver_004))
     }

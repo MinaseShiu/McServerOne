@@ -887,9 +887,9 @@
     <string name="main_activity_077">Offline</string>
     <string name="main_activity_078">", "</string>
     <string name="main_activity_079">Installing core (%1$s): %2$s</string>
-    <string name="main_activity_080">First, connect a server storage location</string>
-    <string name="main_activity_081">Choose a folder on your phone to store instances, worlds, mods and server files.</string>
-    <string name="main_activity_082">Choose storage location</string>
+    <string name="main_activity_080">First, allow access to phone storage</string>
+    <string name="main_activity_081">After you allow it, MSO keeps instances, worlds, mods and server files in the MSO folder in your phone storage. After reinstalling the app, allow access again and they are found automatically.</string>
+    <string name="main_activity_082">Allow and use the MSO folder</string>
     <string name="main_activity_083">No instance available</string>
     <string name="main_activity_084">The instance folder may have been removed. You can create a new server instance.</string>
     <string name="main_activity_085">Create server instance</string>
@@ -978,7 +978,7 @@
     <string name="main_activity_168">Manage your Minecraft instances</string>
     <string name="main_activity_169">Create instance</string>
     <string name="main_activity_170">Select instances</string>
-    <string name="main_activity_171">Choose server storage location</string>
+    <string name="main_activity_171">Allow and use the MSO folder</string>
     <string name="main_activity_172">Exit selection</string>
     <string name="main_activity_173">%1$s selected</string>
     <string name="main_activity_174">Favorite</string>

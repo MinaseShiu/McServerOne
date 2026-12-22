@@ -689,8 +689,8 @@ private fun MCServerOneHome(
             // Backfill display names for instances created by older app versions. Their names
             // may still exist in preferences, so persist them before a reinstall can erase them.
             withContext(Dispatchers.IO) {
-                val root = DocumentFile.fromTreeUri(context, tree)
-                val servers = root?.findFile("MC Server One")?.findFile("servers")
+                val root = AppStorage.docRoot(context, tree)
+                val servers = root?.findFile(AppStorage.appDirName)?.findFile("servers")
                 instanceIds.forEach { id ->
                     runCatching {
                         val folderName = preferences.getString("instance_folder_$id", id) ?: id
@@ -719,8 +719,8 @@ private fun MCServerOneHome(
                             // Roll back a core install that was cut short (app swiped away mid-download) BEFORE reading
                             // the folder, otherwise a half-written JAR is mistaken for an installed core.
                             if (downloads.isEmpty()) runCatching { recoverInterruptedCoreInstall(context, tree, id, folder) }
-                            val root = DocumentFile.fromTreeUri(context, tree)
-                            val server = root?.findFile("MC Server One")?.findFile("servers")?.findFile(folder)
+                            val root = AppStorage.docRoot(context, tree)
+                            val server = root?.findFile(AppStorage.appDirName)?.findFile("servers")?.findFile(folder)
                             val jarNames = server?.listFiles()?.filter { it.isFile && it.name?.endsWith(".jar", true) == true && it.name?.contains("installer", true) != true }?.mapNotNull { it.name }.orEmpty()
                             val info = server?.findFile("server-info.json")?.let { file ->
                                 context.contentResolver.openInputStream(file.uri)?.bufferedReader(Charsets.UTF_8)?.use { JSONObject(it.readText()) }
@@ -759,7 +759,8 @@ private fun MCServerOneHome(
         val savedTree = preferences.getString("selected_tree_uri", null)
         if (!savedTree.isNullOrBlank()) {
             val savedUri = Uri.parse(savedTree)
-            val hasPersistedAccess = try {
+            AppStorage.apply(savedUri)
+            val hasPersistedAccess = if (AppStorage.isFileTree(savedUri)) AppStorage.hasStoragePermission(context) else try {
                 context.contentResolver.persistedUriPermissions.any {
                     it.uri.toString() == savedTree && (it.isReadPermission || it.isWritePermission)
                 }
@@ -811,9 +812,9 @@ private fun MCServerOneHome(
                 if (isForeground && !isCheckingDirectory && !isDownloading) {
                     try {
                         val actualFolders = withContext(Dispatchers.IO) {
-                            val root = DocumentFile.fromTreeUri(context, tree)
+                            val root = AppStorage.docRoot(context, tree)
                                 ?: return@withContext null
-                            val servers = root.findFile("MC Server One")?.findFile("servers")
+                            val servers = root.findFile(AppStorage.appDirName)?.findFile("servers")
                                 ?: return@withContext null
                             servers.listFiles().filter { it.isDirectory }
                                 .mapNotNull { it.name }.toSet()
@@ -847,7 +848,7 @@ private fun MCServerOneHome(
                                     .putString("instance_name_${item.id}", name).apply()
                                 if (item.rewriteInfo || item.id in sync.movedIds) withContext(Dispatchers.IO) {
                                     runCatching {
-                                        val folder = DocumentFile.fromTreeUri(context, tree)?.findFile("MC Server One")
+                                        val folder = AppStorage.docRoot(context, tree)?.findFile(AppStorage.appDirName)
                                             ?.findFile("servers")?.findFile(item.folderName)
                                         if (folder != null) writeInstanceDisplayName(context, folder, item.id, name)
                                     }
@@ -955,8 +956,8 @@ private fun MCServerOneHome(
             installedBuild = null
         } else {
             val folderState = withContext(Dispatchers.IO) {
-                val root = DocumentFile.fromTreeUri(context, tree)
-                val appFolder = root?.findFile("MC Server One")
+                val root = AppStorage.docRoot(context, tree)
+                val appFolder = root?.findFile(AppStorage.appDirName)
                 val serversFolder = appFolder?.findFile("servers")
                 val folderName = preferences.getString("instance_folder_$dataInstanceId", dataInstanceId) ?: dataInstanceId
                 val serverFolder = serversFolder?.findFile(folderName)
@@ -1152,12 +1153,12 @@ private fun MCServerOneHome(
         }
     }
 
-    val folderPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
+    // Takes over a storage location: either a folder chosen with the system picker (SAF tree) or the plain
+    // /storage/emulated/0 root used by the MSO folder (file:// URI, no picker needed).
+    fun adoptStorage(uri: Uri) {
+            AppStorage.apply(uri)
             try {
-                context.contentResolver.takePersistableUriPermission(
+                if (!AppStorage.isFileTree(uri)) context.contentResolver.takePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
@@ -1169,9 +1170,9 @@ private fun MCServerOneHome(
                 scope.launch {
                     try {
                         val restored = withContext(Dispatchers.IO) {
-                            val root = DocumentFile.fromTreeUri(context, uri)
+                            val root = AppStorage.docRoot(context, uri)
                                 ?: throw IOException(tr(R.string.main_activity_044))
-                            val servers = root.findFile("MC Server One")
+                            val servers = root.findFile(AppStorage.appDirName)
                                 ?.findFile("servers")
                             servers?.listFiles()
                                 ?.filter { it.isDirectory }
@@ -1201,7 +1202,7 @@ private fun MCServerOneHome(
                                 .putString("instance_name_${item.id}", name).apply()
                             if (item.rewriteInfo || item.id in sync.movedIds) withContext(Dispatchers.IO) {
                                 runCatching {
-                                    val folder = DocumentFile.fromTreeUri(context, uri)?.findFile("MC Server One")
+                                    val folder = AppStorage.docRoot(context, uri)?.findFile(AppStorage.appDirName)
                                         ?.findFile("servers")?.findFile(item.folderName)
                                     if (folder != null) writeInstanceDisplayName(context, folder, item.id, name)
                                 }
@@ -1244,26 +1245,36 @@ private fun MCServerOneHome(
                 status = tr(R.string.main_activity_051)
                 AppSnackbar.show(status)
             }
-        }
     }
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri -> if (uri != null) adoptStorage(uri) }
 
+    var storagePickerForced by remember { mutableStateOf(false) }
+    val chooseStorage = {
+        // Default: the MSO folder in shared storage. Fall back to the system folder picker when the user asked
+        // for it or when this device does not let us write to the storage root.
+        if (!storagePickerForced && AppStorage.canWriteRoot()) adoptStorage(AppStorage.fileTreeUri())
+        else folderPicker.launch(null)
+    }
     val storagePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
         if (result.values.all { it }) {
-            folderPicker.launch(null)
+            chooseStorage()
         } else {
             status = tr(R.string.main_activity_052)
             AppSnackbar.show(status)
         }
     }
-    val openStoragePicker = {
+    val openStoragePicker: (Boolean) -> Unit = { forcePicker ->
+        storagePickerForced = forcePicker
         val permissions = arrayOf(
             Manifest.permission.READ_EXTERNAL_STORAGE,
             Manifest.permission.WRITE_EXTERNAL_STORAGE
         )
         if (permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) {
-            folderPicker.launch(null)
+            chooseStorage()
         } else {
             storagePermissionLauncher.launch(permissions)
         }
@@ -1293,7 +1304,7 @@ private fun MCServerOneHome(
                     }) {
                         startPending = false
                         status = tr(R.string.main_activity_054)
-                        openStoragePicker()
+                        openStoragePicker(selectedTreeUri != null && !AppStorage.isFileTree(selectedTreeUri))
                         return@launch
                     }
                     val installMarkerFolder = preferences.getString("instance_folder_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
@@ -1827,7 +1838,7 @@ private fun MCServerOneHome(
                         !isReady -> {
                             Text(tr(R.string.main_activity_080), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text(tr(R.string.main_activity_081), color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Button(onClick = { openStoragePicker() }, modifier = Modifier.fillMaxWidth()) {
+                            Button(onClick = { openStoragePicker(false) }, modifier = Modifier.fillMaxWidth()) {
                                 Text(tr(R.string.main_activity_082))
                             }
                         }
@@ -2491,7 +2502,7 @@ private fun MCServerOneHome(
             }
             if (!isReady) {
                 OutlinedButton(
-                    onClick = { openStoragePicker() },
+                    onClick = { openStoragePicker(false) },
                     enabled = !isCheckingDirectory && !homeDownloadBusy,
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
                 ) { Text(tr(R.string.main_activity_171)) }
@@ -3040,7 +3051,7 @@ private fun MCServerOneHome(
             }
             SettingsLabel(tr(R.string.main_activity_256))
             SettingsGroup {
-                SettingsItem(icons.Folder, tr(R.string.main_activity_257), if (isReady) tr(R.string.main_activity_258) else tr(R.string.main_activity_259), if (isReady) tr(R.string.main_activity_260) else tr(R.string.main_activity_261), { openStoragePicker() })
+                SettingsItem(icons.Folder, tr(R.string.main_activity_257), if (isReady) tr(R.string.main_activity_258) else tr(R.string.main_activity_259), if (isReady) tr(R.string.main_activity_260) else tr(R.string.main_activity_261), { openStoragePicker(true) })
                 SettingsItem(
                     icons.LocalCafe, tr(R.string.main_activity_138),
                     if (installedJava.isEmpty()) tr(R.string.main_activity_262) else tr(R.string.main_activity_263) + installedJava.joinToString(" · ") { "Java $it" },
@@ -4133,8 +4144,8 @@ private suspend fun downloadSelectedServer(
     }
     val sourceTag = when (source) { "bmclapi" -> tr(R.string.main_activity_404); "custom" -> tr(R.string.main_activity_405); "official" -> tr(R.string.main_activity_406); else -> "" }
     onProgress(0f, tr(R.string.main_activity_407) + info.versionLabel + tr(R.string.main_activity_408) + sourceTag + "……")
-    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
-    val appFolder = getOrCreateDirectory(root, "MC Server One")
+    val root = AppStorage.docRoot(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
+    val appFolder = getOrCreateDirectory(root, AppStorage.appDirName).also { AppStorage.ensureNoMedia() }
     val serversFolder = getOrCreateDirectory(appFolder, "servers")
     val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
     val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
@@ -4237,8 +4248,8 @@ private fun removeInstallerFiles(context: Context, treeUri: Uri, folderName: Str
  * It deliberately scans all instance directories, not just IDs currently cached in preferences.
  */
 private fun cleanupOrphanCoreInstallersOnStartup(context: Context, treeUri: Uri) {
-    val root = DocumentFile.fromTreeUri(context, treeUri) ?: return
-    val serversFolder = root.findFile("MC Server One")?.findFile("servers") ?: return
+    val root = AppStorage.docRoot(context, treeUri) ?: return
+    val serversFolder = root.findFile(AppStorage.appDirName)?.findFile("servers") ?: return
     val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
     val knownIds = preferences.getStringSet("instance_ids", emptySet()).orEmpty()
     val folderToId = knownIds.associate { id ->
@@ -4328,7 +4339,7 @@ private fun writeCoreInstallMarker(
         })
     }
     val file = serverFolder.findFile(CORE_INSTALL_MARKER)
-        ?: serverFolder.createFile("application/json", CORE_INSTALL_MARKER)
+        ?: AppStorage.createFileIn(serverFolder, "application/json", CORE_INSTALL_MARKER)
         ?: throw IOException(tr(R.string.main_activity_416))
     context.contentResolver.openOutputStream(file.uri, "wt")?.use { output ->
         output.write(marker.toString().toByteArray(Charsets.UTF_8))
@@ -4347,8 +4358,8 @@ private fun recoverInterruptedCoreInstall(
     instanceId: String,
     folderName: String
 ) {
-    val root = DocumentFile.fromTreeUri(context, treeUri) ?: return
-    val serverFolder = root.findFile("MC Server One")
+    val root = AppStorage.docRoot(context, treeUri) ?: return
+    val serverFolder = root.findFile(AppStorage.appDirName)
         ?.findFile("servers")
         ?.findFile(folderName) ?: return
     val markerFile = serverFolder.findFile(CORE_INSTALL_MARKER)
@@ -4598,7 +4609,7 @@ private suspend fun downloadFileToDocument(
 ) {
     withContext(Dispatchers.IO) {
         if (parent.findFile(info.fileName) != null) throw IOException(tr(R.string.main_activity_423, info.fileName))
-        val target = parent.createFile("application/java-archive", info.fileName)
+        val target = AppStorage.createFileIn(parent, "application/java-archive", info.fileName)
             ?: throw IOException(tr(R.string.main_activity_424))
         val connection = (URL(info.url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -4652,8 +4663,8 @@ private suspend fun downloadFileToDocument(
 
 @Throws(IOException::class)
 private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: String, displayName: String, folderName: String = instanceId) {
-    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
-    val appFolder = getOrCreateDirectory(root, "MC Server One")
+    val root = AppStorage.docRoot(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
+    val appFolder = getOrCreateDirectory(root, AppStorage.appDirName).also { AppStorage.ensureNoMedia() }
     val serversFolder = getOrCreateDirectory(appFolder, "servers")
     val serverFolder = getOrCreateDirectory(serversFolder, folderName)
     listOf("plugins", "mods", "logs", "world", "config").forEach { getOrCreateDirectory(serverFolder, it) }
@@ -4667,7 +4678,7 @@ private fun createServerSkeleton(context: Context, treeUri: Uri, instanceId: Str
 /** Reads server-info.json of the given server folders (IO thread work; missing/broken files give empty metadata). */
 private suspend fun readFolderMetas(context: Context, treeUri: Uri, folders: Collection<String>): Map<String, FolderMeta> =
     withContext(Dispatchers.IO) {
-        val servers = DocumentFile.fromTreeUri(context, treeUri)?.findFile("MC Server One")?.findFile("servers")
+        val servers = AppStorage.docRoot(context, treeUri)?.findFile(AppStorage.appDirName)?.findFile("servers")
             ?: return@withContext emptyMap()
         folders.associateWith { name ->
             runCatching {
@@ -4734,8 +4745,8 @@ private fun applyInstanceName(
     val folder = instanceFolderFor(display, core) ?: throw IOException(tr(R.string.forge_name_ascii_only))
     val oldFolder = preferences.getString("instance_folder_$id", id) ?: id
     if (folder != oldFolder) renameServerInstance(context, tree, id, oldFolder, folder)
-    val root = DocumentFile.fromTreeUri(context, tree) ?: throw IOException(tr(R.string.main_activity_044))
-    val serverFolder = root.findFile("MC Server One")?.findFile("servers")?.findFile(folder)
+    val root = AppStorage.docRoot(context, tree) ?: throw IOException(tr(R.string.main_activity_044))
+    val serverFolder = root.findFile(AppStorage.appDirName)?.findFile("servers")?.findFile(folder)
         ?: throw IOException(tr(R.string.main_activity_312, folder))
     writeInstanceDisplayName(context, serverFolder, id, display)
     preferences.edit().putString("instance_name_$id", display).putString("instance_folder_$id", folder)
@@ -4743,8 +4754,8 @@ private fun applyInstanceName(
 }
 
 private fun renameServerInstance(context: Context, treeUri: Uri, instanceId: String, oldFolderName: String, newFolderName: String) {
-    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
-    val appFolder = root.findFile("MC Server One") ?: throw IOException(tr(R.string.main_activity_432))
+    val root = AppStorage.docRoot(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
+    val appFolder = root.findFile(AppStorage.appDirName) ?: throw IOException(tr(R.string.main_activity_432))
     val serversFolder = appFolder.findFile("servers") ?: throw IOException(tr(R.string.main_activity_433))
     if (oldFolderName == newFolderName) return
     val oldFolder = serversFolder.findFile(oldFolderName)
@@ -4757,8 +4768,8 @@ private fun renameServerInstance(context: Context, treeUri: Uri, instanceId: Str
 }
 
 private fun deleteServerInstance(context: Context, treeUri: Uri, instanceId: String) {
-    val root = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
-    val appFolder = root.findFile("MC Server One") ?: return
+    val root = AppStorage.docRoot(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
+    val appFolder = root.findFile(AppStorage.appDirName) ?: return
     val serversFolder = appFolder.findFile("servers") ?: return
     val preferences = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
     val folderName = preferences.getString("instance_folder_$instanceId", instanceId) ?: instanceId
@@ -4769,7 +4780,7 @@ private fun deleteServerInstance(context: Context, treeUri: Uri, instanceId: Str
 @Throws(IOException::class)
 private fun writeServerInfo(context: Context, parent: DocumentFile, content: String) {
     val existing = parent.findFile("server-info.json")
-    val target = existing ?: parent.createFile("application/json", "server-info.json")
+    val target = existing ?: AppStorage.createFileIn(parent, "application/json", "server-info.json")
         ?: throw IOException(tr(R.string.main_activity_438))
     try {
         context.contentResolver.openOutputStream(target.uri, "wt")?.use { output ->
@@ -4796,7 +4807,7 @@ private fun writeTextFile(context: Context, parent: DocumentFile, name: String, 
     }
     if (existing != null) return
     // application/octet-stream prevents providers from silently appending ".txt".
-    val file = parent.createFile("application/octet-stream", name)
+    val file = AppStorage.createFileIn(parent, "application/octet-stream", name)
         ?: throw IOException(tr(R.string.main_activity_441, name))
     context.contentResolver.openOutputStream(file.uri, "wt")?.use {
         it.write(content.toByteArray(Charsets.UTF_8))
