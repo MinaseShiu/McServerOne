@@ -13,6 +13,8 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /** Helpers for asking Android to stop restricting the app in the background. */
 internal object BackgroundAccess {
