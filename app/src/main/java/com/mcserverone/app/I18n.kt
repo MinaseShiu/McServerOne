@@ -1,9 +1,9 @@
 package com.mcserverone.app
 
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import java.util.Locale
 
 /** 应用语言：跟随系统 / 简体中文 / English。保存在 download_settings 偏好里。 */
@@ -72,3 +72,4 @@ fun BackIconButton(onClick: () -> Unit, enabled: Boolean = true, description: St
         )
     }
 }
+

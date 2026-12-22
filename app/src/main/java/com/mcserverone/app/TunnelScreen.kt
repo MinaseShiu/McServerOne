@@ -1,5 +1,7 @@
 package com.mcserverone.app
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import android.content.SharedPreferences
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,6 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -181,6 +185,7 @@ internal fun TunnelScreen(
     val tunnelSummary = when {
         instanceId == null -> tr(R.string.tunnel_screen_009)
         idList.isEmpty() -> tr(R.string.tunnel_screen_010)
+        isPastedSelection(ids) -> tr(R.string.tunnel_screen_011, if (ids == PASTED_CONFIG_IDS) loadPastedConfigs(context, instanceId).size else pastedSelectedIds(ids).size)
         else -> tr(R.string.tunnel_screen_011, idList.size) + (tunnels?.let { all -> tr(R.string.tunnel_screen_012) + all.filter { it.id.toString() in idList }.joinToString(tr(R.string.server_runtime_service_029)) { it.name.ifBlank { "#${it.id}" } } } ?: "")
     }
 
@@ -375,10 +380,11 @@ internal fun TunnelScreen(
                     summary = if (roomReady) tr(R.string.easytier_room_nav_summary, etNet, loadEasyTierIp(prefs)) else tr(R.string.easytier_room_nav_none)
                 ) { page = TunnelPage.Tunnels }
             } else {
+            val pastedCount = remember(instanceId, providerId, ids, page) { if (provider.usesPastedConfig) loadPastedConfigs(context, instanceId).size else null }
             Text(tr(R.string.common_tunnel), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             NavCard(
                 title = if (instanceId == null) tr(R.string.common_tunnel) else tr(R.string.tunnel_screen_044, instanceName), summary = tunnelSummary,
-                badge = tunnels?.let { tr(R.string.tunnel_screen_045, it.size) }
+                badge = if (provider.usesPastedConfig) pastedCount?.let { tr(R.string.tunnel_screen_045, it) } else tunnels?.let { tr(R.string.tunnel_screen_045, it.size) }
             ) { page = TunnelPage.Tunnels }
             }
             Spacer(Modifier.height(24.dp))
@@ -481,8 +487,8 @@ internal fun TunnelScreen(
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (running) Text(tr(R.string.tunnel_screen_064), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val list = tunnels
-            when {
+            val list = if (provider.usesPastedConfig) null else tunnels
+            if (!provider.usesPastedConfig) when {
                 key.isBlank() -> {
                     Text(tr(R.string.tunnel_screen_065, provider.keyLabel), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { page = TunnelPage.Provider }) { Text(tr(R.string.tunnel_screen_066)) }
@@ -497,6 +503,77 @@ internal fun TunnelScreen(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedButton(onClick = { openSakuraSite() }) { Text(tr(R.string.tunnel_screen_062, provider.displayName)) }
+                }
+            }
+            if (provider.manualTunnelIds && provider.usesPastedConfig) {
+                var draft by remember(instanceId, providerId) { mutableStateOf("") }
+                var cfgVersion by remember(instanceId, providerId) { mutableStateOf(0) }
+                val cfgs = remember(instanceId, providerId, cfgVersion) { loadPastedConfigs(context, instanceId) }
+                val allSelected = ids == PASTED_CONFIG_IDS
+                val selected = if (allSelected) cfgs.map { it.id } else pastedSelectedIds(ids)
+                fun commit(newList: List<PastedConfig>, newSelected: List<String>) {
+                    if (instanceId == null) return
+                    if (!savePastedConfigs(prefs, instanceId, newList)) { AppSnackbar.show(tr(R.string.tunnel_cfg_encrypt_failed)); return }
+                    ids = newSelected.filter { id -> newList.any { it.id == id } }.joinToString(",") { "$PASTED_CONFIG_IDS:$it" }
+                    saveTunnelIds(prefs, instanceId, providerId, ids)
+                    cfgVersion++
+                }
+                fun addConfig(raw: String) {
+                    val text = raw.trim()
+                    if (!(text.contains("serverAddr") || text.contains("server_addr"))) { AppSnackbar.show(tr(R.string.tunnel_cfg_not_config)); return }
+                    val id = newPastedConfigId(cfgs)
+                    userKeyFromConfig(text)?.let { u -> if (saveTunnelKey(prefs, providerId, u)) key = u }
+                    commit(cfgs + PastedConfig(id, text), selected + id)
+                    draft = ""
+                    AppSnackbar.show(tr(R.string.tunnel_cfg_saved))
+                }
+                Text(tr(R.string.tunnel_cfg_paste_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = draft, onValueChange = { draft = it },
+                    enabled = !running && instanceId != null, minLines = 3, maxLines = 6,
+                    label = { Text(tr(R.string.tunnel_cfg_label)) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = !running && instanceId != null,
+                        onClick = {
+                            val clip = (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                .primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            if (clip.isBlank()) AppSnackbar.show(tr(R.string.tunnel_cfg_clip_empty)) else addConfig(clip)
+                        }
+                    ) { Text(tr(R.string.tunnel_cfg_paste_clip), maxLines = 1, softWrap = false) }
+                    if (draft.isNotBlank()) OutlinedButton(enabled = !running && instanceId != null, onClick = { addConfig(draft) }) {
+                        Text(tr(R.string.tunnel_cfg_save), maxLines = 1, softWrap = false)
+                    }
+                }
+                if (cfgs.isEmpty()) Text(tr(R.string.tunnel_cfg_empty), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                cfgs.forEach { c ->
+                    val info = remember(c.id, c.config) { describePastedConfig(c.config) }
+                    val on = c.id in selected
+                    androidx.compose.material3.Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(info.name ?: "#${c.id}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull(info.address, info.localPort?.let { tr(R.string.tunnel_cfg_local, it) }).joinToString(" · ").ifBlank { "—" },
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
+                            androidx.compose.material3.Checkbox(
+                                checked = on, enabled = !running,
+                                onCheckedChange = { v -> commit(cfgs, if (v) selected + c.id else selected - c.id) }
+                            )
+                            androidx.compose.material3.IconButton(enabled = !running, onClick = {
+                                commit(cfgs.filter { it.id != c.id }, selected - c.id)
+                                AppSnackbar.show(tr(R.string.tunnel_cfg_deleted))
+                            }) { androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = tr(R.string.tunnel_cfg_delete)) }
+                        }
+                    }
                 }
             }
             list?.forEach { t ->
@@ -552,7 +629,11 @@ internal fun TunnelScreen(
         },
         label = "tunnelPage"
     ) { p ->
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val tunnelFocus = androidx.compose.ui.platform.LocalFocusManager.current
+        Column(
+            Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { tunnelFocus.clearFocus(force = true) } },
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             when (p) {
                 TunnelPage.Main -> MainPage()
                 TunnelPage.Provider -> ProviderPage()

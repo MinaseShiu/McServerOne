@@ -387,7 +387,7 @@ private fun extractFrpcFromTgz(source: java.io.InputStream, dest: File) {
         val base = name.substringAfterLast('/')
         val padded = (size + 511) / 512 * 512
         val lower = base.lowercase()
-        val isBinary = lower.contains("frpc") && listOf(".ini", ".md", ".toml", ".txt", ".json", ".yaml", ".yml").none { lower.endsWith(it) }
+        val isBinary = (lower.contains("frpc") || lower.contains("chml")) && listOf(".ini", ".md", ".toml", ".txt", ".json", ".yaml", ".yml").none { lower.endsWith(it) }
         if ((type == 0 || type == '0'.code) && isBinary) {
             dest.outputStream().use { out ->
                 var left = size
@@ -632,7 +632,7 @@ class TunnelService : Service() {
             val reason = (e.message ?: e.javaClass.simpleName).replace(key, "****")
             TunnelState.append(tr(R.string.tunnel_manager_053, reason))
             // A rejected credential or a bad selection will not fix itself by retrying; a network hiccup might.
-            val fatal = reason.startsWith("HTTP 40") || reason.contains("同一个节点") || reason.contains("没有找到已选")
+            val fatal = reason.startsWith("HTTP 40") || e is TunnelConfigException
             TunnelState.setProblem(if (reason.startsWith("HTTP 40")) tr(R.string.tunnel_manager_045, provider.keyLabel) else tr(R.string.tunnel_manager_054, reason), fatal)
             return -1
         }

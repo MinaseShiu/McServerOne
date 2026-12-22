@@ -39,6 +39,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -153,6 +157,8 @@ internal fun ModManagerScreen(
             if (offset == 0) results.clear()
             results.addAll(page.filter { p -> results.none { it.id == p.id } })
             canLoadMore = page.size >= 20
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e // a newer search (source/filter switch) replaced this one; not an error
         } catch (e: Exception) {
             searchError = tr(R.string.mod_search_failed, e.message ?: tr(R.string.common_network_error))
             if (offset == 0) results.clear()
@@ -162,7 +168,8 @@ internal fun ModManagerScreen(
         }
     }
 
-    LaunchedEffect(source, submittedQuery, mcVersion, tab, category) {
+    var sourceModeKey by remember { mutableStateOf(0) }
+    LaunchedEffect(source, submittedQuery, mcVersion, tab, category, sourceModeKey) {
         if (tab == "browse" && opened == null) runSearch(0)
     }
 
@@ -179,7 +186,11 @@ internal fun ModManagerScreen(
         return
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    var pageBottomPx by remember { mutableStateOf(0f) }
+    Column(
+        Modifier.fillMaxSize().onGloballyPositioned { pageBottomPx = it.boundsInWindow().bottom },
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -244,14 +255,32 @@ internal fun ModManagerScreen(
         var modMode by remember { mutableStateOf(DownloadSources.normalize(modPrefs.getString("mod_source", "auto"))) }
         // 自动 follows the global choice from Settings; 官方/镜像 here wins over it.
         repo.downloadMode = DownloadSources.effective(modMode, modPrefs)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            listOf("auto" to tr(R.string.mod_screens_017), "mirror" to tr(R.string.mod_screens_018), "official" to tr(R.string.mod_screens_019)).forEach { (id, label) ->
-                androidx.compose.material3.FilterChip(
-                    selected = modMode == id,
-                    onClick = { modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs) },
-                    label = { Text(label) }
-                )
+        val modModes = listOf("auto" to tr(R.string.mod_screens_017), "mirror" to tr(R.string.mod_screens_018), "official" to tr(R.string.mod_screens_019))
+        var modModeMenu by remember { mutableStateOf(false) }
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable { modModeMenu = true },
+                shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    Spacer(Modifier.weight(1f))
+                    Text(modModes.firstOrNull { it.first == modMode }?.second.orEmpty(), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
+            }
+        }
+        run {
+            BottomSelectionSheet(visible = modModeMenu, title = tr(R.string.mod_screens_016), subtitle = null, onDismiss = { modModeMenu = false }) {
+                items(modModes, key = { it.first }) { (id, label) ->
+                    SelectionOptionRow(label, modMode == id) {
+                        modModeMenu = false
+                        if (modMode != id) {
+                            modMode = id; modPrefs.edit().putString("mod_source", id).apply(); repo.downloadMode = DownloadSources.effective(id, modPrefs)
+                            sourceModeKey++
+                        }
+                    }
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -295,6 +324,48 @@ internal fun ModManagerScreen(
                     Text(category?.label ?: tr(R.string.mod_screens_021), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = tr(R.string.mod_screens_022))
                 }
+                if (categorySheet) {
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    var buttonBottomPx by remember { mutableStateOf(0f) }
+                    androidx.compose.ui.window.Popup(
+                        popupPositionProvider = object : androidx.compose.ui.window.PopupPositionProvider {
+                            override fun calculatePosition(
+                                anchorBounds: androidx.compose.ui.unit.IntRect,
+                                windowSize: androidx.compose.ui.unit.IntSize,
+                                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                                popupContentSize: androidx.compose.ui.unit.IntSize
+                            ): androidx.compose.ui.unit.IntOffset {
+                                buttonBottomPx = anchorBounds.bottom.toFloat()
+                                return androidx.compose.ui.unit.IntOffset(anchorBounds.right - popupContentSize.width, anchorBounds.bottom)
+                            }
+                        },
+                        onDismissRequest = { categorySheet = false },
+                        properties = androidx.compose.ui.window.PopupProperties(focusable = true)
+                    ) {
+                        val maxHeight = with(density) { (pageBottomPx - buttonBottomPx).coerceAtLeast(160f).toDp() }
+                        Surface(
+                            modifier = Modifier.width(200.dp).heightIn(max = maxHeight - 4.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            tonalElevation = 6.dp,
+                            shadowElevation = 8.dp,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                                (listOf<ModCategory?>(null) + categories).forEach { option ->
+                                    Text(
+                                        option?.label ?: tr(R.string.mod_screens_021),
+                                        fontWeight = if (category?.id == option?.id) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (category?.id == option?.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth().clickable { category = option; categorySheet = false }
+                                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         AnimatedContent(
@@ -325,7 +396,7 @@ internal fun ModManagerScreen(
                         if (displayedSource == source && nearEnd && canLoadMore && !loading && results.isNotEmpty()) runSearch(results.size)
                     }
                 }
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(results, key = { it.source.name + it.id }) { project ->
                         Surface(
                             modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { opened = project },
@@ -354,23 +425,8 @@ internal fun ModManagerScreen(
                 }
             }
         }
-        if (categorySheet) {
-            BottomSelectionSheet(
-                title = tr(R.string.mod_screens_022),
-                subtitle = tr(R.string.mod_screens_026),
-                onDismiss = { categorySheet = false }
-            ) {
-                items(
-                    listOf<ModCategory?>(null) + categories,
-                    key = { it?.id ?: "__all_categories__" }
-                ) { option ->
-                    SelectionOptionRow(option?.label ?: tr(R.string.mod_screens_021), category?.id == option?.id) {
-                        category = option
-                        categorySheet = false
-                    }
-                }
-            }
-        }
+
+
     }
 }
 
@@ -403,6 +459,8 @@ private fun ModDetailPage(
             val list = withContext(Dispatchers.IO) { repo.versionsFor(project.source, project.id, mcVersion, loaders) }
             versions = list
             chosen = repo.recommended(list)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             versionError = tr(R.string.mod_version_read_failed, e.message ?: tr(R.string.common_network_error))
             versions = emptyList()
@@ -416,6 +474,8 @@ private fun ModDetailPage(
         try {
             plan = withContext(Dispatchers.IO) { repo.buildPlan(c, mcVersion, loaders, installedModKeys(dir), dir) }
             optionalChecked.clear()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             versionError = tr(R.string.mod_deps_failed, e.message ?: tr(R.string.common_network_error))
         } finally {
@@ -539,6 +599,8 @@ private fun ModDetailPage(
                         }
                         status = tr(R.string.mod_screens_040, queue.size)
                         onInstalled()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         failure = e.message ?: tr(R.string.mod_screens_041)
                         status = null
@@ -679,11 +741,11 @@ private fun InstalledModsPanel(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = search, onValueChange = { search = it }, singleLine = true,
-                placeholder = { Text(tr(R.string.mod_screens_055)) },
+                placeholder = { Text(tr(R.string.mod_screens_055), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)
             )
             OutlinedButton(onClick = { scope.launch { checkUpdates() } }, enabled = !checking && !busy) {
-                Text(if (checking) tr(R.string.mod_screens_056) else if (updates.isNotEmpty()) tr(R.string.mod_screens_057, updates.size) else tr(R.string.mod_screens_058))
+                Text(if (checking) tr(R.string.mod_screens_056) else if (updates.isNotEmpty()) tr(R.string.mod_screens_057, updates.size) else tr(R.string.mod_screens_058), maxLines = 1, softWrap = false)
             }
             IconButton(
                 onClick = { if (selectMode) { selectMode = false; selected.clear() } else { selected.clear(); selectMode = true } },
@@ -704,7 +766,7 @@ private fun InstalledModsPanel(
             Text(tr(R.string.mod_screens_060), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
         }
         val shownRows = rows.filter { search.isBlank() || it.fileName.contains(search.trim(), true) || (it.record?.title?.contains(search.trim(), true) == true) }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shownRows, key = { it.fileName }) { row ->
                 val isSelected = row.fileName in selected
                 val update = updates[row.fileName]

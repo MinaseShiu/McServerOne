@@ -125,6 +125,7 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
@@ -286,9 +287,12 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
+                  val rootFocus = LocalFocusManager.current
                   androidx.compose.foundation.layout.Box(
                     Modifier.fillMaxSize()
                         .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        // App-wide: tapping any blank area drops the text-field focus (cursor + keyboard).
+                        .pointerInput(Unit) { detectTapGestures { rootFocus.clearFocus(force = true) } }
                   ) {
                     MCServerOneHome(
                         themeMode = themeMode,
@@ -370,9 +374,39 @@ private fun MCServerOneHome(
     LaunchedEffect(downloads.size) {
         if (downloads.isNotEmpty()) InstallKeepAliveService.start(context, downloads.size) else InstallKeepAliveService.stop(context)
     }
+    // Notifications (Android 13+): ask once on the first launch, with a reason, instead of waiting for whichever feature
+    // happens to create a notification first. Shown before the other start-up prompts.
+    var showNotifDialog by remember { mutableStateOf(false) }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !preferences.getBoolean("notif_prompt_done", false) &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            kotlinx.coroutines.delay(800)
+            showNotifDialog = true
+        }
+    }
+    if (showNotifDialog) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text(tr(R.string.notif_perm_title)) },
+            text = { Text(tr(R.string.notif_perm_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showNotifDialog = false
+                    preferences.edit().putBoolean("notif_prompt_done", true).apply()
+                    notifPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }) { Text(tr(R.string.notif_perm_allow)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNotifDialog = false; preferences.edit().putBoolean("notif_prompt_done", true).apply() }) { Text(tr(R.string.notif_perm_later)) }
+            }
+        )
+    }
     var showBackgroundDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(2500)
+        while (showNotifDialog) kotlinx.coroutines.delay(500)
         if (!BackgroundAccess.isUnrestricted(context) && !preferences.getBoolean("background_prompt_never", false)) showBackgroundDialog = true
     }
     if (showBackgroundDialog) {
@@ -431,30 +465,47 @@ private fun MCServerOneHome(
     var updateProgressText by remember { mutableStateOf("") }
     var updateFile by remember { mutableStateOf<File?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
-    fun checkForUpdate() {
+    // [silent] is the automatic check at launch: no progress text or snackbars, and a failure is ignored.
+    fun checkForUpdate(silent: Boolean = false) {
         if (updateChecking || updateProgress != null) return
         updateChecking = true
-        updateNote = tr(R.string.main_activity_010)
+        if (!silent) updateNote = tr(R.string.main_activity_010)
         scope.launch {
             try {
                 val found = withContext(Dispatchers.IO) { UpdateManager.checkLatest(BuildConfig.VERSION_NAME, globalSource) }
                 if (found == null) {
-                    updateInfo = null
-                    updateNote = tr(R.string.main_activity_011)
-                    AppSnackbar.show(tr(R.string.main_activity_011))
+                    if (!silent) {
+                        updateInfo = null
+                        updateNote = tr(R.string.main_activity_011)
+                        AppSnackbar.show(tr(R.string.main_activity_011))
+                    }
                 } else {
                     if (updateInfo?.tag != found.tag) { updateFile = null; updateError = null }
                     updateInfo = found
                     updateNote = tr(R.string.main_activity_012, found.tag)
                     updateDialog = true
+                    if (silent) preferences.edit().putLong("update_last_prompt", System.currentTimeMillis()).apply()
                 }
             } catch (error: Exception) {
-                updateNote = tr(R.string.update_check_failed, error.message ?: tr(R.string.common_unknown_error))
-                AppSnackbar.show(updateNote)
+                if (!silent) {
+                    updateNote = tr(R.string.update_check_failed, error.message ?: tr(R.string.common_unknown_error))
+                    AppSnackbar.show(updateNote)
+                }
             } finally {
                 updateChecking = false
             }
         }
+    }
+    // Offer the newest stable release now and then: at most once per 3 days, never while a server runs,
+    // and not at all for 7 days after the user chose "mute".
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(3000)
+        // Do not stack the update prompt on top of the first-launch permission prompts.
+        while (showNotifDialog || showBackgroundDialog) kotlinx.coroutines.delay(500)
+        val now = System.currentTimeMillis()
+        val muted = now < preferences.getLong("update_snooze_until", 0L)
+        val recent = now - preferences.getLong("update_last_prompt", 0L) < 3L * 24 * 3600 * 1000
+        if (!muted && !recent && !ServerRuntimeState.running) checkForUpdate(silent = true)
     }
     fun startUpdateDownload() {
         val info = updateInfo ?: return
@@ -1022,6 +1073,8 @@ private fun MCServerOneHome(
                     }
                 }
                 javaInstallMessages[major] = withContext(Dispatchers.IO) { describeJavaRuntime(context, major) }
+                // Mark it installed before the progress state is cleared, otherwise the row flashes "Download" until the re-detect finishes.
+                javaInstalled[major] = true
                 status = tr(R.string.main_activity_031, major)
                 AppSnackbar.show(tr(R.string.main_activity_032, major))
             } catch (error: Exception) {
@@ -1573,7 +1626,7 @@ private fun MCServerOneHome(
                 // otherwise a 16dp strip of plain background shows above the bar.
                 .padding(
                     start = 18.dp, end = 18.dp, top = 16.dp,
-                    bottom = if (tab == "home" || tab == "settings" || tab == "instances" || tab == "tunnel") 0.dp else 16.dp
+                    bottom = if (tab == "home" || tab == "settings" || tab == "instances" || tab == "tunnel" || tab == "mods") 0.dp else 16.dp
                 ),
         verticalArrangement = Arrangement.spacedBy(if (tab == "terminal") 8.dp else 16.dp)
     ) {
@@ -1748,10 +1801,11 @@ private fun MCServerOneHome(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-            if (isDownloading) {
+            // Only for the server selected on the home page, and only while that one is installing.
+            if (selectedInstanceId in downloads) {
                 // Fixed height, one line per text and no installer log lines: nothing here changes size.
-                val names = downloads.keys.sorted().joinToString(tr(R.string.main_activity_078)) { preferences.getString("instance_name_$it", it) ?: it }
-                val values = downloads.values.map { it.progress }
+                val names = preferences.getString("instance_name_$selectedInstanceId", selectedInstanceId) ?: selectedInstanceId
+                val values = listOfNotNull(downloads[selectedInstanceId]?.progress)
                 val determinate = values.isNotEmpty() && values.all { it >= 0f }
                 Card(
                     modifier = Modifier.fillMaxWidth().height(84.dp),
@@ -1759,7 +1813,7 @@ private fun MCServerOneHome(
                 ) {
                     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.Center) {
                         Text(
-                            tr(R.string.main_activity_079, downloads.size, names),
+                            tr(R.string.main_activity_079, 1, names),
                             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer,
                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
@@ -2225,7 +2279,7 @@ private fun MCServerOneHome(
                     DetailInfoRow(tr(R.string.main_activity_130), preferences.getString("instance_folder_$configInstanceId", configInstanceId) ?: configInstanceId)
                     DetailInfoRow(tr(R.string.main_activity_131), runtimeStatusFor(configInstanceId))
                     OutlinedButton(onClick = { if (detailHasJar) { selectedTab = "serverSettings" } else { downloadTargetId = configInstanceId; selectedTab = "downloads" } }, modifier = Modifier.fillMaxWidth(), enabled = isReady && instanceIds.isNotEmpty() && (detailHasJar || configInstanceId !in downloads)) { Text(if (detailHasJar) tr(R.string.main_activity_132) else tr(R.string.main_activity_133)) }
-                    OutlinedButton(
+                    if (detailHasJar) OutlinedButton(
                         onClick = { selectedTab = "worlds" },
                         enabled = isReady && hasServerFolder && configInstanceId !in downloads,
                         modifier = Modifier.fillMaxWidth()
@@ -2240,19 +2294,21 @@ private fun MCServerOneHome(
                 }
             }
             if (detailHasJar) {
+            val launchLocked = ServerRuntimeState.activeInstanceId == configInstanceId &&
+                (ServerRuntimeState.running || ServerRuntimeState.starting || ServerRuntimeState.stopping || ServerRuntimeState.process?.isAlive == true)
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(16.dp).graphicsLayer { alpha = if (launchLocked) 0.5f else 1f }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
                             androidx.compose.material3.Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.padding(9.dp), tint = MaterialTheme.colorScheme.primary)
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(tr(R.string.main_activity_136), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(tr(R.string.main_activity_137), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(if (launchLocked) tr(R.string.launch_locked_hint) else tr(R.string.main_activity_137), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Surface(
-                        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(enabled = detailHasJar) { selectionSheet = "java" },
+                        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(enabled = detailHasJar && !launchLocked) { selectionSheet = "java" },
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
@@ -2288,6 +2344,7 @@ private fun MCServerOneHome(
                             Text(tr(R.string.main_activity_145).format(xmxNow, xmxNow / 1024f), fontWeight = FontWeight.SemiBold)
                         }
                         androidx.compose.material3.Slider(
+                            enabled = !launchLocked,
                             value = xmxNow.coerceIn(512, maxSliderMb).toFloat(),
                             onValueChange = { configuredXmx = ((it / 256f).roundToInt() * 256).toString() },
                             onValueChangeFinished = { persistMemory() },
@@ -2311,6 +2368,7 @@ private fun MCServerOneHome(
                     androidx.compose.animation.AnimatedVisibility(visible = launchAdvanced) {
                         Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
+                                enabled = !launchLocked,
                                 value = configuredXms,
                                 onValueChange = { raw ->
                                     val digits = raw.filter { it.isDigit() }.take(6)
@@ -2327,8 +2385,8 @@ private fun MCServerOneHome(
                             } else if (xmsValue > xmxNow) {
                                 Text(tr(R.string.main_activity_150), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
-                            OutlinedTextField(value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text(tr(R.string.main_activity_151)) }, placeholder = { Text(tr(R.string.main_activity_152)) }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
-                            OutlinedTextField(value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text(tr(R.string.main_activity_153)) }, placeholder = { Text(tr(R.string.main_activity_154)) }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                            OutlinedTextField(enabled = !launchLocked, value = configuredJvmArgs, onValueChange = { configuredJvmArgs = it; preferences.edit().putString("jvm_args_$configInstanceId", it).apply() }, label = { Text(tr(R.string.main_activity_151)) }, placeholder = { Text(tr(R.string.main_activity_152)) }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
+                            OutlinedTextField(enabled = !launchLocked, value = configuredServerArgs, onValueChange = { configuredServerArgs = it; preferences.edit().putString("server_args_$configInstanceId", it).apply() }, label = { Text(tr(R.string.main_activity_153)) }, placeholder = { Text(tr(R.string.main_activity_154)) }, minLines = 2, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large)
                             Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
                                 Text(tr(R.string.main_activity_155, configuredXms, configuredXmx), modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -2336,14 +2394,14 @@ private fun MCServerOneHome(
                                 configuredJavaMajor = recommendedJavaMajor(versionFor(configInstanceId))
                                 configuredXms = DEFAULT_XMS_MB.toString(); configuredXmx = DEFAULT_XMX_MB.toString(); configuredJvmArgs = ""; configuredServerArgs = "nogui"
                                 preferences.edit().remove("java_user_set_$configInstanceId").putInt("java_major_$configInstanceId", configuredJavaMajor).putString("jvm_xms_$configInstanceId", configuredXms).putString("jvm_xmx_$configInstanceId", configuredXmx).putString("jvm_args_$configInstanceId", "").putString("server_args_$configInstanceId", "nogui").apply()
-                            }, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.main_activity_156)) }
+                            }, enabled = !launchLocked, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.main_activity_156)) }
                         }
                     }
                     }
                 }
             }
             }
-            Card(modifier = Modifier.fillMaxWidth()) {
+            if (detailHasJar) Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(tr(R.string.main_activity_157), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     val modCore = preferences.getString("mc_core_$configInstanceId", null)
@@ -2461,8 +2519,8 @@ private fun MCServerOneHome(
                         }
                         Text(tr(R.string.main_activity_173, selectedDeleteIds.size), fontWeight = FontWeight.SemiBold)
                     }
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        androidx.compose.material3.IconButton(
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CircleIconButton(
                             onClick = {
                                 val allFav = selectedDeleteIds.all { it in favoriteIds }
                                 favoriteIds = if (allFav) favoriteIds - selectedDeleteIds else favoriteIds + selectedDeleteIds
@@ -2477,7 +2535,7 @@ private fun MCServerOneHome(
                                 tint = if (selectedDeleteIds.isNotEmpty()) Color(0xFFFFC107) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                             )
                         }
-                        androidx.compose.material3.IconButton(
+                        CircleIconButton(
                             onClick = {
                                 val targetId = selectedDeleteIds.singleOrNull()
                                 if (targetId != null) {
@@ -2488,13 +2546,42 @@ private fun MCServerOneHome(
                             },
                             enabled = selectedDeleteIds.size == 1 && !isCheckingDirectory
                         ) { androidx.compose.material3.Icon(Icons.Filled.Edit, contentDescription = tr(R.string.main_activity_175)) }
-                        androidx.compose.material3.IconButton(
+                        CircleIconButton(
+                            onClick = {
+                                val tree = selectedTreeUri
+                                val targets = selectedDeleteIds.toList()
+                                if (tree == null) AppSnackbar.show(tr(R.string.main_activity_324))
+                                else {
+                                    isCheckingDirectory = true
+                                    AppSnackbar.show(tr(R.string.ib_quick_backing_up, targets.size))
+                                    scope.launch {
+                                        var done = 0
+                                        var failure: String? = null
+                                        withContext(Dispatchers.IO) {
+                                            targets.forEach { id ->
+                                                if (failure != null) return@forEach
+                                                val folder = preferences.getString("instance_folder_$id", id) ?: id
+                                                try {
+                                                    createInstanceBackup(resolveServerDirectory(context, tree, folder), InstanceBackupOptions(), null, { _, _ -> }) { false }
+                                                    done++
+                                                } catch (e: IOException) {
+                                                    if (e.message != tr(R.string.world_manager_007)) failure = e.message ?: tr(R.string.common_storage_error)
+                                                } catch (e: Exception) { failure = e.message ?: tr(R.string.common_storage_error) }
+                                            }
+                                        }
+                                        isCheckingDirectory = false
+                                        AppSnackbar.show(failure?.let { tr(R.string.ib_quick_backup_failed, it) } ?: tr(R.string.ib_quick_backup_done, done))
+                                        isDeleteSelectionMode = false
+                                        selectedDeleteIds = emptySet()
+                                    }
+                                }
+                            },
+                            enabled = selectedDeleteIds.isNotEmpty() && !isCheckingDirectory
+                        ) { androidx.compose.material3.Icon(Icons.Filled.Backup, contentDescription = tr(R.string.ib_quick_backup)) }
+                        CircleIconButton(
                             onClick = { showBatchDeleteDialog = true },
                             enabled = selectedDeleteIds.isNotEmpty(),
-                            colors = androidx.compose.material3.IconButtonDefaults.iconButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error,
-                                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            )
+                            contentColor = MaterialTheme.colorScheme.error
                         ) { androidx.compose.material3.Icon(Icons.Filled.Delete, contentDescription = tr(R.string.main_activity_176)) }
                     }
                 }
@@ -2644,6 +2731,8 @@ private fun MCServerOneHome(
                     }
                     status = tr(R.string.main_activity_191, target, result)
                     preferences.edit()
+                        .putBoolean("instance_has_jar_$target", true)
+                        .putBoolean("instance_has_folder_$target", true)
                         .putString("mc_core_$target", coreName)
                         .putString("mc_version_$target", versionName)
                         .putInt("mc_build_$target", if (coreName == "Paper") buildId else -1)
@@ -3024,8 +3113,15 @@ private fun MCServerOneHome(
                         if (pendingUpdate.apkUrl == null) {
                             Text(tr(R.string.main_activity_283), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
-                        TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pendingUpdate.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) {
-                            Text(tr(R.string.main_activity_284))
+                        Column {
+                            TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pendingUpdate.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) {
+                                Text(tr(R.string.main_activity_284), maxLines = 1, softWrap = false)
+                            }
+                            TextButton(enabled = updateProgress == null, onClick = {
+                                preferences.edit().putLong("update_snooze_until", System.currentTimeMillis() + 7L * 24 * 3600 * 1000).apply()
+                                updateDialog = false
+                                AppSnackbar.show(tr(R.string.update_snoozed))
+                            }) { Text(tr(R.string.update_snooze), maxLines = 1, softWrap = false) }
                         }
                     }
                 },
@@ -3222,7 +3318,7 @@ private fun MCServerOneHome(
                                         preferences.edit().putString("selected_instance", targetId).apply()
                                         ServerRuntimeState.clearLogs()
                                         ServerRuntimeState.statusInstanceId = targetId
-                                        ServerRuntimeState.status = tr(R.string.main_activity_320, displayName)
+                                        ServerRuntimeState.setStatus(R.string.main_activity_320, displayName)
                                     }
                                     pendingInstanceId = null
                                 }
@@ -3522,25 +3618,35 @@ private fun MCServerOneHome(
                 }
             } else if (sheetKey == "language") {
                 item {
-                    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
                             AppLanguage.SYSTEM to tr(R.string.language_system),
                             AppLanguage.ZH to tr(R.string.language_zh),
                             AppLanguage.EN to tr(R.string.language_en)
                         ).forEach { (key, label) ->
-                            androidx.compose.material3.FilterChip(
-                                selected = AppLanguage.saved(context) == key,
+                            val current = AppLanguage.saved(context) == key
+                            Surface(
                                 onClick = {
-                                    if (AppLanguage.saved(context) != key) {
+                                    if (!current) {
                                         AppLanguage.save(context, key)
                                         McApp.refresh()
                                         selectionSheet = ""
                                         (context as? android.app.Activity)?.recreate()
                                     }
                                 },
-                                label = { Text(label) },
+                                color = if (current) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier.fillMaxWidth()
-                            )
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    if (current) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                                }
+                            }
                         }
                         Text(tr(R.string.language_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -4989,5 +5095,25 @@ private fun SettingsItem(
                 modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+
+/** A 40dp round icon button: the ripple is always a circle, so equal spacing between buttons looks equal. */
+@Composable
+private fun CircleIconButton(
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    content: @Composable () -> Unit
+) {
+    Box(
+        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides (if (enabled) contentColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+        ) { content() }
     }
 }
