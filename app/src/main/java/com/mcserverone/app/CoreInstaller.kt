@@ -46,7 +46,7 @@ private fun acquireInstallerWakeLock(context: Context): android.os.PowerManager.
  *  - "@libraries/.../unix_args.txt" for modern Forge/NeoForge (started with `java @args`), or
  *  - the name of the generated `forge-*.jar` for legacy versions (started with `java -jar`).
  */
-internal fun runLoaderInstaller(
+private fun runLoaderInstallerIn(
     context: Context,
     directory: File,
     installerName: String,
@@ -102,6 +102,57 @@ internal fun runLoaderInstaller(
         ?: throw IOException(tr(R.string.core_installer_009, directory.absolutePath) + tail.toString().ifBlank { tr(R.string.core_installer_007) } + tr(R.string.core_installer_008, INSTALLER_LOG_NAME))
 }
 
+
+/**
+ * Forge / NeoForge installer entry point. Modern versions (Java 17+, started through an args file) install in a
+ * private ASCII staging folder whose "libraries" is a link to the shared libraries folder, so the libraries land
+ * in one place for every instance (like FCL) and the instance folder only gets the small files it needs.
+ * Older Forge (java -jar) keeps its libraries in the instance, so it installs there as before.
+ */
+internal fun runLoaderInstaller(
+    context: Context,
+    directory: File,
+    installerName: String,
+    javaMajor: Int,
+    onLine: (String) -> Unit
+): String {
+    if (javaMajor < 17) return runLoaderInstallerIn(context, directory, installerName, javaMajor, onLine)
+    val shared = sharedLibrariesDirectory(context, directory).apply { mkdirs() }
+    val staging = File(context.filesDir, "server-runtime/install-staging").also { it.deleteRecursively(); it.mkdirs() }
+    try {
+        val linked = runCatching {
+            java.nio.file.Files.createSymbolicLink(File(staging, "libraries").toPath(), shared.toPath()); true
+        }.getOrDefault(false)
+        File(directory, installerName).copyTo(File(staging, installerName), overwrite = true)
+        val target = try {
+            runLoaderInstallerIn(context, staging, installerName, javaMajor, onLine)
+        } finally {
+            runCatching { File(staging, INSTALLER_LOG_NAME).takeIf { it.isFile }?.copyTo(File(directory, INSTALLER_LOG_NAME), overwrite = true) }
+        }
+        if (!target.startsWith("@")) throw IOException(tr(R.string.shared_libraries_not_args, target))
+        if (!linked) {
+            // No link support: move what the installer wrote into the shared folder instead.
+            val local = File(staging, "libraries")
+            local.walkTopDown().filter { it.isFile && it.name != "unix_args.txt" && it.name != "win_args.txt" }.toList().forEach { f ->
+                val dest = File(shared, f.relativeTo(local).path)
+                if (dest.exists()) f.delete() else { dest.parentFile?.mkdirs(); if (!f.renameTo(dest)) { f.copyTo(dest); f.delete() } }
+            }
+        }
+        // Everything except the libraries and the installer itself goes into the instance (user_jvm_args.txt, run scripts...).
+        staging.listFiles()?.filter { it.name != "libraries" && it.name != installerName && it.name != INSTALLER_LOG_NAME }?.forEach { f ->
+            f.copyRecursively(File(directory, f.name), overwrite = true)
+        }
+        // The launch args file stays in the instance too, so the instance is recognised as installed.
+        val rel = target.removePrefix("@")
+        File(staging, rel).copyTo(File(directory, rel).also { it.parentFile?.mkdirs() }, overwrite = true)
+        runCatching { File(directory, SHARED_LIBRARIES_MARKER).createNewFile() }
+        return target
+    } finally {
+        // Delete the link itself first so the shared libraries are never touched.
+        File(staging, "libraries").let { if (java.nio.file.Files.isSymbolicLink(it.toPath())) it.delete() }
+        staging.deleteRecursively()
+    }
+}
 
 /**
  * Runs the official Quilt installer in CLI mode. Quilt Installer 0.15.x requires Java 17,

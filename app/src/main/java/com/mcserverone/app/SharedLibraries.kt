@@ -13,7 +13,8 @@ import java.security.MessageDigest
  * there, so the server folder itself may keep its real name. Instances that already have an ASCII folder are left
  * untouched until they once needed the shared folder (a marker file remembers that).
  */
-private const val SHARED_MARKER = ".mso-shared-libraries"
+internal const val SHARED_LIBRARIES_MARKER = ".mso-shared-libraries"
+private const val SHARED_MARKER = SHARED_LIBRARIES_MARKER
 
 internal fun isAsciiPath(path: String): Boolean = path.all { it.code in 0x20..0x7e }
 
