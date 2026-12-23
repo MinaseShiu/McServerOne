@@ -86,7 +86,9 @@ internal fun argsFromVersionJson(json: String, libraryDirectory: String, extraLi
                     val file = parts[1] + "-" + parts[2] + (if (parts.size >= 4) "-" + parts[3] else "") + ".jar"
                     parts[0].replace('.', '/') + "/" + parts[1] + "/" + parts[2] + "/" + file
                 } else null
-            if (rel != null && File(libraryDirectory, rel).isFile) classpath += File(libraryDirectory, rel).path
+            // The shim's own server list is authoritative; the client json also holds client-only libraries (e.g. nimbus-jose-jwt on 1.21.5)
+            // whose modules do not exist in the trimmed Android runtime, so it is only a fallback.
+            if (extraLibraries.isEmpty() && rel != null && File(libraryDirectory, rel).isFile) classpath += File(libraryDirectory, rel).path
             if (parts.size >= 3 && parts[0] == "net.minecraftforge" && parts[1] == "forge") forgeVersion = parts[2]
         }
     }
