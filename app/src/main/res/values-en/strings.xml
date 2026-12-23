@@ -918,7 +918,7 @@
     <string name="main_activity_108">Server shutting down…</string>
     <string name="main_activity_109">Server starting…</string>
     <string name="main_activity_110">Server closed</string>
-    <string name="main_activity_111">Server address %1$s</string>
+    <string name="main_activity_111">Address %1$s</string>
     <string name="main_activity_112">" (⚠ port mismatch)"</string>
     <string name="main_activity_113">Tunnel problem — tap \"Tunnel\" at the bottom to see</string>
     <string name="main_activity_114">"Tunnel: "</string>

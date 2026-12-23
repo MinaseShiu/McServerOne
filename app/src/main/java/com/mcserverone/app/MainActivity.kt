@@ -108,6 +108,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Language
@@ -2183,7 +2184,7 @@ private fun MCServerOneHome(
                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                             color = if (tunnelProblem != null && tunnelAddress == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                                         )
-                                        if (tunnelAddress != null) Text(tr(R.string.main_activity_116), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (tunnelAddress != null) androidx.compose.material3.Icon(Icons.Filled.ContentCopy, contentDescription = tr(R.string.main_activity_116), modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                                 androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
