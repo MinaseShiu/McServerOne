@@ -66,6 +66,19 @@ internal fun prepareSharedLibraryLaunch(context: Context, working: File, launchT
     // state it explicitly whether or not the original file did.
     rewritten = Regex("(?m)^-DlibraryDirectory=.*$").replace(rewritten, "")
     rewritten = "-DlibraryDirectory=$base\n" + rewritten
+    // Forge 52+ writes only "-jar <name>-shim.jar" and lets the shim find its libraries next to itself. Put a copy of the
+    // shim beside the shared "libraries" folder (the same layout as a normal server) and start that one.
+    Regex("(?m)(?<=^|\\s)(?<jar>[^\\s]*-shim\\.jar)(?=\\s|$)").find(rewritten)?.let { m ->
+        val shimName = m.groups["jar"]!!.value
+        val source = File(shimName).takeIf { it.isAbsolute } ?: File(working, shimName)
+        val parent = shared.parentFile
+        if (source.isFile && parent != null) {
+            val copy = File(parent, source.name)
+            if (!copy.isFile || copy.length() != source.length()) source.copyTo(copy, overwrite = true)
+            rewritten = rewritten.replace(shimName, copy.absolutePath)
+        }
+    }
+    log(tr(R.string.shared_libraries_args, rewritten.lineSequence().filter { it.isNotBlank() }.take(4).joinToString(" | ").take(300)))
     val present = shared.walkTopDown().count { it.isFile && it.name.endsWith(".jar") }
     log(tr(R.string.shared_libraries_state, moved, present))
     if (present == 0) throw IOException(tr(R.string.shared_libraries_empty))
