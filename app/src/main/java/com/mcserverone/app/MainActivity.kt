@@ -2724,7 +2724,7 @@ private fun MCServerOneHome(
                         val currentName = preferences.getString("instance_name_$target", target) ?: target
                         val currentFolder = preferences.getString("instance_folder_$target", target) ?: target
                         val auto = preferences.getBoolean("instance_autoname_$target", false)
-                        val forgeNeedsAscii = coreName.equals("Forge", true) && (!isAsciiName(currentFolder) || !isAsciiName(currentName))
+                        val forgeNeedsAscii = FORGE_REQUIRES_ASCII && coreName.equals("Forge", true) && (!isAsciiName(currentFolder) || !isAsciiName(currentName))
                         if ((auto || forgeNeedsAscii) && ServerRuntimeState.activeInstanceId != target) {
                             val others = instanceIds.filter { it != target }.map { preferences.getString("instance_name_$it", it) ?: it }
                             val newName = uniqueInstanceName("$coreName-$versionName", others)
@@ -4757,13 +4757,19 @@ private fun writeInstanceDisplayName(context: Context, serverFolder: DocumentFil
     writeServerInfo(context, serverFolder, metadata.toString(2))
 }
 
+/**
+ * Forge cannot boot from a folder with non-ASCII characters on its own; since its libraries are started from a shared
+ * ASCII folder (SharedLibraries.kt) any name is allowed. Set to true to bring the old "Forge names must be ASCII" rule back.
+ */
+internal const val FORGE_REQUIRES_ASCII = false
+
 internal fun isAsciiName(value: String): Boolean = value.all { it.code in 32..126 }
 
 /** Folder name for a display name, or null when it is unusable for this core (Forge needs ASCII). */
 internal fun instanceFolderFor(display: String, core: String?): String? {
     val folder = display.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trim('.').take(64).trim().trim('.')
     if (folder.isEmpty()) return null
-    if (core.equals("Forge", true) && !isAsciiName(folder)) return null
+    if (FORGE_REQUIRES_ASCII && core.equals("Forge", true) && !isAsciiName(folder)) return null
     return folder
 }
 

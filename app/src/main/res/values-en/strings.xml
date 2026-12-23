@@ -1384,6 +1384,9 @@
     <string name="background_vendor_message">The app is on Android\'s battery optimisation allow-list, but some phones (ColorOS / OxygenOS, MIUI, HarmonyOS, OriginOS...) have their own background manager that an app cannot switch on for you.\n\nOpen \"App info → Battery\" and set background behaviour to \"Allow background activity / Unrestricted\". Locking the app in the recent-tasks screen also helps; otherwise the server may still be killed.</string>
     <string name="background_vendor_ok">Got it</string>
     <string name="overlay_revoke_hint">Android does not let an app revoke this permission itself. Switch off \"Display over other apps\" on the page that opens.</string>
+    <string name="shared_libraries_moving">[MSO] The instance path has non-ASCII characters, so Forge libraries are moved to a shared folder: %1$s</string>
+    <string name="shared_libraries_missing">Forge launch arguments file not found: %1$s</string>
+    <string name="shared_libraries_failed">[MSO] Could not set up shared libraries, starting with the original paths: %1$s</string>
     <string name="easytier_room_add_community">Add community node</string>
     <string name="easytier_room_reset">Reset to default</string>
     <string name="easytier_room_howto_title">How friends join</string>
