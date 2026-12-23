@@ -124,6 +124,12 @@ internal fun runLoaderInstaller(
             java.nio.file.Files.createSymbolicLink(File(staging, "libraries").toPath(), shared.toPath()); true
         }.getOrDefault(false)
         File(directory, installerName).copyTo(File(staging, installerName), overwrite = true)
+        // The loader's version.json (main class, module path, JVM options) is what lets Forge 52+ start without its shim.
+        runCatching {
+            java.util.zip.ZipFile(File(directory, installerName)).use { zip ->
+                zip.getEntry("version.json")?.let { e -> zip.getInputStream(e).use { it.copyTo(File(directory, FORGE_VERSION_JSON).outputStream()) } }
+            }
+        }
         val target = try {
             runLoaderInstallerIn(context, staging, installerName, javaMajor, onLine)
         } finally {

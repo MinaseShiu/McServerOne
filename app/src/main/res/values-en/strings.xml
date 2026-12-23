@@ -1391,6 +1391,8 @@
     <string name="shared_libraries_empty">The shared libraries folder has no jars and the instance has none either. Remove this instance\'s core and install Forge again.</string>
     <string name="shared_libraries_not_args">The installer did not produce a launch args file (got: %1$s), so shared libraries cannot be used.</string>
     <string name="shared_libraries_args">[MSO] Start of the launch arguments: %1$s</string>
+    <string name="shared_libraries_direct">[MSO] New Forge bootstrap: skipping the shim and starting directly from version.json</string>
+    <string name="shared_libraries_no_json">[MSO] Forge version.json is missing (instance installed by an older build). Remove the core and install Forge again</string>
     <string name="easytier_room_add_community">Add community node</string>
     <string name="easytier_room_reset">Reset to default</string>
     <string name="easytier_room_howto_title">How friends join</string>

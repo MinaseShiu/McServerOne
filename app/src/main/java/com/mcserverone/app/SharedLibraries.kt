@@ -3,6 +3,8 @@ package com.mcserverone.app
 import android.content.Context
 import java.io.File
 import java.io.IOException
+import org.json.JSONArray
+import org.json.JSONObject
 import java.security.MessageDigest
 
 /**
@@ -14,6 +16,67 @@ import java.security.MessageDigest
  * untouched until they once needed the shared folder (a marker file remembers that).
  */
 internal const val SHARED_LIBRARIES_MARKER = ".mso-shared-libraries"
+/** The loader's own launch description (a copy of the installer's version.json), kept in the instance at install time. */
+internal const val FORGE_VERSION_JSON = ".mso-forge-version.json"
+
+/**
+ * Forge 52+ servers only ship "-jar <shim>", and that shim looks for ./libraries itself, which cannot be redirected.
+ * A client launcher (FCL) never uses the shim: it reads the loader's version.json and starts the real main class with
+ * -DlibraryDirectory. The same is done here for the server, with the launch target switched to the server one.
+ * Returns the argument lines, or null when the json cannot be understood.
+ */
+internal fun argsFromVersionJson(json: String, libraryDirectory: String): List<String>? = runCatching {
+    val root = JSONObject(json)
+    val mainClass = root.optString("mainClass").takeIf { it.isNotBlank() } ?: return null
+    val args = root.optJSONObject("arguments") ?: return null
+    val versionName = root.optString("id")
+    fun flatten(array: JSONArray?): List<String> = buildList {
+        if (array == null) return@buildList
+        for (i in 0 until array.length()) {
+            when (val item = array.get(i)) {
+                is String -> add(item)
+                is JSONObject -> {
+                    val rules = item.optJSONArray("rules")
+                    val allowed = rules == null || (0 until rules.length()).map { rules.getJSONObject(it) }.let { list ->
+                        var ok = false
+                        list.forEach { r ->
+                            val os = r.optJSONObject("os")?.optString("name").orEmpty()
+                            val applies = (os.isEmpty() || os == "linux") && r.optJSONObject("features") == null
+                            if (applies) ok = r.optString("action") == "allow"
+                        }
+                        ok
+                    }
+                    if (allowed) {
+                        when (val v = item.opt("value")) {
+                            is String -> add(v)
+                            is JSONArray -> for (j in 0 until v.length()) add(v.getString(j))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fun fill(token: String) = token
+        .replace("\${library_directory}", libraryDirectory)
+        .replace("\${classpath_separator}", ":")
+        .replace("\${version_name}", versionName)
+    val jvm = mutableListOf<String>()
+    val raw = flatten(args.optJSONArray("jvm"))
+    var i = 0
+    while (i < raw.size) {
+        val t = fill(raw[i])
+        when {
+            raw[i] == "-cp" || raw[i] == "-classpath" -> i++ // the loader sets up its own module path
+            t.contains("\${") -> {} // client-only placeholder (natives folder, launcher name...): drop just this option
+            else -> jvm += t
+        }
+        i++
+    }
+    val game = flatten(args.optJSONArray("game")).map { fill(it).replace("forgeclient", "forgeserver").replace("forge_client", "forge_server") }
+        .filter { !it.contains("\${") }
+    jvm + mainClass + game
+}.getOrNull()
+
 private const val SHARED_MARKER = SHARED_LIBRARIES_MARKER
 
 internal fun isAsciiPath(path: String): Boolean = path.all { it.code in 0x20..0x7e }
@@ -66,6 +129,16 @@ internal fun prepareSharedLibraryLaunch(context: Context, working: File, launchT
     // state it explicitly whether or not the original file did.
     rewritten = Regex("(?m)^-DlibraryDirectory=.*$").replace(rewritten, "")
     rewritten = "-DlibraryDirectory=$base\n" + rewritten
+    // Forge 52+: do not use the shim at all when the loader's version.json is available (see argsFromVersionJson).
+    if (Regex("-shim\\.jar").containsMatchIn(rewritten)) {
+        val jsonFile = File(working, FORGE_VERSION_JSON)
+        val generated = if (jsonFile.isFile) argsFromVersionJson(jsonFile.readText(), base) else null
+        if (generated != null) {
+            val extra = Regex("(?m)^-D(?!libraryDirectory)\\S+$").findAll(rewritten).map { it.value }.toList()
+            rewritten = (extra + generated).joinToString("\n") + "\n"
+            log(tr(R.string.shared_libraries_direct))
+        } else log(tr(R.string.shared_libraries_no_json))
+    }
     // Forge 52+ writes only "-jar <name>-shim.jar" and lets the shim find its libraries next to itself. Put a copy of the
     // shim beside the shared "libraries" folder (the same layout as a normal server) and start that one.
     Regex("(?m)(?<=^|\\s)(?<jar>[^\\s]*-shim\\.jar)(?=\\s|$)").find(rewritten)?.let { m ->
