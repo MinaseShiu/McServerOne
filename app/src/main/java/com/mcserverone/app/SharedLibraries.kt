@@ -25,7 +25,7 @@ internal const val FORGE_VERSION_JSON = ".mso-forge-version.json"
  * -DlibraryDirectory. The same is done here for the server, with the launch target switched to the server one.
  * Returns the argument lines, or null when the json cannot be understood.
  */
-internal fun argsFromVersionJson(json: String, libraryDirectory: String): List<String>? = runCatching {
+internal fun argsFromVersionJson(json: String, libraryDirectory: String, extraLibraries: List<String> = emptyList()): List<String>? = runCatching {
     val root = JSONObject(json)
     val mainClass = root.optString("mainClass").takeIf { it.isNotBlank() } ?: return null
     val args = root.optJSONObject("arguments") ?: return null
@@ -90,6 +90,8 @@ internal fun argsFromVersionJson(json: String, libraryDirectory: String): List<S
             if (parts.size >= 3 && parts[0] == "net.minecraftforge" && parts[1] == "forge") forgeVersion = parts[2]
         }
     }
+    // Libraries the loader inherits from vanilla (jopt-simple...) are not in its json; the server shim lists them all.
+    extraLibraries.forEach { rel -> File(libraryDirectory, rel).takeIf { it.isFile }?.let { classpath += it.path } }
     forgeVersion?.let { v ->
         listOf("server", "universal").forEach { c ->
             File(libraryDirectory, "net/minecraftforge/forge/$v/forge-$v-$c.jar").takeIf { it.isFile }?.let { classpath += it.path }
@@ -102,6 +104,16 @@ internal fun argsFromVersionJson(json: String, libraryDirectory: String): List<S
         .filter { !it.contains("\${") }
     jvm + mainClass + game
 }.getOrNull()
+
+/** Library paths (relative to "libraries") that the instance's Forge shim jar says a server needs. */
+private fun shimLibraryList(working: File): List<String> {
+    val shim = working.listFiles { f -> f.isFile && f.name.endsWith("-shim.jar") }?.firstOrNull() ?: return emptyList()
+    java.util.zip.ZipFile(shim).use { zip ->
+        val entry = zip.entries().asSequence().firstOrNull { it.name.endsWith(".list") } ?: return emptyList()
+        val text = zip.getInputStream(entry).bufferedReader().readText()
+        return Regex("[A-Za-z0-9_.+\\-]+(?:/[A-Za-z0-9_.+\\-]+)+\\.jar").findAll(text).map { it.value.removePrefix("libraries/") }.distinct().toList()
+    }
+}
 
 private const val SHARED_MARKER = SHARED_LIBRARIES_MARKER
 
@@ -158,7 +170,8 @@ internal fun prepareSharedLibraryLaunch(context: Context, working: File, launchT
     // Forge 52+: do not use the shim at all when the loader's version.json is available (see argsFromVersionJson).
     if (Regex("-shim\\.jar").containsMatchIn(rewritten)) {
         val jsonFile = File(working, FORGE_VERSION_JSON)
-        val generated = if (jsonFile.isFile) argsFromVersionJson(jsonFile.readText(), base) else null
+        val shimLibraries = runCatching { shimLibraryList(working) }.getOrDefault(emptyList())
+        val generated = if (jsonFile.isFile) argsFromVersionJson(jsonFile.readText(), base, shimLibraries) else null
         if (generated != null) {
             val extra = Regex("(?m)^-D(?!libraryDirectory)\\S+$").findAll(rewritten).map { it.value }.toList()
             rewritten = (extra + generated).joinToString("\n") + "\n"
