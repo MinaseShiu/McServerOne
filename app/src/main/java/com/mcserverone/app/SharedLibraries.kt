@@ -99,6 +99,9 @@ internal fun argsFromVersionJson(json: String, libraryDirectory: String, extraLi
             File(libraryDirectory, "net/minecraftforge/forge/$v/forge-$v-$c.jar").takeIf { it.isFile }?.let { classpath += it.path }
         }
     }
+    // nimbus-jose-jwt (Forge 1.21.5+) requires the module jdk.crypto.cryptoki, which the trimmed Android runtime does not have,
+    // and module resolution then fails before Forge starts. Leave it off the class path.
+    classpath.removeAll { File(it).name.startsWith("nimbus-jose-jwt") }
     if (classpath.isEmpty()) return null
     jvm += listOf("-cp", classpath.joinToString(":"))
     if (jvm.none { it.startsWith("-DlibraryDirectory=") }) jvm += "-DlibraryDirectory=$libraryDirectory"
