@@ -509,7 +509,7 @@ class ServerRuntimeService : Service() {
             val userChoseGc = jvmArgs.any { Regex("^-XX:[+-]Use[A-Za-z0-9]+GC$", RegexOption.IGNORE_CASE).matches(it) }
             var autoConfirmFml = false
             // Forge cannot boot from a folder whose path has non-ASCII characters; its libraries then go through an ASCII shared folder.
-            val launchArg = if (jarName.startsWith("@") && jarName.contains("/net/minecraftforge/") && needsSharedLibraries(working)) {
+            val launchArg = if (jarName.startsWith("@") && needsSharedLibraries(working)) {
                 try { prepareSharedLibraryLaunch(this, working, jarName) { line -> ServerRuntimeState.append(line) } } catch (e: Exception) {
                     ServerRuntimeState.append(tr(R.string.shared_libraries_failed, e.message ?: e.javaClass.simpleName)); jarName
                 }

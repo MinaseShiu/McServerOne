@@ -116,8 +116,8 @@ internal fun runLoaderInstaller(
     javaMajor: Int,
     onLine: (String) -> Unit
 ): String {
-    // Only Forge has the non-ASCII path problem; NeoForge (and old, jar-started Forge) keep installing into the instance.
-    if (javaMajor < 17 || !installerName.startsWith("forge-", ignoreCase = true)) return runLoaderInstallerIn(context, directory, installerName, javaMajor, onLine)
+    // Forge and NeoForge (Java 17+, started through an args file) share one libraries folder; old jar-started Forge installs in place.
+    if (javaMajor < 17) return runLoaderInstallerIn(context, directory, installerName, javaMajor, onLine)
     val shared = sharedLibrariesDirectory(context, directory).apply { mkdirs() }
     val staging = File(context.filesDir, "server-runtime/install-staging").also { it.deleteRecursively(); it.mkdirs() }
     try {
