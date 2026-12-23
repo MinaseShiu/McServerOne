@@ -53,6 +53,8 @@ internal object ServerRuntimeState {
     var maxPlayers by mutableStateOf(-1)
     /** True from the moment Force Close is accepted until the Java process is confirmed gone. */
     var killing by mutableStateOf(false)
+    /** Plain-language reason the server just stopped by itself (shown once in a dialog); null when there is nothing to show. */
+    var failure by mutableStateOf<String?>(null)
     @Volatile var process: Process? = null
     @Volatile var input: BufferedWriter? = null
 
@@ -508,6 +510,12 @@ class ServerRuntimeService : Service() {
                 File(runtime, "release").let { it.isFile && it.readText().contains("JAVA_VERSION=\"1.8") }
             val userChoseGc = jvmArgs.any { Regex("^-XX:[+-]Use[A-Za-z0-9]+GC$", RegexOption.IGNORE_CASE).matches(it) }
             var autoConfirmFml = false
+            // Forge cannot boot from a folder whose path has non-ASCII characters; its libraries then go through an ASCII shared folder.
+            val launchArg = if (jarName.startsWith("@") && needsSharedLibraries(working)) {
+                try { prepareSharedLibraryLaunch(this, working, jarName) { line -> ServerRuntimeState.append(line) } } catch (e: Exception) {
+                    ServerRuntimeState.append(tr(R.string.shared_libraries_failed, e.message ?: e.javaClass.simpleName)); jarName
+                }
+            } else jarName
             val command = buildList {
                 add(java.absolutePath)
                 add("-Xms$xms")
@@ -527,7 +535,7 @@ class ServerRuntimeService : Service() {
                 }
                 if (jarName.startsWith("@")) {
                     // Modern Forge/NeoForge: java [jvm args] @libraries/.../unix_args.txt [server args]
-                    add(jarName)
+                    add(launchArg)
                 } else {
                     add("-jar")
                     add(jar.absolutePath)
@@ -598,6 +606,9 @@ class ServerRuntimeService : Service() {
                     ServerRuntimeState.stopping = false
                     if (stopping) ServerRuntimeState.setStatus(R.string.server_runtime_service_036) else ServerRuntimeState.setStatus(R.string.server_runtime_service_037, exitCode)
                     ServerRuntimeState.append(tr(R.string.server_runtime_service_038, exitCode))
+                    if (!stopping && !forceStopRequested && exitCode != 0) {
+                        ServerRuntimeState.failure = diagnoseServerFailure(ServerRuntimeState.logs, exitCode)
+                    }
                 }
             }
         } catch (error: Exception) {

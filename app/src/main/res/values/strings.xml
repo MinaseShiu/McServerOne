@@ -942,7 +942,7 @@
     <string name="main_activity_108">服务器关闭中…</string>
     <string name="main_activity_109">服务器启动中…</string>
     <string name="main_activity_110">服务器已关闭</string>
-    <string name="main_activity_111">服务器地址 %1$s</string>
+    <string name="main_activity_111">地址 %1$s</string>
     <string name="main_activity_112">（⚠ 端口不一致）</string>
     <string name="main_activity_113">内网穿透异常，点击底部“内网穿透”查看</string>
     <string name="main_activity_114">内网穿透：</string>

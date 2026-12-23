@@ -108,6 +108,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Language
@@ -180,6 +181,8 @@ private fun requiredJavaMajor(version: String?): Int {
     val minor = m.groupValues[2].toIntOrNull() ?: return 21
     val patch = m.groupValues[3].toIntOrNull() ?: 0
     if (major >= 26) return 25
+    // Forge 1.21.11 ships classes built for Java 25 (class file version 69), so Java 21 cannot even load its main class.
+    if (major == 1 && minor == 21 && patch >= 11) return 25
     if (major == 1 && minor >= 20 && (minor > 20 || patch >= 5)) return 21
     if (major == 1 && minor >= 17) return 17
     return 8
@@ -405,6 +408,7 @@ private fun MCServerOneHome(
     }
     var showBackgroundDialog by remember { mutableStateOf(false) }
     BackgroundVendorHint()
+    ServerFailureDialog()
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(2500)
         while (showNotifDialog) kotlinx.coroutines.delay(500)
@@ -2180,7 +2184,7 @@ private fun MCServerOneHome(
                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                             color = if (tunnelProblem != null && tunnelAddress == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                                         )
-                                        if (tunnelAddress != null) Text(tr(R.string.main_activity_116), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (tunnelAddress != null) androidx.compose.material3.Icon(Icons.Filled.ContentCopy, contentDescription = tr(R.string.main_activity_116), modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                                 androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -2724,7 +2728,7 @@ private fun MCServerOneHome(
                         val currentName = preferences.getString("instance_name_$target", target) ?: target
                         val currentFolder = preferences.getString("instance_folder_$target", target) ?: target
                         val auto = preferences.getBoolean("instance_autoname_$target", false)
-                        val forgeNeedsAscii = coreName.equals("Forge", true) && (!isAsciiName(currentFolder) || !isAsciiName(currentName))
+                        val forgeNeedsAscii = FORGE_REQUIRES_ASCII && coreName.equals("Forge", true) && (!isAsciiName(currentFolder) || !isAsciiName(currentName))
                         if ((auto || forgeNeedsAscii) && ServerRuntimeState.activeInstanceId != target) {
                             val others = instanceIds.filter { it != target }.map { preferences.getString("instance_name_$it", it) ?: it }
                             val newName = uniqueInstanceName("$coreName-$versionName", others)
@@ -4757,13 +4761,19 @@ private fun writeInstanceDisplayName(context: Context, serverFolder: DocumentFil
     writeServerInfo(context, serverFolder, metadata.toString(2))
 }
 
+/**
+ * Forge cannot boot from a folder with non-ASCII characters on its own; since its libraries are started from a shared
+ * ASCII folder (SharedLibraries.kt) any name is allowed. Set to true to bring the old "Forge names must be ASCII" rule back.
+ */
+internal const val FORGE_REQUIRES_ASCII = false
+
 internal fun isAsciiName(value: String): Boolean = value.all { it.code in 32..126 }
 
 /** Folder name for a display name, or null when it is unusable for this core (Forge needs ASCII). */
 internal fun instanceFolderFor(display: String, core: String?): String? {
     val folder = display.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trim('.').take(64).trim().trim('.')
     if (folder.isEmpty()) return null
-    if (core.equals("Forge", true) && !isAsciiName(folder)) return null
+    if (FORGE_REQUIRES_ASCII && core.equals("Forge", true) && !isAsciiName(folder)) return null
     return folder
 }
 

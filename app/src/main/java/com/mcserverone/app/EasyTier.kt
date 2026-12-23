@@ -48,6 +48,17 @@ private fun randomToken(length: Int): String {
     return buildString { repeat(length) { append(chars[rnd.nextInt(chars.length)]) } }
 }
 
+internal fun isValidEasyTierNetwork(s: String): Boolean = Regex("^[A-Za-z0-9_-]{3,32}$").matches(s.trim())
+internal fun isValidEasyTierSecret(s: String): Boolean = s.length in 6..64 && s.none { it.isWhitespace() }
+
+/** Stores a room the user typed (network name and secret). Returns false when the secret could not be stored safely. */
+internal fun saveEasyTierRoom(prefs: SharedPreferences, network: String, secret: String): Boolean {
+    if (!isValidEasyTierNetwork(network) || !isValidEasyTierSecret(secret)) return false
+    if (!saveTunnelKey(prefs, EASYTIER_ID, secret)) return false
+    prefs.edit().putString(ET_NETWORK_PREF, network.trim()).apply()
+    return true
+}
+
 /** Makes a new random room (network name and secret). Returns false when the secret could not be stored safely. */
 internal fun createEasyTierRoom(prefs: SharedPreferences): Boolean {
     val secret = randomToken(12)
@@ -283,6 +294,8 @@ internal fun runEasyTierOnce(context: Context, room: EasyTierRoom, hostPort: Int
         return -1
     }
     TunnelState.append("[EasyTier] peers: " + resolved.joinToString(", ").ifBlank { "(none)" })
+    // Known up front so the log scraper (which would pick up EasyTier's STUN server address) stays switched off; shown once running.
+    TunnelState.knownAddresses = listOf("${room.hostIp}:$hostPort")
     val bin = easyTierFile(context)
     val builder = ProcessBuilder(listOf(bin.absolutePath) + easyTierArgs(room, resolved)).directory(bin.parentFile).redirectErrorStream(true)
     builder.environment()["HOME"] = context.filesDir.absolutePath
@@ -296,6 +309,9 @@ internal fun runEasyTierOnce(context: Context, room: EasyTierRoom, hostPort: Int
             Thread.sleep(6000)
             if (child.isAlive && !TunnelState.stopRequested) {
                 TunnelState.setStatus(R.string.easytier_status_running); TunnelState.connected = true; TunnelState.setProblem(null)
+                // The address friends type is the host's virtual IP and the server port. Without this the log scraper picked up
+                // whatever "host:port" showed up next to a success message (e.g. EasyTier's own STUN server).
+                TunnelState.publishKnownAddresses()
                 val addr = "${room.hostIp}:$hostPort"
                 android.os.Handler(android.os.Looper.getMainLooper()).post { TunnelState.addresses.clear(); TunnelState.addresses.add(addr) }
             }
