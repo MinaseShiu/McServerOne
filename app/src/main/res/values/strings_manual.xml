@@ -111,6 +111,7 @@
     <string name="background_vendor_title">还需要在系统里再设置一次</string>
     <string name="background_vendor_message">已加入系统的电池优化白名单，但部分手机（ColorOS / OxygenOS、MIUI、HarmonyOS、OriginOS 等）还有厂商自己的后台管理，应用无法替你打开。\n\n请打开「应用详情 → 耗电管理（或电池）」，把后台行为改为「允许后台运行 / 无限制」，并建议在最近任务里锁定本应用，否则服务器仍可能被系统结束。</string>
     <string name="background_vendor_ok">知道了</string>
+    <string name="overlay_revoke_hint">系统不允许应用自己撤销悬浮窗权限，请在打开的页面里关闭「允许显示在其他应用上层」</string>
     <string name="easytier_room_add_community">添加社区节点</string>
     <string name="easytier_room_reset">恢复默认</string>
     <string name="easytier_room_howto_title">朋友怎么加入</string>

@@ -3108,6 +3108,11 @@ private fun MCServerOneHome(
                                 overlayOn = false
                                 preferences.edit().putBoolean(KeepAliveOverlay.PREF, false).apply()
                                 KeepAliveOverlay.hide(context)
+                                // Android does not let an app revoke this permission itself; take the user to the page where it can be switched off.
+                                if (KeepAliveOverlay.canDraw(context)) {
+                                    AppSnackbar.show(tr(R.string.overlay_revoke_hint))
+                                    KeepAliveOverlay.openPermissionSettings(context)
+                                }
                             } else if (KeepAliveOverlay.canDraw(context)) {
                                 overlayOn = true
                                 preferences.edit().putBoolean(KeepAliveOverlay.PREF, true).apply()
