@@ -42,6 +42,10 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
     var ip by remember { mutableStateOf(loadEasyTierIp(prefs)) }
     var peers by remember { mutableStateOf(loadEasyTierPeers(prefs)) }
     var confirmRegen by remember { mutableStateOf(false) }
+    var editRoom by remember { mutableStateOf(false) }
+    var editNetwork by remember { mutableStateOf("") }
+    var editSecret by remember { mutableStateOf("") }
+    fun openEditor() { editNetwork = room?.network.orEmpty(); editSecret = room?.secret.orEmpty(); editRoom = true }
     val card = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     val sub = MaterialTheme.typography.bodySmall
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -57,6 +61,7 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
             if (room == null) {
                 Text(tr(R.string.easytier_card_noroom), style = sub, color = muted)
                 Button(onClick = { create() }, enabled = !running) { Text(tr(R.string.easytier_room_create)) }
+                OutlinedButton(onClick = { openEditor() }, enabled = !running) { Text(tr(R.string.easytier_room_edit)) }
             } else {
                 Text(tr(R.string.easytier_room_network), style = sub, color = muted)
                 Text(room.network, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
@@ -69,6 +74,7 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
                     copyToClipboard(context, "easytier invite", easyTierInvite(room, serverPort ?: 25565))
                     AppSnackbar.show(tr(R.string.easytier_invite_copied))
                 }) { Text(tr(R.string.easytier_copy_invite)) }
+                OutlinedButton(onClick = { openEditor() }, enabled = !running) { Text(tr(R.string.easytier_room_edit)) }
                 OutlinedButton(onClick = { confirmRegen = true }, enabled = !running) { Text(tr(R.string.easytier_room_regen)) }
                 if (running) Text(tr(R.string.easytier_room_running_note), style = sub, color = muted)
             }
@@ -105,6 +111,38 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
             Text(tr(R.string.easytier_room_howto_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(tr(R.string.easytier_room_howto), style = sub, color = muted)
         }
+    }
+
+    if (editRoom) {
+        val nameOk = isValidEasyTierNetwork(editNetwork)
+        val secretOk = isValidEasyTierSecret(editSecret)
+        AlertDialog(
+            onDismissRequest = { editRoom = false },
+            title = { Text(tr(R.string.easytier_room_edit)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editNetwork, onValueChange = { editNetwork = it.trim() }, singleLine = true,
+                        label = { Text(tr(R.string.easytier_room_network)) }, isError = !nameOk,
+                        supportingText = { if (!nameOk) Text(tr(R.string.easytier_room_name_invalid)) },
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editSecret, onValueChange = { editSecret = it.trim() }, singleLine = true,
+                        label = { Text(tr(R.string.easytier_room_secret)) }, isError = !secretOk,
+                        supportingText = { Text(tr(if (secretOk) R.string.easytier_room_secret_hint else R.string.easytier_room_secret_invalid)) },
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = nameOk && secretOk, onClick = {
+                    if (saveEasyTierRoom(prefs, editNetwork, editSecret)) { editRoom = false; version++; onChanged() }
+                    else AppSnackbar.show(tr(R.string.tunnel_screen_074, tr(R.string.easytier_room_secret)))
+                }) { Text(tr(R.string.server_file_tools_185)) }
+            },
+            dismissButton = { TextButton(onClick = { editRoom = false }) { Text(tr(R.string.mod_screens_066)) } }
+        )
     }
 
     if (confirmRegen) AlertDialog(

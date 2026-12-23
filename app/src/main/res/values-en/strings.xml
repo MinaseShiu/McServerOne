@@ -1393,6 +1393,10 @@
     <string name="shared_libraries_args">[MSO] Start of the launch arguments: %1$s</string>
     <string name="shared_libraries_direct">[MSO] New Forge bootstrap: skipping the shim and starting directly from version.json</string>
     <string name="shared_libraries_no_json">[MSO] Forge version.json is missing (instance installed by an older build). Remove the core and install Forge again</string>
+    <string name="easytier_room_edit">Custom room</string>
+    <string name="easytier_room_name_invalid">Room name: letters, digits, - and _ only, 3–32 characters</string>
+    <string name="easytier_room_secret_invalid">Secret must be at least 6 characters with no spaces</string>
+    <string name="easytier_room_secret_hint">8+ characters recommended; a weak secret is easy for others to guess</string>
     <string name="easytier_room_add_community">Add community node</string>
     <string name="easytier_room_reset">Reset to default</string>
     <string name="easytier_room_howto_title">How friends join</string>

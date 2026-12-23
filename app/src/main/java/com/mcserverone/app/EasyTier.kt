@@ -48,6 +48,17 @@ private fun randomToken(length: Int): String {
     return buildString { repeat(length) { append(chars[rnd.nextInt(chars.length)]) } }
 }
 
+internal fun isValidEasyTierNetwork(s: String): Boolean = Regex("^[A-Za-z0-9_-]{3,32}$").matches(s.trim())
+internal fun isValidEasyTierSecret(s: String): Boolean = s.length in 6..64 && s.none { it.isWhitespace() }
+
+/** Stores a room the user typed (network name and secret). Returns false when the secret could not be stored safely. */
+internal fun saveEasyTierRoom(prefs: SharedPreferences, network: String, secret: String): Boolean {
+    if (!isValidEasyTierNetwork(network) || !isValidEasyTierSecret(secret)) return false
+    if (!saveTunnelKey(prefs, EASYTIER_ID, secret)) return false
+    prefs.edit().putString(ET_NETWORK_PREF, network.trim()).apply()
+    return true
+}
+
 /** Makes a new random room (network name and secret). Returns false when the secret could not be stored safely. */
 internal fun createEasyTierRoom(prefs: SharedPreferences): Boolean {
     val secret = randomToken(12)

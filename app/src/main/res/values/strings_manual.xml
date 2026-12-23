@@ -121,6 +121,10 @@
     <string name="shared_libraries_args">[MSO] 启动参数开头：%1$s</string>
     <string name="shared_libraries_direct">[MSO] Forge 新版引导：不经过 shim，按 version.json 直接启动</string>
     <string name="shared_libraries_no_json">[MSO] 缺少 Forge 的 version.json（旧版本安装的实例），请删除核心后重新安装 Forge</string>
+    <string name="easytier_room_edit">自定义房间</string>
+    <string name="easytier_room_name_invalid">房间名只能用英文、数字、- 和 _，长度 3–32 位</string>
+    <string name="easytier_room_secret_invalid">密码至少 6 位，不能含空格</string>
+    <string name="easytier_room_secret_hint">建议 8 位以上；太简单的密码容易被别人猜到</string>
     <string name="easytier_room_add_community">添加社区节点</string>
     <string name="easytier_room_reset">恢复默认</string>
     <string name="easytier_room_howto_title">朋友怎么加入</string>
