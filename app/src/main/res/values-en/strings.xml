@@ -1387,6 +1387,8 @@
     <string name="shared_libraries_moving">[MSO] The instance path has non-ASCII characters, so Forge libraries are moved to a shared folder: %1$s</string>
     <string name="shared_libraries_missing">Forge launch arguments file not found: %1$s</string>
     <string name="shared_libraries_failed">[MSO] Could not set up shared libraries, starting with the original paths: %1$s</string>
+    <string name="shared_libraries_state">[MSO] Moved %1$d files this time; the shared folder now holds %2$d jars</string>
+    <string name="shared_libraries_empty">The shared libraries folder has no jars and the instance has none either. Remove this instance\'s core and install Forge again.</string>
     <string name="easytier_room_add_community">Add community node</string>
     <string name="easytier_room_reset">Reset to default</string>
     <string name="easytier_room_howto_title">How friends join</string>

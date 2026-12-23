@@ -43,10 +43,11 @@ private fun moveInto(src: File, dest: File) {
 internal fun prepareSharedLibraryLaunch(context: Context, working: File, launchTarget: String, log: (String) -> Unit): String {
     val shared = sharedLibrariesDirectory(context, working)
     val instanceLibs = File(working, "libraries")
+    var moved = 0
     if (instanceLibs.isDirectory) {
         log(tr(R.string.shared_libraries_moving, shared.absolutePath))
         instanceLibs.walkTopDown().filter { it.isFile && it.name != "unix_args.txt" && it.name != "win_args.txt" }.toList().forEach { file ->
-            moveInto(file, File(shared, file.relativeTo(instanceLibs).path))
+            moveInto(file, File(shared, file.relativeTo(instanceLibs).path)); moved++
         }
         instanceLibs.walkBottomUp().filter { it.isDirectory && it != instanceLibs && it.list().isNullOrEmpty() }.forEach { it.delete() }
     }
@@ -57,9 +58,16 @@ internal fun prepareSharedLibraryLaunch(context: Context, working: File, launchT
             ?: throw IOException(tr(R.string.shared_libraries_missing, launchTarget))
     }
     val base = shared.absolutePath.trimEnd('/')
-    val rewritten = argsText
+    var rewritten = argsText
         .replace(Regex("(?m)(?<=^|[\\s:=;\"])libraries/"), "$base/")
         .replace(Regex("(?m)(?<==)libraries(?=\\s|$)"), base)
+    // Forge's bootstrap checks its libraries in "libraryDirectory" (default: ./libraries, i.e. the non-ASCII folder);
+    // state it explicitly whether or not the original file did.
+    rewritten = Regex("(?m)^-DlibraryDirectory=.*$").replace(rewritten, "")
+    rewritten = "-DlibraryDirectory=$base\n" + rewritten
+    val present = shared.walkTopDown().count { it.isFile && it.name.endsWith(".jar") }
+    log(tr(R.string.shared_libraries_state, moved, present))
+    if (present == 0) throw IOException(tr(R.string.shared_libraries_empty))
     val dir = File(context.filesDir, "server-runtime/args").apply { mkdirs() }
     val name = MessageDigest.getInstance("SHA-1").digest(working.absolutePath.toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it) }.take(16) + ".txt"
