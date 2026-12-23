@@ -125,6 +125,22 @@
     <string name="easytier_room_name_invalid">房间名只能用英文、数字、- 和 _，长度 3–32 位</string>
     <string name="easytier_room_secret_invalid">密码至少 6 位，不能含空格</string>
     <string name="easytier_room_secret_hint">建议 8 位以上；太简单的密码容易被别人猜到</string>
+    <string name="diag_title">服务器已停止</string>
+    <string name="diag_copy">复制日志</string>
+    <string name="diag_copied">已复制最近的日志</string>
+    <string name="diag_java_version">Java 版本太低：这个核心需要 Java %1$d 或更高。\n\n请到「启动设置」把 Java 运行环境改成 Java %1$d（没装的话会提示下载）。</string>
+    <string name="diag_missing_libs">缺少核心需要的依赖库。\n\n通常是核心没有装完整或依赖库被删除了。请在服务器页删除核心后重新安装。</string>
+    <string name="diag_port">端口被占用，服务器无法启动。\n\n可能是另一个服务器还在运行，或者别的应用占用了这个端口。请先停止其他服务器，或在服务器设置里把端口改成别的。</string>
+    <string name="diag_memory">内存不足。\n\n请在「启动设置」里调大最大内存，但不要超过手机可用内存，否则会被系统强制结束。模组很多时需要的内存会更多。</string>
+    <string name="diag_forge_path">Forge 无法在当前路径下启动。\n\n请把核心删除后重新安装一次，安装时会自动处理中文路径。如果仍然失败，请复制日志反馈。</string>
+    <string name="diag_core_missing">找不到核心文件，或核心已损坏。\n\n请在服务器页删除核心后重新安装。</string>
+    <string name="diag_eula">需要先同意 Minecraft 的 EULA 协议才能开服。\n\n请在服务器目录的 eula.txt 里把 eula=false 改成 eula=true，然后重新启动。</string>
+    <string name="diag_mods">模组有问题：缺少前置模组，或模组与当前核心/版本不兼容。\n\n请检查 mods 目录，补上缺少的前置模组，并确认模组的游戏版本和加载器与服务器一致。具体是哪个模组，可以在控制台日志里找带 mod 字样的那几行。</string>
+    <string name="diag_module">Java 运行环境缺少核心需要的组件。\n\n请换一个 Java 版本再试，或复制日志反馈。</string>
+    <string name="diag_world">读取世界存档失败，存档可能已损坏。\n\n建议先备份 world 目录，再尝试从备份恢复，或换一个存档。</string>
+    <string name="diag_mixin">有模组或插件注入失败（Mixin 错误），通常是模组与当前版本不兼容或互相冲突。\n\n请移除最近新增的模组后再试。</string>
+    <string name="diag_killed">服务器被系统强制结束，大多是手机内存不足。\n\n请调低最大内存，并在系统设置里允许本应用后台运行。</string>
+    <string name="diag_unknown">服务器异常退出（退出代码 %1$d），暂时无法判断具体原因。\n\n请到控制台查看最后的报错，或点「复制日志」反馈。</string>
     <string name="easytier_room_add_community">添加社区节点</string>
     <string name="easytier_room_reset">恢复默认</string>
     <string name="easytier_room_howto_title">朋友怎么加入</string>

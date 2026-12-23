@@ -180,6 +180,8 @@ private fun requiredJavaMajor(version: String?): Int {
     val minor = m.groupValues[2].toIntOrNull() ?: return 21
     val patch = m.groupValues[3].toIntOrNull() ?: 0
     if (major >= 26) return 25
+    // Forge 1.21.11 ships classes built for Java 25 (class file version 69), so Java 21 cannot even load its main class.
+    if (major == 1 && minor == 21 && patch >= 11) return 25
     if (major == 1 && minor >= 20 && (minor > 20 || patch >= 5)) return 21
     if (major == 1 && minor >= 17) return 17
     return 8
@@ -405,6 +407,7 @@ private fun MCServerOneHome(
     }
     var showBackgroundDialog by remember { mutableStateOf(false) }
     BackgroundVendorHint()
+    ServerFailureDialog()
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(2500)
         while (showNotifDialog) kotlinx.coroutines.delay(500)

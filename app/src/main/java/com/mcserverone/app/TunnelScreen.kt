@@ -341,7 +341,7 @@ internal fun TunnelScreen(
             Console()
             Text(tr(R.string.tunnel_screen_038), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                (TunnelProviders.all.map { it.id to it.displayName } + (EASYTIER_ID to "EasyTier")).forEach { (pid, pname) ->
+                (TunnelProviders.all.map { it.id to it.displayName } + (EASYTIER_ID to "EasyTier")).sortedBy { if (it.first == providerId) 0 else 1 }.forEach { (pid, pname) ->
                     val current = pid == providerId
                     Card(
                         Modifier.width(190.dp).clickable {

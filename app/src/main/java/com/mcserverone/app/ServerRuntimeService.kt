@@ -53,6 +53,8 @@ internal object ServerRuntimeState {
     var maxPlayers by mutableStateOf(-1)
     /** True from the moment Force Close is accepted until the Java process is confirmed gone. */
     var killing by mutableStateOf(false)
+    /** Plain-language reason the server just stopped by itself (shown once in a dialog); null when there is nothing to show. */
+    var failure by mutableStateOf<String?>(null)
     @Volatile var process: Process? = null
     @Volatile var input: BufferedWriter? = null
 
@@ -604,6 +606,9 @@ class ServerRuntimeService : Service() {
                     ServerRuntimeState.stopping = false
                     if (stopping) ServerRuntimeState.setStatus(R.string.server_runtime_service_036) else ServerRuntimeState.setStatus(R.string.server_runtime_service_037, exitCode)
                     ServerRuntimeState.append(tr(R.string.server_runtime_service_038, exitCode))
+                    if (!stopping && !forceStopRequested && exitCode != 0) {
+                        ServerRuntimeState.failure = diagnoseServerFailure(ServerRuntimeState.logs, exitCode)
+                    }
                 }
             }
         } catch (error: Exception) {

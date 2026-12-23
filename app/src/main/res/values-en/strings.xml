@@ -1397,6 +1397,22 @@
     <string name="easytier_room_name_invalid">Room name: letters, digits, - and _ only, 3–32 characters</string>
     <string name="easytier_room_secret_invalid">Secret must be at least 6 characters with no spaces</string>
     <string name="easytier_room_secret_hint">8+ characters recommended; a weak secret is easy for others to guess</string>
+    <string name="diag_title">Server stopped</string>
+    <string name="diag_copy">Copy log</string>
+    <string name="diag_copied">Recent log copied</string>
+    <string name="diag_java_version">Java is too old: this core needs Java %1$d or newer.\n\nOpen \"Launch settings\" and choose Java %1$d (you will be asked to download it if it is not installed).</string>
+    <string name="diag_missing_libs">The core is missing libraries it needs.\n\nUsually the core was not installed completely or its libraries were deleted. Remove the core on the Server page and install it again.</string>
+    <string name="diag_port">The port is already in use, so the server cannot start.\n\nAnother server may still be running, or another app uses this port. Stop other servers first, or change the port in the server settings.</string>
+    <string name="diag_memory">Out of memory.\n\nRaise the maximum memory in \"Launch settings\", but keep it below what the phone has free, or the system will kill it. Many mods need more memory.</string>
+    <string name="diag_forge_path">Forge cannot start from the current path.\n\nRemove the core and install it again; the install handles non-English folder names. If it still fails, copy the log and report it.</string>
+    <string name="diag_core_missing">The core file is missing or damaged.\n\nRemove the core on the Server page and install it again.</string>
+    <string name="diag_eula">You must accept Minecraft\'s EULA before the server can run.\n\nIn the server folder, edit eula.txt and change eula=false to eula=true, then start again.</string>
+    <string name="diag_mods">A mod is the problem: a required library mod is missing, or a mod does not match this core or version.\n\nCheck the mods folder, add the missing library mods, and make sure each mod\'s game version and loader match the server. The console log lines that mention \"mod\" name the culprit.</string>
+    <string name="diag_module">The Java runtime lacks a component the core needs.\n\nTry another Java version, or copy the log and report it.</string>
+    <string name="diag_world">Reading the world failed; the save may be damaged.\n\nBack up the world folder first, then try restoring a backup or use another save.</string>
+    <string name="diag_mixin">A mod or plugin failed to inject (Mixin error), usually because it does not match this version or conflicts with another mod.\n\nRemove the most recently added mods and try again.</string>
+    <string name="diag_killed">The system killed the server, mostly because the phone ran out of memory.\n\nLower the maximum memory and allow this app to run in the background in system settings.</string>
+    <string name="diag_unknown">The server exited unexpectedly (exit code %1$d) and the cause could not be determined.\n\nSee the last errors in the console, or tap \"Copy log\" and report it.</string>
     <string name="easytier_room_add_community">Add community node</string>
     <string name="easytier_room_reset">Reset to default</string>
     <string name="easytier_room_howto_title">How friends join</string>
