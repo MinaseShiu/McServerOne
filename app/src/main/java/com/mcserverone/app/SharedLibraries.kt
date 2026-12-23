@@ -72,6 +72,32 @@ internal fun argsFromVersionJson(json: String, libraryDirectory: String): List<S
         }
         i++
     }
+    // Forge 52+ is started by the classpath of its "libraries" list (ForgeBootstrap then builds its own module layers).
+    // Keep what exists in the shared folder: client-only entries (LWJGL natives...) simply are not there.
+    val classpath = linkedSetOf<String>()
+    var forgeVersion: String? = null
+    root.optJSONArray("libraries")?.let { libs ->
+        for (k in 0 until libs.length()) {
+            val lib = libs.optJSONObject(k) ?: continue
+            val name = lib.optString("name")
+            val parts = name.split(":")
+            val rel = lib.optJSONObject("downloads")?.optJSONObject("artifact")?.optString("path")?.takeIf { it.isNotBlank() }
+                ?: if (parts.size >= 3) {
+                    val file = parts[1] + "-" + parts[2] + (if (parts.size >= 4) "-" + parts[3] else "") + ".jar"
+                    parts[0].replace('.', '/') + "/" + parts[1] + "/" + parts[2] + "/" + file
+                } else null
+            if (rel != null && File(libraryDirectory, rel).isFile) classpath += File(libraryDirectory, rel).path
+            if (parts.size >= 3 && parts[0] == "net.minecraftforge" && parts[1] == "forge") forgeVersion = parts[2]
+        }
+    }
+    forgeVersion?.let { v ->
+        listOf("server", "universal").forEach { c ->
+            File(libraryDirectory, "net/minecraftforge/forge/$v/forge-$v-$c.jar").takeIf { it.isFile }?.let { classpath += it.path }
+        }
+    }
+    if (classpath.isEmpty()) return null
+    jvm += listOf("-cp", classpath.joinToString(":"))
+    if (jvm.none { it.startsWith("-DlibraryDirectory=") }) jvm += "-DlibraryDirectory=$libraryDirectory"
     val game = flatten(args.optJSONArray("game")).map { fill(it).replace("forgeclient", "forgeserver").replace("forge_client", "forge_server") }
         .filter { !it.contains("\${") }
     jvm + mainClass + game
