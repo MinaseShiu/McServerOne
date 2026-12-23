@@ -18,7 +18,7 @@
 - **App updates:** Check GitHub for newer stable releases (pre-releases are ignored) and download updates in the app. Downloads follow the global source setting and are verified for SHA-256 when available, package name, matching signature, and build number before the system installer is opened. Updates are not installed while a server is running.
 - **Worlds and backups:** Switch, import, export (ZIP), delete, and download CurseForge worlds. Worlds support manual and automatic backups (before startup, after shutdown, and periodically while running). The current world is backed up automatically before restoration. MSO also supports full-instance backups: create, export, and delete backups; restore as a new instance or overwrite the original. An instance can be backed up before deletion, and the current instance is backed up automatically before an overwrite restore.
 - **Mods:** Search Modrinth and CurseForge in the app. Fabric API dependencies are added automatically when needed. Choose Auto, Mirror, or Official as the download source.
-- **Tunneling:** Supports SakuraFrp, OpenFrp, and ChmlFrp. See [Tunneling](#tunneling).
+- **Tunneling:** Supports SakuraFrp, OpenFrp, ChmlFrp, and EasyTier. See [Tunneling](#tunneling).
 - **Languages:** Follow system language, Simplified Chinese, or English. The main interface is being localized progressively; some pages and messages may still be untranslated.
 - **Other:** Light and dark themes, an overlay window to help keep the app alive, and a hidden local Shell (open it by completing the gear animation in the Settings navigation bar five times; no root access, limited to the app's own permissions).
 
@@ -26,10 +26,10 @@
 
 ## Tunneling
 
-The page is divided into **Console / Providers / Tunnels** and supports SakuraFrp, OpenFrp, and ChmlFrp.
+The page is divided into **Console / Providers / Tunnels** and supports SakuraFrp, OpenFrp, ChmlFrp, and EasyTier.
 
 - **Console:** Connection status, start/stop controls, public address (copyable), a “start and stop with server” option, and a log preview. If a prerequisite is missing, MSO explains what is needed and provides a shortcut to the relevant page.
-- **Providers:** SakuraFrp, OpenFrp, and ChmlFrp. Each provider's configuration is stored separately. ChmlFrp supports adding a configuration by pasting its configuration file; multiple configurations can be saved, enabled, or deleted independently.
+- **Providers:** SakuraFrp, OpenFrp, ChmlFrp, and EasyTier. Each provider's configuration is stored separately. ChmlFrp supports adding a configuration by pasting its configuration file; multiple configurations can be saved, enabled, or deleted independently. EasyTier lets you create or customize a room and generate invitation details for friends.
 - **Tunnels:** Tunnel selections are saved per server instance, so each server remembers its own tunnel. MSO checks whether the tunnel's local port matches the server port.
 
 | Provider | Credential | Notes |
@@ -37,8 +37,9 @@ The page is divided into **Console / Providers / Tunnels** and supports SakuraFr
 | SakuraFrp | Access key | Provides an Android frpc client |
 | OpenFrp | 32-character user key | The official client is Linux-only; MSO validates it and performs a test run before enabling it |
 | ChmlFrp | ChmlFrp configuration file | Supports pasted configurations and multiple saved profiles; client version and node compatibility may affect connectivity |
+| EasyTier | Room network name and secret | Virtual LAN; supports custom peers, host virtual IP, and a copyable invitation; no VPN permission required |
 
-Credentials are encrypted with Android Keystore and masked in logs. Public connectivity depends on the provider's nodes, network conditions, and Android background-process policies. You need your own provider account and tunnel.
+Provider credentials and the EasyTier room secret are encrypted with Android Keystore and masked in logs. EasyTier uses a user-space network stack and does not request VPN permission; connectivity still depends on peers, network conditions, and Android background-process policies. FRP providers require your own account and tunnel.
 
 ## Technical details
 
@@ -55,6 +56,10 @@ MSO launches the JVM directly as a child process; it does not use a virtual mach
 7. **G1 for Java 8:** The AArch64 OpenJDK 8 interpreter can crash on Android with the Parallel or Serial garbage collector (`Field too big for insn`). MSO therefore enables `-XX:+UseG1GC` by default unless you specify another collector.
 8. **Process management:** The server runs under an Android foreground service, with standard input and output connected to the console.
 
+### Forge/NeoForge path compatibility
+
+When an instance path contains non-ASCII characters, such as Chinese characters, MSO places Forge/NeoForge libraries in a shared ASCII-only directory and adjusts the launch arguments to help avoid loader startup failures caused by non-ASCII paths. For Forge 52+, launch arguments are also generated from the saved version metadata and the server-side dependency list. This handling still needs real-device testing with specific loader versions.
+
 ### Java version selection
 
 | Minecraft version | Default Java |
@@ -69,6 +74,7 @@ Older Minecraft versions can only use Java 8. Newer versions require at least th
 ### Other implementation details
 
 - frpc is a native executable launched as a child process in the same way. For Linux builds, environment variables are used to access Android's system certificate directory.
+- EasyTier's `easytier-core` runs as a separate native process with the `--no-tun` user-space network stack, so no VPN permission is required. MSO resolves peer hostnames first and passes their IP addresses to the client.
 - File access uses both real filesystem paths (for running servers) and Android's Storage Access Framework (SAF) document permissions (for installation and restoration).
 
 ## Quick start
