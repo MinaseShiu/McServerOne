@@ -1464,6 +1464,7 @@
     <string name="tunnel_cfg_empty">No configs yet — generate one on the panel and add it</string>
     <string name="tunnel_cfg_local">Local port %1$s</string>
     <string name="update_snooze">Mute for 7 days</string>
+    <string name="update_snooze_short">Mute</string>
     <string name="update_snoozed">No automatic update prompts for 7 days; you can still check manually in Settings</string>
     <string name="notif_stats">CPU %1$s%% · RAM %2$s · Players %3$s</string>
     <string name="notif_alert_channel">Server alerts</string>

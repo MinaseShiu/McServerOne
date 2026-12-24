@@ -86,31 +86,36 @@ internal object UpdateManager {
         }
         if (body == null) throw IOException(tr(R.string.update_manager_002) + errors.firstOrNull().orEmpty())
         val releases = JSONArray(body)
-        var best: Pair<List<Int>, org.json.JSONObject>? = null
+        // Only a release that already has its APK attached counts: right after a tag is created the release can exist
+        // while CI is still building the APK, and offering it would only end in "no APK" (until the next, later check).
+        var best: Triple<List<Int>, org.json.JSONObject, org.json.JSONObject>? = null
         for (i in 0 until releases.length()) {
             val release = releases.getJSONObject(i)
             if (release.optBoolean("draft") || release.optBoolean("prerelease")) continue
             val match = releaseTag.matchEntire(release.optString("tag_name")) ?: continue
+            val assetList = release.optJSONArray("assets")
+            val files = (0 until (assetList?.length() ?: 0)).map { assetList!!.getJSONObject(it) }
+            val apkFile = (files.firstOrNull { it.optString("name").endsWith(".apk", true) && !it.optString("name").contains("debug", true) }
+                ?: files.firstOrNull { it.optString("name").endsWith(".apk", true) })
+                ?.takeIf { it.optString("browser_download_url").startsWith("https://github.com/$RELEASES_REPO/releases/download/") && it.optLong("size") > 0L }
+                ?: continue
             val k = key(match)
-            if (best == null || compare(k, best.first) > 0) best = k to release
+            if (best == null || compare(k, best.first) > 0) best = Triple(k, release, apkFile)
         }
-        val (latestKey, latest) = best ?: return null
+        val (latestKey, latest, apk) = best ?: return null
         if (current != null && compare(latestKey, current) <= 0) return null
         val assets = latest.optJSONArray("assets")
-        var apk: org.json.JSONObject? = null
         val allAssets = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }
-        apk = allAssets.firstOrNull { it.optString("name").endsWith(".apk", true) && !it.optString("name").contains("debug", true) }
-            ?: allAssets.firstOrNull { it.optString("name").endsWith(".apk", true) }
-        val apkName = apk?.optString("name")
-        val digest = apk?.optString("digest").orEmpty().removePrefix("sha256:").takeIf { Regex("[0-9a-fA-F]{64}").matches(it) }
-        val shaFile = allAssets.firstOrNull { apkName != null && it.optString("name").equals("$apkName.sha256", true) }?.optString("browser_download_url")
+        val apkName = apk.optString("name")
+        val digest = apk.optString("digest").orEmpty().removePrefix("sha256:").takeIf { Regex("[0-9a-fA-F]{64}").matches(it) }
+        val shaFile = allAssets.firstOrNull { it.optString("name").equals("$apkName.sha256", true) }?.optString("browser_download_url")
         return UpdateInfo(
             tag = latest.optString("tag_name"),
             notes = latest.optString("body").trim(),
             pageUrl = latest.optString("html_url").ifBlank { RELEASES_PAGE },
             apkName = apkName,
-            apkUrl = apk?.optString("browser_download_url")?.takeIf { it.startsWith("https://github.com/$RELEASES_REPO/releases/download/") },
-            apkSize = apk?.optLong("size") ?: 0L,
+            apkUrl = apk.optString("browser_download_url"),
+            apkSize = apk.optLong("size"),
             sha256 = digest,
             sha256FileUrl = shaFile
         )

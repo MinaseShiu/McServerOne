@@ -3173,20 +3173,20 @@ private fun MCServerOneHome(
                         if (pendingUpdate.apkUrl == null) {
                             Text(tr(R.string.main_activity_283), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
-                        Column {
-                            TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pendingUpdate.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) {
-                                Text(tr(R.string.main_activity_284), maxLines = 1, softWrap = false)
-                            }
-                            TextButton(enabled = updateProgress == null, onClick = {
-                                preferences.edit().putLong("update_snooze_until", System.currentTimeMillis() + 7L * 24 * 3600 * 1000).apply()
-                                updateDialog = false
-                                AppSnackbar.show(tr(R.string.update_snoozed))
-                            }) { Text(tr(R.string.update_snooze), maxLines = 1, softWrap = false) }
+                        TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pendingUpdate.pageUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) {
+                            Text(tr(R.string.main_activity_284), maxLines = 1, softWrap = false)
                         }
                     }
                 },
                 confirmButton = {
                     val ready = updateFile
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    TextButton(enabled = updateProgress == null, onClick = {
+                        preferences.edit().putLong("update_snooze_until", System.currentTimeMillis() + 7L * 24 * 3600 * 1000).apply()
+                        updateDialog = false
+                        AppSnackbar.show(tr(R.string.update_snoozed))
+                    }) { Text(tr(R.string.update_snooze_short), maxLines = 1, softWrap = false) }
+                    TextButton(enabled = updateProgress == null, onClick = { updateDialog = false }) { Text(tr(R.string.main_activity_292), maxLines = 1, softWrap = false) }
                     Button(
                         enabled = updateProgress == null && pendingUpdate.apkUrl != null,
                         onClick = {
@@ -3211,8 +3211,8 @@ private fun MCServerOneHome(
                             }
                         )
                     }
+                    }
                 },
-                dismissButton = { TextButton(enabled = updateProgress == null, onClick = { updateDialog = false }) { Text(tr(R.string.main_activity_292)) } }
             )
         }
         javaDeleteTarget?.let { major ->

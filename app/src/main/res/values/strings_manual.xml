@@ -192,6 +192,7 @@
     <string name="tunnel_cfg_empty">还没有配置，先在面板里生成并添加一个</string>
     <string name="tunnel_cfg_local">本地端口 %1$s</string>
     <string name="update_snooze">7 天内不再提示</string>
+    <string name="update_snooze_short">不再提示</string>
     <string name="update_snoozed">7 天内不会再自动提示新版本，仍可在设置里手动检查</string>
     <string name="notif_stats">CPU %1$s%% · 内存 %2$s · 玩家 %3$s</string>
     <string name="notif_alert_channel">服务器异常提醒</string>
