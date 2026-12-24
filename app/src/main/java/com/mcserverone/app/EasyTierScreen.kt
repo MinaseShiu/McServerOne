@@ -95,6 +95,14 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
                 supportingText = { Text(tr(R.string.easytier_room_peers_hint)) },
                 minLines = 2, maxLines = 5, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
             )
+            var secure by remember { mutableStateOf(loadEasyTierSecure(prefs)) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr(R.string.easytier_secure_title), fontWeight = FontWeight.SemiBold)
+                    Text(tr(R.string.easytier_secure_hint), style = sub, color = muted)
+                }
+                androidx.compose.material3.Switch(checked = secure, enabled = !running, onCheckedChange = { secure = it; saveEasyTierSecure(prefs, it) })
+            }
             TextButton(onClick = {
                 val lines = peers.lines().map { it.trim() }.filter { it.isNotEmpty() }
                 if (ET_COMMUNITY_PEER !in lines) { peers = (lines + ET_COMMUNITY_PEER).joinToString("\n"); saveEasyTierPeers(prefs, peers) }

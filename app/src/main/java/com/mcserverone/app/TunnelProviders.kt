@@ -41,6 +41,8 @@ internal interface TunnelProvider {
     fun cleanup(context: Context) {}
     /** Client downloads for this phone, best first, each with whether it is an Android build (false = generic Linux build). */
     fun findClientUrls(): List<Pair<String, Boolean>>
+    /** Newest client version the provider currently offers (any text holding a x.y.z number), or null when unknown. */
+    fun latestClientVersion(): String? = null
 }
 
 internal object TunnelProviders {
@@ -104,6 +106,17 @@ internal object OpenFrpProvider : TunnelProvider {
     }
 
     override fun launchArgs(context: Context, key: String, ids: String) = listOf("-u", key, "-p", ids)
+
+    override fun latestClientVersion(): String? {
+        val conn = URL("https://api.openfrp.net/commonQuery/get?key=software").openConnection() as HttpURLConnection
+        conn.connectTimeout = 6000; conn.readTimeout = 8000
+        conn.setRequestProperty("User-Agent", APP_USER_AGENT)
+        val data = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONObject("data") ?: return null
+        // The client may come from either of the two; only a version below BOTH counts as outdated, so the lower one is used.
+        return listOfNotNull(data.optString("latest_full"), data.optString("latest"))
+            .mapNotNull { v -> versionTriple(v)?.let { v to it } }
+            .minWithOrNull(Comparator { a, b -> if (versionIsOlder(a.second, b.second)) -1 else if (versionIsOlder(b.second, a.second)) 1 else 0 })?.first
+    }
 
     override fun findClientUrls(): List<Pair<String, Boolean>> {
         val conn = URL("https://api.openfrp.net/commonQuery/get?key=software").openConnection() as HttpURLConnection
@@ -470,10 +483,7 @@ internal fun userKeyFromConfig(config: String): String? =
 
 /** Latest standard frp release for linux/arm64 from GitHub, resolved at call time; empty when GitHub is unreachable. */
 private fun officialFrpUrls(): List<Pair<String, Boolean>> = runCatching {
-    val conn = URL("https://api.github.com/repos/fatedier/frp/releases/latest").openConnection() as HttpURLConnection
-    conn.connectTimeout = 8000; conn.readTimeout = 10000
-    conn.setRequestProperty("User-Agent", APP_USER_AGENT)
-    val assets = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("assets") ?: return@runCatching emptyList()
+    val assets = JSONObject(githubApiText("https://api.github.com/repos/fatedier/frp/releases/latest")).optJSONArray("assets") ?: return@runCatching emptyList()
     (0 until assets.length()).mapNotNull { assets.optJSONObject(it)?.optString("browser_download_url") }
         .filter { it.endsWith("_linux_arm64.tar.gz") }.map { it to false }
 }.getOrDefault(emptyList())

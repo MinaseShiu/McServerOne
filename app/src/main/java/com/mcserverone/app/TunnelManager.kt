@@ -416,10 +416,10 @@ private fun installFrpcAuto(context: Context, providerId: String, source: java.i
 
 internal fun downloadFrpc(context: Context, providerId: String, url: String, progress: (Float) -> Unit): String {
     val conn = URL(url).openConnection() as HttpURLConnection
-    conn.connectTimeout = 15000; conn.readTimeout = 30000; conn.instanceFollowRedirects = true
+    conn.connectTimeout = 10000; conn.readTimeout = 30000; conn.instanceFollowRedirects = true
     conn.setRequestProperty("User-Agent", APP_USER_AGENT)
     if (conn.responseCode !in 200..299) error(tr(R.string.tunnel_manager_017, conn.responseCode))
-    return conn.inputStream.use { installFrpcAuto(context, providerId, it, conn.contentLengthLong, progress) }
+    return CancellableInputStream(conn.inputStream) { ClientDownload.cancelled }.use { installFrpcAuto(context, providerId, it, conn.contentLengthLong, progress) }
 }
 
 internal fun importFrpc(context: Context, providerId: String, uri: Uri, progress: (Float) -> Unit): String {
@@ -429,10 +429,24 @@ internal fun importFrpc(context: Context, providerId: String, uri: Uri, progress
 
 private class TunnelProblem(val message: String, val fatal: Boolean)
 
+/** First x.y.z number found in [text]. */
+internal fun versionTriple(text: String): List<Int>? =
+    Regex("(\\d+)\\.(\\d+)\\.(\\d+)").find(text)?.groupValues?.drop(1)?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 3 }
+
+internal fun versionIsOlder(a: List<Int>, b: List<Int>): Boolean {
+    for (i in 0 until minOf(a.size, b.size)) if (a[i] != b[i]) return a[i] < b[i]
+    return false
+}
+
 /** Maps frpc output to a cause and a remedy. Returns null for ordinary lines. */
 private fun classifyTunnelLine(raw: String, provider: TunnelProvider): TunnelProblem? {
     val l = raw.lowercase()
     return when {
+        // The provider's server turns an outdated client away; retrying cannot help, a fresh download does.
+        "版本过低" in l || "版本太低" in l || "版本过旧" in l || "版本太旧" in l || "请更新" in l && "客户端" in l ||
+            "client version" in l && ("old" in l || "outdated" in l || "unsupported" in l || "not supported" in l) || "too old" in l && "client" in l ||
+            "please update" in l && ("client" in l || "frpc" in l) ->
+            TunnelProblem(tr(R.string.frp_client_outdated_server, provider.displayName), true)
         "token" in l && ("invalid" in l || "auth" in l) || "访问密钥" in l && ("错误" in l || "无效" in l) || "认证失败" in l || "登录失败" in l && "密钥" in l ->
             TunnelProblem(tr(R.string.tunnel_manager_024, provider.keyLabel, provider.displayName, provider.keyLabel), true)
         "隧道不存在" in l || "tunnel not found" in l || "不存在" in l && "隧道" in l ->
@@ -515,6 +529,16 @@ class TunnelService : Service() {
                 if (provider.check(key) === KeyCheck.Invalid) {
                     TunnelState.append(tr(R.string.tunnel_manager_044, provider.displayName, provider.keyLabel))
                     TunnelState.setProblem(tr(R.string.tunnel_manager_045, provider.keyLabel), true)
+                }
+                // A newer client on offer means the installed one may be turned away: stop here and ask for a re-download.
+                if (!TunnelState.fatal) runCatching {
+                    val latest = provider.latestClientVersion()?.let { versionTriple(it) }
+                    val installed = versionTriple(runCatching { smokeTestFrpc(bin) }.getOrDefault(""))
+                    if (latest != null && installed != null && versionIsOlder(installed, latest)) {
+                        val a = installed.joinToString("."); val b = latest.joinToString(".")
+                        TunnelState.append(tr(R.string.frp_client_outdated_log, a, b))
+                        TunnelState.setProblem(tr(R.string.frp_client_outdated, provider.displayName, a, b), true)
+                    }
                 }
                 while (!TunnelState.stopRequested && !TunnelState.fatal) {
                     val startedAt = System.currentTimeMillis()

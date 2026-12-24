@@ -17,6 +17,7 @@ internal const val EASYTIER_ID = "easytier"
 private const val ET_NETWORK_PREF = "easytier_network"
 private const val ET_PEERS_PREF = "easytier_peers"
 private const val ET_IP_PREF = "easytier_host_ip"
+private const val ET_SECURE_PREF = "easytier_secure_mode"
 internal const val ET_COMMUNITY_PEER = "tcp://dreamlife.indevs.in:11010" // community node (the official public nodes are down); it only introduces peers, it does not relay
 internal const val ET_DEFAULT_PEERS = ET_COMMUNITY_PEER
 private val ET_DEAD_DEFAULTS = setOf("tcp://public.easytier.top:11010", "tcp://public.easytier.cn:11010")
@@ -24,7 +25,7 @@ internal const val ET_DEFAULT_IP = "10.144.144.1"
 internal const val ET_SITE = "https://easytier.cn/"
 internal const val ET_RELEASES_API = "https://api.github.com/repos/EasyTier/EasyTier/releases/latest"
 
-internal class EasyTierRoom(val network: String, val secret: String, val peers: List<String>, val hostIp: String)
+internal class EasyTierRoom(val network: String, val secret: String, val peers: List<String>, val hostIp: String, val secure: Boolean = false)
 
 internal fun easyTierFile(context: Context): File = File(File(context.filesDir, "easytier"), "easytier-core")
 internal fun easyTierInstalled(context: Context): Boolean = easyTierFile(context).let { it.isFile && it.canExecute() }
@@ -35,6 +36,9 @@ internal fun loadEasyTierPeers(prefs: SharedPreferences): String =
 internal fun loadEasyTierIp(prefs: SharedPreferences): String = prefs.getString(ET_IP_PREF, ET_DEFAULT_IP).orEmpty().ifBlank { ET_DEFAULT_IP }
 internal fun saveEasyTierPeers(prefs: SharedPreferences, v: String) { prefs.edit().putString(ET_PEERS_PREF, v.trim()).apply() }
 internal fun saveEasyTierIp(prefs: SharedPreferences, v: String) { prefs.edit().putString(ET_IP_PREF, v.trim()).apply() }
+/** Secure mode of newer EasyTier versions; a client that has it switched on cannot talk to a node that does not. Off unless asked for. */
+internal fun loadEasyTierSecure(prefs: SharedPreferences): Boolean = prefs.getBoolean(ET_SECURE_PREF, false)
+internal fun saveEasyTierSecure(prefs: SharedPreferences, on: Boolean) { prefs.edit().putBoolean(ET_SECURE_PREF, on).apply() }
 
 internal fun easyTierRoomReady(prefs: SharedPreferences): Boolean =
     loadEasyTierNetwork(prefs).isNotBlank() && loadTunnelKey(prefs, EASYTIER_ID).isNotBlank()
@@ -71,7 +75,7 @@ internal fun loadEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? {
     val network = loadEasyTierNetwork(prefs); val secret = loadTunnelKey(prefs, EASYTIER_ID)
     if (network.isBlank() || secret.isBlank()) return null
     val peers = loadEasyTierPeers(prefs).lines().map { it.trim() }.filter { it.isNotEmpty() }
-    return EasyTierRoom(network, secret, peers, loadEasyTierIp(prefs))
+    return EasyTierRoom(network, secret, peers, loadEasyTierIp(prefs), loadEasyTierSecure(prefs))
 }
 
 /**
@@ -164,8 +168,9 @@ private fun resolveByDoh(host: String, problems: MutableList<String>): String? =
         .firstOrNull { it.optInt("type") == 1 && isValidIpv4(it.optString("data")) }?.optString("data")
 }.onFailure { problems.add("DoH: ${it.javaClass.simpleName}") }.getOrNull()
 
-internal fun easyTierArgs(room: EasyTierRoom, resolvedPeers: List<String>): List<String> = buildList {
+internal fun easyTierArgs(room: EasyTierRoom, resolvedPeers: List<String>, secure: Boolean = false): List<String> = buildList {
     add("--no-tun")
+    if (secure) add("--secure-mode")
     add("--no-listener") // a phone behind mobile data cannot be reached anyway, and a fixed port clashes with other EasyTier instances
     add("--network-name"); add(room.network)
     add("--network-secret"); add(room.secret)
@@ -179,6 +184,16 @@ internal fun easyTierArgs(room: EasyTierRoom, resolvedPeers: List<String>): List
 internal fun easyTierInvite(room: EasyTierRoom, port: Int): String = tr(
     R.string.easytier_invite_text, room.network, room.secret, room.peers.joinToString("\n").ifBlank { "-" }, "${room.hostIp}:$port"
 )
+
+/** Whether this easytier-core already knows `--secure-mode` (older builds refuse unknown options and would not start). */
+internal fun easyTierSupportsSecureMode(file: File): Boolean = runCatching {
+    val p = ProcessBuilder(file.absolutePath, "--help").redirectErrorStream(true).start()
+    val out = StringBuilder()
+    val reader = kotlin.concurrent.thread { runCatching { p.inputStream.bufferedReader().forEachLine { if (out.length < 60000) out.appendLine(it) } } }
+    if (!p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); return@runCatching false }
+    reader.join(1000)
+    out.contains("--secure-mode")
+}.getOrDefault(false)
 
 private fun smokeTestEasyTier(file: File): String {
     val p = ProcessBuilder(file.absolutePath, "--version").redirectErrorStream(true).start()
@@ -239,11 +254,7 @@ private fun installEasyTierAuto(context: Context, source: java.io.InputStream, t
 
 /** Finds the linux-aarch64 release zip of the newest EasyTier version. */
 internal fun findEasyTierUrls(): List<String> {
-    val conn = URL(ET_RELEASES_API).openConnection() as HttpURLConnection
-    conn.connectTimeout = 10000; conn.readTimeout = 15000
-    conn.setRequestProperty("User-Agent", APP_USER_AGENT)
-    conn.setRequestProperty("Accept", "application/vnd.github+json")
-    val body = conn.inputStream.bufferedReader().use { it.readText() }
+    val body = githubApiText(ET_RELEASES_API)
     val assets = JSONObject(body).optJSONArray("assets") ?: return emptyList()
     val urls = mutableListOf<String>()
     for (i in 0 until assets.length()) {
@@ -256,10 +267,10 @@ internal fun findEasyTierUrls(): List<String> {
 
 internal fun downloadEasyTier(context: Context, url: String, progress: (Float) -> Unit): String {
     val conn = URL(url).openConnection() as HttpURLConnection
-    conn.connectTimeout = 15000; conn.readTimeout = 30000; conn.instanceFollowRedirects = true
+    conn.connectTimeout = 10000; conn.readTimeout = 30000; conn.instanceFollowRedirects = true
     conn.setRequestProperty("User-Agent", APP_USER_AGENT)
     if (conn.responseCode !in 200..299) error(tr(R.string.tunnel_manager_017, conn.responseCode))
-    return conn.inputStream.use { installEasyTierAuto(context, it, conn.contentLengthLong, progress) }
+    return CancellableInputStream(conn.inputStream) { ClientDownload.cancelled }.use { installEasyTierAuto(context, it, conn.contentLengthLong, progress) }
 }
 
 internal fun importEasyTier(context: Context, uri: Uri, progress: (Float) -> Unit): String {
@@ -297,7 +308,10 @@ internal fun runEasyTierOnce(context: Context, room: EasyTierRoom, hostPort: Int
     // Known up front so the log scraper (which would pick up EasyTier's STUN server address) stays switched off; shown once running.
     TunnelState.knownAddresses = listOf("${room.hostIp}:$hostPort")
     val bin = easyTierFile(context)
-    val builder = ProcessBuilder(listOf(bin.absolutePath) + easyTierArgs(room, resolved)).directory(bin.parentFile).redirectErrorStream(true)
+    val secure = room.secure && easyTierSupportsSecureMode(bin)
+    if (room.secure && !secure) TunnelState.append(tr(R.string.easytier_log_secure_unsupported))
+    else if (secure) TunnelState.append(tr(R.string.easytier_log_secure_on))
+    val builder = ProcessBuilder(listOf(bin.absolutePath) + easyTierArgs(room, resolved, secure)).directory(bin.parentFile).redirectErrorStream(true)
     builder.environment()["HOME"] = context.filesDir.absolutePath
     val child = builder.start()
     TunnelState.process = child

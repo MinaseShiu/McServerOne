@@ -123,10 +123,15 @@ internal fun TunnelScreen(
         if (working) return
         working = true; progress = -1f
         scope.launch {
+            ClientDownload.cancelled = false
             val r = runCatching { withContext(Dispatchers.IO) { block() } }
             working = false
             installed = if (providerId == EASYTIER_ID) easyTierInstalled(context) else frpcFile(context, providerId).let { it.isFile && it.canExecute() }
-            AppSnackbar.show(if (r.isSuccess) tr(R.string.tunnel_screen_001) + r.getOrNull().orEmpty() else tr(R.string.tunnel_screen_002, r.exceptionOrNull()?.message))
+            AppSnackbar.show(
+                if (r.isSuccess) tr(R.string.tunnel_screen_001) + r.getOrNull().orEmpty()
+                else if (r.exceptionOrNull() is DownloadCancelledException) tr(R.string.download_cancelled)
+                else tr(R.string.tunnel_screen_002, r.exceptionOrNull()?.message)
+            )
         }
     }
 
@@ -420,6 +425,7 @@ internal fun TunnelScreen(
                     if (working) {
                         if (progress in 0f..1f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                         else LinearProgressIndicator(Modifier.fillMaxWidth())
+                        OutlinedButton(onClick = { ClientDownload.cancelled = true }, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.main_activity_061)) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(onClick = {
@@ -430,12 +436,16 @@ internal fun TunnelScreen(
                                     else provider.findClientUrls().ifEmpty { error(tr(R.string.tunnel_screen_050)) }
                                 } else listOf(manual to true)
                                 val failures = mutableListOf<String>()
-                                for ((link, native) in candidates) {
+                                val source = globalDownloadSource(context)
+                                for ((link, native) in candidates.flatMap { (l, n) -> githubDownloadCandidates(l, source).map { it to n } }) {
                                     try {
                                         val version = if (isET) downloadEasyTier(context, link) { progress = it } else downloadFrpc(context, providerId, link) { progress = it }
                                         // Only the Linux build may be on offer: it passed the ELF check and a test run, but say so.
                                         return@runInstall if (native) version else tr(R.string.tunnel_screen_051, version)
+                                    } catch (e: DownloadCancelledException) {
+                                        throw e
                                     } catch (e: Exception) {
+                                        if (ClientDownload.cancelled) throw DownloadCancelledException()
                                         failures += link.substringAfter("//").substringBefore('/') + tr(R.string.tunnel_screen_012) + (e.message ?: e.javaClass.simpleName)
                                     }
                                 }

@@ -276,6 +276,9 @@ internal suspend fun installJavaRuntime(
             if (!partial.renameTo(archive)) throw IOException(tr(R.string.java_runtime_manager_027))
             downloadedFrom = sourceName
             break
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            partial.delete()
+            throw error
         } catch (error: Exception) {
             partial.delete()
             failures.add(tr(R.string.java_runtime_manager_028, sourceName, error.message ?: error.javaClass.simpleName))
@@ -388,3 +391,12 @@ internal suspend fun installJava21(
 
 /** JVM 自检没有输出版本信息（可重试一次）。 */
 private class NoVersionOutputException(message: String) : IOException(message)
+
+
+/** Removes what a cancelled or failed Java download leaves behind (partial file, archive, extraction folder); an installed runtime is untouched. */
+internal fun cleanupJavaInstallLeftovers(context: Context, major: Int) {
+    val runtimeParent = File(context.filesDir, "runtimes")
+    runCatching { File(runtimeParent, "java$major-runtime.tar.xz.part").delete() }
+    runCatching { File(runtimeParent, "java$major-runtime.tar.xz").delete() }
+    runCatching { File(runtimeParent, "java$major-staging").deleteRecursively() }
+}

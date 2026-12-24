@@ -452,6 +452,7 @@ private fun ModDetailPage(
     var installing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(0f) }
+    val cancelInstall = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var failure by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(project.id) {
@@ -567,6 +568,7 @@ private fun ModDetailPage(
         if (installing) {
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            OutlinedButton(onClick = { cancelInstall.set(true) }, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.main_activity_061)) }
         } else status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 
         Button(
@@ -576,18 +578,25 @@ private fun ModDetailPage(
                 val current = p ?: return@Button
                 installing = true
                 failure = null
+                cancelInstall.set(false)
                 scope.launch {
                     val queue = buildList {
                         add(ModPlanEntry(project, current.main))
                         addAll(current.required)
                         addAll(current.optional.filter { optionalChecked[it.version.projectId] == true })
                     }
+                    val finished = mutableListOf<ModPlanEntry>()
                     try {
                         withContext(Dispatchers.IO) {
                             queue.forEachIndexed { index, entry ->
+                                if (cancelInstall.get()) throw kotlinx.coroutines.CancellationException(tr(R.string.download_cancelled))
                                 status = tr(R.string.mod_screens_039, index + 1, queue.size, entry.version.fileName)
                                 progress = 0f
-                                repo.download(entry.version, File(dir, "mods")) { progress = it }
+                                repo.download(entry.version, File(dir, "mods")) {
+                                    progress = it
+                                    if (cancelInstall.get()) throw kotlinx.coroutines.CancellationException(tr(R.string.download_cancelled))
+                                }
+                                finished += entry
                                 recordInstalledMod(
                                     dir,
                                     InstalledModRecord(
@@ -600,7 +609,18 @@ private fun ModDetailPage(
                         status = tr(R.string.mod_screens_040, queue.size)
                         onInstalled()
                     } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
+                        if (!cancelInstall.get()) throw e
+                        // Cancelled by the user: the half-written file is already gone; also take back what this run had finished.
+                        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                            finished.forEach { entry ->
+                                val name = File(entry.version.fileName).name
+                                File(File(dir, "mods"), name).delete()
+                                File(File(dir, "mods"), name + DISABLED_SUFFIX).delete()
+                                removeInstalledMod(dir, entry.version.fileName)
+                            }
+                        }
+                        status = tr(R.string.download_cancelled)
+                        onInstalled()
                     } catch (e: Exception) {
                         failure = e.message ?: tr(R.string.mod_screens_041)
                         status = null

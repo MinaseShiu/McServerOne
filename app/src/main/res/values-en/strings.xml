@@ -1479,4 +1479,14 @@
     <string name="new_instance_default_name">New server</string>
     <string name="forge_name_ascii_only">Forge server names may only use English letters, digits and . _ - space (Forge cannot start from a folder with non-ASCII characters)</string>
     <string name="rename_while_running">Cannot rename while the server is running. Stop it first.</string>
+    <string name="download_cancelled">Cancelled</string>
+    <string name="download_cancelling">Cancelling, please wait…</string>
+    <string name="download_source_fallback">%1$s download failed (%2$s); retrying with another source…</string>
+    <string name="frp_client_outdated">A newer %1$s client is available (installed %2$s, latest %3$s). Tap \"Download again\" on that provider\'s page to update the client, then start again.</string>
+    <string name="frp_client_outdated_log">[MSO] Newer client found: installed %1$s, latest %2$s. Start stopped; please update the client first</string>
+    <string name="frp_client_outdated_server">%1$s\'s server says the client version is too old. Tap \"Download again\" on that provider\'s page to update the client, then start again.</string>
+    <string name="easytier_secure_title">Secure mode</string>
+    <string name="easytier_secure_hint">Matches the official client\'s \"Secure mode\": if the other side has it on, turn it on here too. Needs an EasyTier client and nodes that support it; turn it off if you cannot connect.</string>
+    <string name="easytier_log_secure_unsupported">[MSO] This EasyTier client does not support secure mode; the switch was ignored. Download the client again on the EasyTier page</string>
+    <string name="easytier_log_secure_on">[MSO] EasyTier secure mode enabled</string>
 </resources>

@@ -74,6 +74,7 @@ private fun runLoaderInstallerIn(
         wakeLock?.release()
         throw IOException(tr(R.string.core_installer_004, error.message ?: error.javaClass.simpleName), error)
     }
+    InstallerProcesses.register(process)
     val watchdog = Thread {
         try {
             if (!process.waitFor(30, TimeUnit.MINUTES)) process.destroyForcibly()
@@ -96,12 +97,28 @@ private fun runLoaderInstallerIn(
     } finally {
         watchdog.interrupt()
         process.destroy()
+        InstallerProcesses.unregister(process)
         wakeLock?.release()
     }
     return findLaunchTarget(directory)
         ?: throw IOException(tr(R.string.core_installer_009, directory.absolutePath) + tail.toString().ifBlank { tr(R.string.core_installer_007) } + tr(R.string.core_installer_008, INSTALLER_LOG_NAME))
 }
 
+
+/**
+ * Installer processes of running core installs, so a cancelled install can stop its Java process. The owner is the instance id,
+ * set on the thread that runs the installer; [cancelled] holds the instances whose install the user cancelled.
+ */
+internal object InstallerProcesses {
+    val owner = ThreadLocal<String?>()
+    val cancelled: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    private val active = java.util.concurrent.ConcurrentHashMap<String, MutableSet<Process>>()
+    fun register(process: Process) {
+        owner.get()?.let { active.computeIfAbsent(it) { java.util.concurrent.ConcurrentHashMap.newKeySet() }.add(process) }
+    }
+    fun unregister(process: Process) { owner.get()?.let { active[it]?.remove(process) } }
+    fun killFor(id: String) { active[id]?.forEach { runCatching { it.destroyForcibly() } } }
+}
 
 /**
  * Forge / NeoForge installer entry point. Modern versions (Java 17+, started through an args file) install in a
@@ -198,6 +215,7 @@ internal fun runQuiltInstaller(
         wakeLock?.release()
         throw IOException(tr(R.string.core_installer_011, error.message ?: error.javaClass.simpleName), error)
     }
+    InstallerProcesses.register(process)
     val watchdog = Thread {
         try {
             if (!process.waitFor(30, TimeUnit.MINUTES)) process.destroyForcibly()
@@ -221,6 +239,7 @@ internal fun runQuiltInstaller(
         wakeLock?.release()
         watchdog.interrupt()
         process.destroy()
+        InstallerProcesses.unregister(process)
     }
     val launcher = File(directory, "quilt-server-launch.jar")
     val vanillaServer = File(directory, "server.jar")

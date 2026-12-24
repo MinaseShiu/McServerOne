@@ -411,36 +411,50 @@ internal object ServerCoreCatalog {
                 }
             }
             val ms = ((System.nanoTime() - started) / 1_000_000).coerceAtLeast(1)
-            if (total <= 0) null else total * 1000 / ms
+            // An error page served with status 200 is tiny; every jar/installer here is far bigger than this.
+            if (total < 64 * 1024) null else total * 1000 / ms
         } finally {
             connection.disconnect()
         }
     }.getOrNull()
 
+    /** The official server.jar address of a vanilla version (resolved through Mojang's metadata), or null when unreachable. */
+    private fun vanillaOfficialServerUrl(version: String): String? = runCatching {
+        val manifest = JSONObject(httpGet("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")).getJSONArray("versions")
+        val metaUrl = (0 until manifest.length()).map { manifest.getJSONObject(it) }.first { it.getString("id") == version }.getString("url")
+        JSONObject(httpGet(metaUrl)).getJSONObject("downloads").getJSONObject("server").getString("url")
+    }.getOrNull()
+
     /**
-     * Downloads the first 256 KB from each candidate at the same time and picks the fastest one that answers.
-     * Only Vanilla, Forge and NeoForge have a mirror; every other core always uses its official source.
+     * Downloads the first 256 KB of the REAL file from each source at the same time and ranks the sources that answered,
+     * fastest first. Probing the actual jar (not a metadata file) matters: a mirror can serve its metadata and still not
+     * have this particular version yet, which used to end in an HTTP 404 after "auto" had picked it.
+     * Only Vanilla, Forge and NeoForge have a mirror; every other core only has its official source. Official is always
+     * kept as the last resort, even when its probe failed, so the caller has something to fall back to.
      */
-    fun pickFastestSource(core: String, loaderVersion: String): SourceChoice {
-        val candidates: Map<String, String> = when (core) {
+    fun rankSources(core: String, minecraftVersion: String, loaderVersion: String): List<SourceChoice> {
+        val candidates: Map<String, () -> String?> = when (core) {
             "Forge", "NeoForge" -> mapOf(
-                "official" to installerArtifact(core, loaderVersion, "official").url,
-                "bmclapi" to installerArtifact(core, loaderVersion, "bmclapi").url
+                "official" to { installerArtifact(core, loaderVersion, "official").url },
+                "bmclapi" to { installerArtifact(core, loaderVersion, "bmclapi").url }
             )
             "Vanilla" -> mapOf(
-                "official" to "https://launchermeta.mojang.com/mc/game/version_manifest_v2.json",
-                "bmclapi" to "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json"
+                "official" to { vanillaOfficialServerUrl(minecraftVersion) },
+                "bmclapi" to { "https://bmclapi2.bangbang93.com/version/$minecraftVersion/server" }
             )
-            else -> return SourceChoice("official", tr(R.string.server_core_catalog_026))
+            else -> return listOf(SourceChoice("official", tr(R.string.server_core_catalog_026)))
         }
         val results = java.util.concurrent.ConcurrentHashMap<String, Long>()
         val threads = candidates.map { (key, address) ->
-            Thread { probeSpeed(address)?.let { results[key] = it } }.also { it.start() }
+            Thread { address()?.let { probeSpeed(it) }?.let { results[key] = it } }.also { it.start() }
         }
-        threads.forEach { it.join(12000) }
-        val best = results.maxByOrNull { it.value } ?: return SourceChoice("official", tr(R.string.server_core_catalog_027))
-        val label = (if (best.key == "bmclapi") DownloadSources.tagged("BMCLAPI", true) else tr(R.string.server_core_catalog_026)) + tr(R.string.server_core_catalog_028, best.value / 1024)
-        return SourceChoice(best.key, label)
+        threads.forEach { it.join(14000) }
+        fun label(key: String, speed: Long?) =
+            (if (key == "bmclapi") DownloadSources.tagged("BMCLAPI", true) else tr(R.string.server_core_catalog_026)) +
+                (if (speed != null) tr(R.string.server_core_catalog_028, speed / 1024) else "")
+        val ranked = results.entries.sortedByDescending { it.value }.map { SourceChoice(it.key, label(it.key, it.value)) }.toMutableList()
+        if (ranked.none { it.source == "official" }) ranked += SourceChoice("official", label("official", null))
+        return ranked
     }
 
     private fun readVersionArray(address: String, key: String): List<String> {

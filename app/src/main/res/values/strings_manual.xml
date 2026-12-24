@@ -207,4 +207,14 @@
     <string name="new_instance_default_name">新服务器</string>
     <string name="forge_name_ascii_only">Forge 服务器的名称只能使用英文、数字和 . _ - 空格（Forge 在含中文等字符的目录下无法启动）</string>
     <string name="rename_while_running">服务器运行中，无法重命名，请先停止服务器</string>
+    <string name="download_cancelled">已取消</string>
+    <string name="download_cancelling">正在取消，请稍候……</string>
+    <string name="download_source_fallback">%1$s下载失败（%2$s），正在换用其他下载源重试……</string>
+    <string name="frp_client_outdated">%1$s 客户端有新版本（当前 %2$s，最新 %3$s）。请先到该服务商页面点“重新下载”更新客户端，再启动。</string>
+    <string name="frp_client_outdated_log">[MSO] 检测到新版客户端：已安装 %1$s，最新 %2$s，已停止启动，请先更新客户端</string>
+    <string name="frp_client_outdated_server">%1$s 的服务器提示客户端版本过低。请到该服务商页面点“重新下载”更新客户端后再启动。</string>
+    <string name="easytier_secure_title">安全模式</string>
+    <string name="easytier_secure_hint">与官方客户端的“安全模式”配套：对方开启了安全模式时，这里也要开启。需要 EasyTier 客户端和所连节点都支持，开启后连不上就关闭。</string>
+    <string name="easytier_log_secure_unsupported">[MSO] 当前 EasyTier 客户端不支持安全模式，已忽略此开关；请在 EasyTier 页重新下载客户端</string>
+    <string name="easytier_log_secure_on">[MSO] 已启用 EasyTier 安全模式</string>
 </resources>

@@ -429,7 +429,7 @@ internal class ModRepository(private val curseForgeKey: String) {
             ?: throw IOException(tr(R.string.mod_repository_027, version.fileName, version.source.label))
         var last: Exception? = null
         for (candidate in candidates(url)) {
-            try { downloadOnce(version, candidate, modsDir, onProgress); return } catch (e: Exception) { last = e }
+            try { downloadOnce(version, candidate, modsDir, onProgress); return } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { last = e }
         }
         throw last ?: IOException(tr(R.string.mod_repository_028))
     }

@@ -373,6 +373,14 @@ private fun MCServerOneHome(
     var preloadRevision by remember { mutableStateOf(0) }
     // One entry per instance with a core install running; several can run in parallel.
     val downloads = remember { androidx.compose.runtime.mutableStateMapOf<String, InstallProgress>() }
+    // Running core installs, so the download page can cancel one: stops the coroutine, the installer process and cleans up.
+    val coreJobs = remember { mutableMapOf<String, kotlinx.coroutines.Job>() }
+    fun cancelCoreDownload(id: String) {
+        InstallerProcesses.cancelled.add(id)
+        coreJobs[id]?.cancel()
+        InstallerProcesses.killFor(id)
+        downloads[id]?.let { downloads[id] = it.copy(message = tr(R.string.download_cancelling)) }
+    }
     // Keep the process alive while cores download, and ask once per launch for unrestricted background use.
     LaunchedEffect(downloads.size) {
         if (downloads.isNotEmpty()) InstallKeepAliveService.start(context, downloads.size) else InstallKeepAliveService.stop(context)
@@ -2725,7 +2733,8 @@ private fun MCServerOneHome(
             val source = resolvedCoreSource(coreName)
             val template = customDownloadTemplate
             downloads[target] = InstallProgress(0f, tr(R.string.main_activity_188, coreName), versionName)
-            scope.launch {
+            InstallerProcesses.cancelled.remove(target)
+            coreJobs[target] = scope.launch {
                 var lastUpdate = 0L
                 try {
                     // Name the instance after its core before anything is written into the folder:
@@ -2746,6 +2755,7 @@ private fun MCServerOneHome(
                     for (major in javaToInstall) {
                         withContext(Dispatchers.IO) {
                             installJavaRuntime(context, major) { value, text ->
+                                if (target in InstallerProcesses.cancelled) throw kotlinx.coroutines.CancellationException(tr(R.string.download_cancelled))
                                 downloads[target] = InstallProgress(value, tr(R.string.main_activity_189, major, text), versionName)
                             }
                         }
@@ -2777,10 +2787,19 @@ private fun MCServerOneHome(
                     // Back to the server list, unless the user already moved on to another page meanwhile.
                     if (selectedTab == "downloads") selectedTab = "instances"
                 } catch (error: Exception) {
-                    status = tr(R.string.java_install_failed, error.message ?: tr(R.string.network_or_storage_error))
-                    installFailureMessage = (preferences.getString("instance_name_$target", target) ?: target) + "\n" + status
+                    if (error is kotlinx.coroutines.CancellationException || target in InstallerProcesses.cancelled) {
+                        // Cancelled by the user: the core install already rolled back its files; drop what a Java download left behind.
+                        javaToInstall.forEach { cleanupJavaInstallLeftovers(context, it) }
+                        status = tr(R.string.download_cancelled)
+                        AppSnackbar.show(status)
+                    } else {
+                        status = tr(R.string.java_install_failed, error.message ?: tr(R.string.network_or_storage_error))
+                        installFailureMessage = (preferences.getString("instance_name_$target", target) ?: target) + "\n" + status
+                    }
                 } finally {
                     downloads.remove(target)
+                    coreJobs.remove(target)
+                    InstallerProcesses.cancelled.remove(target)
                 }
             }
         }
@@ -3018,6 +3037,7 @@ private fun MCServerOneHome(
                     if (progress < 0f) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                     Text(if (progress < 0f) (downloads[downloadInstanceId]?.message ?: "") else "${(progress * 100).toInt()}%")
+                    OutlinedButton(onClick = { cancelCoreDownload(downloadInstanceId) }, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.main_activity_061)) }
                 }
                 Text(
                     tr(R.string.main_activity_244),
@@ -4144,13 +4164,15 @@ private suspend fun downloadSelectedServer(
     customTemplate: String,
     onProgress: suspend (Float, String) -> Unit
 ): String {
-    val source = if (requestedSource == "auto") {
+    // "Auto" ranks the sources by the real speed of this very file; the others are kept as fallbacks if the first one fails.
+    val sources: List<String> = if (requestedSource == "auto") {
         onProgress(0f, tr(R.string.main_activity_399))
-        val choice = withContext(Dispatchers.IO) { ServerCoreCatalog.pickFastestSource(selectedCore, loaderVersion) }
-        onProgress(0f, tr(R.string.main_activity_400, choice.label))
-        choice.source
-    } else requestedSource
-    val info = withContext(Dispatchers.IO) {
+        val ranked = withContext(Dispatchers.IO) { ServerCoreCatalog.rankSources(selectedCore, version, loaderVersion) }
+        onProgress(0f, tr(R.string.main_activity_400, ranked.first().label))
+        ranked.map { it.source }
+    } else listOf(requestedSource)
+    var source = sources.first()
+    val infoFor: (String) -> ServerDownload = { source ->
         when (selectedCore) {
             "Vanilla" -> getVanillaDownload(version, source, customTemplate)
             "Paper" -> getPaperDownload(version, buildId, source, customTemplate)
@@ -4192,6 +4214,7 @@ private suspend fun downloadSelectedServer(
             else -> throw IOException(tr(R.string.main_activity_403, selectedCore))
         }
     }
+    var info = withContext(Dispatchers.IO) { infoFor(source) }
     val sourceTag = when (source) { "bmclapi" -> tr(R.string.main_activity_404); "custom" -> tr(R.string.main_activity_405); "official" -> tr(R.string.main_activity_406); else -> "" }
     onProgress(0f, tr(R.string.main_activity_407) + info.versionLabel + tr(R.string.main_activity_408) + sourceTag + "……")
     val root = AppStorage.docRoot(context, treeUri) ?: throw IOException(tr(R.string.main_activity_044))
@@ -4217,28 +4240,49 @@ private suspend fun downloadSelectedServer(
     var launchTarget: String? = null
     val installStartedAt = System.currentTimeMillis()
     try {
-        downloadFileToDocument(context, serverFolder, info, onProgress)
+        var downloadError: Exception? = null
+        for ((index, candidate) in sources.withIndex()) {
+            try {
+                if (index > 0) info = withContext(Dispatchers.IO) { infoFor(candidate) }
+                source = candidate
+                downloadFileToDocument(context, serverFolder, info, onProgress) { instanceId in InstallerProcesses.cancelled }
+                downloadError = null
+                break
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                downloadError = error
+                if (index == sources.lastIndex) break
+                // A failed attempt removes its own partial file; carry on with the next source.
+                onProgress(0f, tr(R.string.download_source_fallback, DownloadSources.shortLabel(if (candidate == "bmclapi") DownloadSources.MIRROR else DownloadSources.OFFICIAL), error.message ?: error.javaClass.simpleName))
+            }
+        }
+        downloadError?.let { throw it }
         if (selectedCore == "Quilt") {
             onProgress(-1f, tr(R.string.main_activity_410))
             launchTarget = withContext(Dispatchers.IO) {
+                InstallerProcesses.owner.set(instanceId)
                 try {
                     val directory = resolveServerDirectory(context, treeUri, folderName)
                     runQuiltInstaller(context, directory, info.fileName, version, loaderVersion) { line ->
                         if (line.isNotBlank()) kotlinx.coroutines.runBlocking { onProgress(-1f, tr(R.string.main_activity_411, (System.currentTimeMillis() - installStartedAt) / 1000) + line.take(120)) }
                     }
                 } finally {
+                    InstallerProcesses.owner.remove()
                     removeInstallerFiles(context, treeUri, folderName, serverFolder, info.fileName)
                 }
             }
         } else if (selectedCore == "Forge" || selectedCore == "NeoForge") {
             onProgress(-1f, tr(R.string.main_activity_412, selectedCore))
             launchTarget = withContext(Dispatchers.IO) {
+                InstallerProcesses.owner.set(instanceId)
                 try {
                     val directory = resolveServerDirectory(context, treeUri, folderName)
                     runLoaderInstaller(context, directory, info.fileName, recommendedJavaMajor(version)) { line ->
                         if (line.isNotBlank()) kotlinx.coroutines.runBlocking { onProgress(-1f, tr(R.string.main_activity_413, (System.currentTimeMillis() - installStartedAt) / 1000) + line.take(120)) }
                     }
                 } finally {
+                    InstallerProcesses.owner.remove()
                     removeInstallerFiles(context, treeUri, folderName, serverFolder, info.fileName)
                 }
             }
@@ -4655,7 +4699,8 @@ private suspend fun downloadFileToDocument(
     context: Context,
     parent: DocumentFile,
     info: ServerDownload,
-    onProgress: suspend (Float, String) -> Unit
+    onProgress: suspend (Float, String) -> Unit,
+    cancelled: () -> Boolean = { false }
 ) {
     withContext(Dispatchers.IO) {
         if (parent.findFile(info.fileName) != null) throw IOException(tr(R.string.main_activity_423, info.fileName))
@@ -4683,6 +4728,7 @@ private suspend fun downloadFileToDocument(
                     val buffer = ByteArray(64 * 1024)
                     var count: Int
                     while (input.read(buffer).also { count = it } >= 0) {
+                        if (cancelled()) throw kotlinx.coroutines.CancellationException(tr(R.string.download_cancelled))
                         if (count == 0) continue
                         output.write(buffer, 0, count)
                         digest?.update(buffer, 0, count)
