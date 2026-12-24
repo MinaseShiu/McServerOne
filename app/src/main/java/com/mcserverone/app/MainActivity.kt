@@ -527,6 +527,13 @@ private fun MCServerOneHome(
                 }
                 updateFile = file
                 updateProgressText = tr(R.string.main_activity_014)
+                // Open the installer right away (the system asks for the install permission itself when it is missing).
+                // While a server runs the user keeps the install button instead, to stop it first.
+                if (!ServerRuntimeState.running) {
+                    runCatching { UpdateManager.install(context, file) }
+                        .onSuccess { opened -> if (!opened) updateProgressText = tr(R.string.main_activity_286) }
+                        .onFailure { updateError = tr(R.string.main_activity_287, it.message) }
+                }
             } catch (error: Exception) {
                 updateError = error.message ?: tr(R.string.main_activity_015)
             } finally {
