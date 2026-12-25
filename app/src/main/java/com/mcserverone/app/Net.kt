@@ -40,8 +40,58 @@ internal fun copyToClipboard(context: Context, label: String, text: String) {
         ?.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
-/** Public GitHub proxies, the same ones the Java runtime download uses. */
-internal val GITHUB_MIRRORS = listOf("https://gh-proxy.org/", "https://gh-proxy.com/", "https://ghproxy.net/")
+/** Public GitHub proxies (the gh-proxy family listed by EasyTier's own download page; ghfast.top does not answer on many networks). */
+internal val GITHUB_MIRRORS = listOf(
+    "https://hk.gh-proxy.org/", "https://cdn.gh-proxy.org/", "https://edgeone.gh-proxy.org/",
+    "https://v6.gh-proxy.org/", "https://gh-proxy.org/", "https://gh-proxy.com/"
+)
+
+/** Bytes per second of the first 256 KB of [address], or null when it does not answer in time or serves an error page. */
+internal fun probeDownloadSpeed(address: String, deadlineMs: Long = 9000): Long? = runCatching {
+    val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 5000
+        readTimeout = 6000
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", APP_USER_AGENT)
+        setRequestProperty("Range", "bytes=0-262143")
+    }
+    try {
+        val started = System.nanoTime()
+        val code = connection.responseCode
+        if (code != 200 && code != 206) return@runCatching null
+        var total = 0L
+        val buffer = ByteArray(16 * 1024)
+        connection.inputStream.use { input ->
+            while (total < 262144) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                total += n
+                if ((System.nanoTime() - started) / 1_000_000 > deadlineMs) break
+            }
+        }
+        val ms = ((System.nanoTime() - started) / 1_000_000).coerceAtLeast(1)
+        if (total < 64 * 1024) null else total * 1000 / ms
+    } finally {
+        connection.disconnect()
+    }
+}.getOrNull()
+
+/**
+ * Probes all [urls] at the same time with a real partial download and returns them fastest first; addresses that did not
+ * answer keep their original order behind the ones that did. Blocking (about 10 s at most): call from a background thread.
+ */
+internal fun rankByRealSpeed(urls: List<String>): List<String> {
+    if (urls.size < 2) return urls
+    val speeds = arrayOfNulls<Long>(urls.size)
+    val threads = urls.mapIndexed { index, address ->
+        Thread { speeds[index] = probeDownloadSpeed(address) }.apply { isDaemon = true; start() }
+    }
+    val end = System.currentTimeMillis() + 10_000
+    threads.forEach { it.join((end - System.currentTimeMillis()).coerceAtLeast(1)) }
+    val snapshot = speeds.toList()
+    return urls.indices.sortedWith(compareBy<Int> { if (snapshot[it] == null) 1 else 0 }.thenByDescending { snapshot[it] ?: 0L }.thenBy { it })
+        .map { urls[it] }
+}
 
 /**
  * Download addresses for one GitHub address: mirrors first (GitHub itself is slow or unreachable on many networks), the

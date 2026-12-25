@@ -437,7 +437,7 @@ internal fun TunnelScreen(
                                 } else listOf(manual to true)
                                 val failures = mutableListOf<String>()
                                 val source = globalDownloadSource(context)
-                                for ((link, native) in candidates.flatMap { (l, n) -> githubDownloadCandidates(l, source).map { it to n } }) {
+                                for ((link, native) in candidates.asSequence().flatMap { (l, n) -> rankByRealSpeed(githubDownloadCandidates(l, source)).asSequence().map { it to n } }) {
                                     try {
                                         val version = if (isET) downloadEasyTier(context, link) { progress = it } else downloadFrpc(context, providerId, link) { progress = it }
                                         // Only the Linux build may be on offer: it passed the ELF check and a test run, but say so.

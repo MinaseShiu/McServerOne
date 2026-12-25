@@ -2736,6 +2736,8 @@ private fun MCServerOneHome(
             InstallerProcesses.cancelled.remove(target)
             coreJobs[target] = scope.launch {
                 var lastUpdate = 0L
+                // What the instance was called before the download renamed it after the core; put back if nothing gets installed.
+                var previousNaming: Triple<String, String, Boolean>? = null
                 try {
                     // Name the instance after its core before anything is written into the folder:
                     // fresh instances become "<core>-<version>", and Forge (which cannot run from a
@@ -2748,6 +2750,7 @@ private fun MCServerOneHome(
                         if ((auto || forgeNeedsAscii) && ServerRuntimeState.activeInstanceId != target) {
                             val others = instanceIds.filter { it != target }.map { preferences.getString("instance_name_$it", it) ?: it }
                             val newName = uniqueInstanceName("$coreName-$versionName", others)
+                            previousNaming = Triple(currentName, currentFolder, auto)
                             applyInstanceName(context, uri, preferences, target, newName, coreName)
                         }
                     }
@@ -2787,6 +2790,14 @@ private fun MCServerOneHome(
                     // Back to the server list, unless the user already moved on to another page meanwhile.
                     if (selectedTab == "downloads") selectedTab = "instances"
                 } catch (error: Exception) {
+                    // Nothing was installed, so the empty instance keeps the name it had (not "<core>-<version>" of a download that never happened).
+                    previousNaming?.let { (oldName, oldFolder, wasAuto) ->
+                        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                            runCatching { restoreInstanceName(context, uri, preferences, target, oldName, oldFolder, wasAuto) }
+                        }
+                        if (selectedInstanceId == target) instanceName = oldName
+                        preloadRevision++
+                    }
                     if (error is kotlinx.coroutines.CancellationException || target in InstallerProcesses.cancelled) {
                         // Cancelled by the user: the core install already rolled back its files; drop what a Java download left behind.
                         javaToInstall.forEach { cleanupJavaInstallLeftovers(context, it) }
@@ -4853,6 +4864,20 @@ private fun applyInstanceName(
     writeInstanceDisplayName(context, serverFolder, id, display)
     preferences.edit().putString("instance_name_$id", display).putString("instance_folder_$id", folder)
         .remove("instance_autoname_$id").apply()
+}
+
+/** Undoes [applyInstanceName]: the previous display name and folder (and the "named automatically" mark) come back. */
+private fun restoreInstanceName(
+    context: Context, tree: Uri, preferences: android.content.SharedPreferences, id: String,
+    name: String, folder: String, wasAuto: Boolean
+) {
+    val current = preferences.getString("instance_folder_$id", id) ?: id
+    if (current != folder) renameServerInstance(context, tree, id, current, folder)
+    val root = AppStorage.docRoot(context, tree)
+    root?.findFile(AppStorage.appDirName)?.findFile("servers")?.findFile(folder)?.let { writeInstanceDisplayName(context, it, id, name) }
+    val edit = preferences.edit().putString("instance_name_$id", name).putString("instance_folder_$id", folder)
+    if (wasAuto) edit.putBoolean("instance_autoname_$id", true)
+    edit.apply()
 }
 
 private fun renameServerInstance(context: Context, treeUri: Uri, instanceId: String, oldFolderName: String, newFolderName: String) {
