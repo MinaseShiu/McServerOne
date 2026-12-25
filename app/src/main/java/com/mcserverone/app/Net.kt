@@ -49,13 +49,13 @@ internal val GITHUB_MIRRORS = listOf(
 )
 
 /** Bytes per second of the first 256 KB of [address], or null when it does not answer in time or serves an error page. */
-internal fun probeDownloadSpeed(address: String, deadlineMs: Long = 9000): Long? = runCatching {
+internal fun probeDownloadSpeed(address: String, deadlineMs: Long = 4500): Long? = runCatching {
     val connection = (URL(address).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 5000
-        readTimeout = 6000
+        connectTimeout = 3500
+        readTimeout = 4000
         instanceFollowRedirects = true
         setRequestProperty("User-Agent", APP_USER_AGENT)
-        setRequestProperty("Range", "bytes=0-262143")
+        setRequestProperty("Range", "bytes=0-131071")
     }
     try {
         val started = System.nanoTime()
@@ -64,7 +64,7 @@ internal fun probeDownloadSpeed(address: String, deadlineMs: Long = 9000): Long?
         var total = 0L
         val buffer = ByteArray(16 * 1024)
         connection.inputStream.use { input ->
-            while (total < 262144) {
+            while (total < 131072) {
                 val n = input.read(buffer)
                 if (n < 0) break
                 total += n
@@ -72,27 +72,33 @@ internal fun probeDownloadSpeed(address: String, deadlineMs: Long = 9000): Long?
             }
         }
         val ms = ((System.nanoTime() - started) / 1_000_000).coerceAtLeast(1)
-        if (total < 64 * 1024) null else total * 1000 / ms
+        if (total < 48 * 1024) null else total * 1000 / ms
     } finally {
         connection.disconnect()
     }
 }.getOrNull()
 
+private val rankCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
+
 /**
  * Probes all [urls] at the same time with a real partial download and returns them fastest first; addresses that did not
  * answer keep their original order behind the ones that did. Blocking (about 10 s at most): call from a background thread.
  */
-internal fun rankByRealSpeed(urls: List<String>): List<String> {
+internal fun rankByRealSpeed(urls: List<String>, useCache: Boolean = true): List<String> {
     if (urls.size < 2) return urls
+    // A ranking made a few minutes ago (for example by the background warm-up when the page opened) is still good.
+    val key = urls.joinToString("|")
+    if (useCache) rankCache[key]?.let { (time, ranked) -> if (System.currentTimeMillis() - time < 10 * 60_000) return ranked }
     val speeds = arrayOfNulls<Long>(urls.size)
     val threads = urls.mapIndexed { index, address ->
         Thread { speeds[index] = probeDownloadSpeed(address) }.apply { isDaemon = true; start() }
     }
-    val end = System.currentTimeMillis() + 10_000
+    val end = System.currentTimeMillis() + 5_500
     threads.forEach { it.join((end - System.currentTimeMillis()).coerceAtLeast(1)) }
     val snapshot = speeds.toList()
     return urls.indices.sortedWith(compareBy<Int> { if (snapshot[it] == null) 1 else 0 }.thenByDescending { snapshot[it] ?: 0L }.thenBy { it })
         .map { urls[it] }
+        .also { ranked -> if (snapshot.any { it != null }) rankCache[key] = System.currentTimeMillis() to ranked }
 }
 
 /**

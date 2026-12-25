@@ -102,6 +102,17 @@ internal fun TunnelScreen(
     LaunchedEffect(working, providerId) {
         if (!working) installed = if (providerId == EASYTIER_ID) easyTierInstalled(context) else frpcFile(context, providerId).let { it.isFile && it.canExecute() }
     }
+    // Speed-test the download mirrors in the background as soon as the page opens, so pressing "download" starts at once.
+    LaunchedEffect(providerId) {
+        if (installed) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val source = globalDownloadSource(context)
+                val links = if (providerId == EASYTIER_ID) findEasyTierUrls() else provider.findClientUrls().map { it.first }
+                links.forEach { rankByRealSpeed(githubDownloadCandidates(it, source)) }
+            }
+        }
+    }
     fun verifiedId(k: String) = "$providerId|$k"
     // 先显示本次运行或上次保存的结果，避免每次进入页面都闪一下“验证中/空白”，后台再静默刷新。
     val initialTunnels = remember(providerId, key) { if (providerId == EASYTIER_ID || key.isBlank()) null else TunnelState.verified[verifiedId(key)] ?: loadTunnelCache(prefs, providerId) }
