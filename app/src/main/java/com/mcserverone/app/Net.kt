@@ -3,6 +3,8 @@ package com.mcserverone.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
