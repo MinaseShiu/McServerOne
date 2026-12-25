@@ -96,8 +96,12 @@ internal fun TunnelScreen(
     var url by remember(providerId) { mutableStateOf(prefs.getString(tunnelUrlPref(providerId), "").orEmpty()) }
     var showKey by remember { mutableStateOf(false) }
     var installed by remember(providerId) { mutableStateOf(if (providerId == EASYTIER_ID) easyTierInstalled(context) else frpcFile(context, providerId).let { it.isFile && it.canExecute() }) }
-    var working by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf(-1f) }
+    val working = ClientDownload.working
+    val progress = ClientDownload.progress
+    // The download keeps running when this page is left; refresh the "installed" mark when it ends while the page is open.
+    LaunchedEffect(working, providerId) {
+        if (!working) installed = if (providerId == EASYTIER_ID) easyTierInstalled(context) else frpcFile(context, providerId).let { it.isFile && it.canExecute() }
+    }
     fun verifiedId(k: String) = "$providerId|$k"
     // 先显示本次运行或上次保存的结果，避免每次进入页面都闪一下“验证中/空白”，后台再静默刷新。
     val initialTunnels = remember(providerId, key) { if (providerId == EASYTIER_ID || key.isBlank()) null else TunnelState.verified[verifiedId(key)] ?: loadTunnelCache(prefs, providerId) }
@@ -120,12 +124,12 @@ internal fun TunnelScreen(
     BackHandler(enabled = page != TunnelPage.Main) { page = TunnelPage.Main }
 
     fun runInstall(block: suspend () -> String) {
-        if (working) return
-        working = true; progress = -1f
-        scope.launch {
+        if (ClientDownload.working) return
+        ClientDownload.working = true; ClientDownload.progress = -1f
+        ClientDownload.scope.launch {
             ClientDownload.cancelled = false
             val r = runCatching { withContext(Dispatchers.IO) { block() } }
-            working = false
+            ClientDownload.working = false
             installed = if (providerId == EASYTIER_ID) easyTierInstalled(context) else frpcFile(context, providerId).let { it.isFile && it.canExecute() }
             AppSnackbar.show(
                 if (r.isSuccess) tr(R.string.tunnel_screen_001) + r.getOrNull().orEmpty()
@@ -173,7 +177,7 @@ internal fun TunnelScreen(
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runInstall { if (providerId == EASYTIER_ID) importEasyTier(context, uri) { progress = it } else importFrpc(context, providerId, uri) { progress = it } }
+        if (uri != null) runInstall { if (providerId == EASYTIER_ID) importEasyTier(context, uri) { ClientDownload.progress = it } else importFrpc(context, providerId, uri) { ClientDownload.progress = it } }
     }
 
     val siteUrl = if (isET) ET_SITE else provider.siteUrl
@@ -439,7 +443,7 @@ internal fun TunnelScreen(
                                 val source = globalDownloadSource(context)
                                 for ((link, native) in candidates.asSequence().flatMap { (l, n) -> rankByRealSpeed(githubDownloadCandidates(l, source)).asSequence().map { it to n } }) {
                                     try {
-                                        val version = if (isET) downloadEasyTier(context, link) { progress = it } else downloadFrpc(context, providerId, link) { progress = it }
+                                        val version = if (isET) downloadEasyTier(context, link) { ClientDownload.progress = it } else downloadFrpc(context, providerId, link) { ClientDownload.progress = it }
                                         // Only the Linux build may be on offer: it passed the ELF check and a test run, but say so.
                                         return@runInstall if (native) version else tr(R.string.tunnel_screen_051, version)
                                     } catch (e: DownloadCancelledException) {

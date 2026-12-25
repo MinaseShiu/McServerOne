@@ -133,7 +133,13 @@ internal fun globalDownloadSource(context: Context): String =
     DownloadSources.global(context.getSharedPreferences("download_settings", Context.MODE_PRIVATE))
 
 /** Set by the cancel button of a client download (frpc / easytier-core); the download stream checks it on every read. */
-internal object ClientDownload { @Volatile var cancelled = false }
+internal object ClientDownload {
+    @Volatile var cancelled = false
+    /** Download state lives here, not in the screen, so leaving the page neither stops the download nor loses its progress bar. */
+    var working by androidx.compose.runtime.mutableStateOf(false)
+    var progress by androidx.compose.runtime.mutableStateOf(-1f)
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+}
 
 internal class DownloadCancelledException : IOException(tr(R.string.download_cancelled))
 
