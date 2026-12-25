@@ -77,6 +77,10 @@ Older Minecraft versions can only use Java 8. Newer versions require at least th
 - EasyTier's `easytier-core` runs as a separate native process with the `--no-tun` user-space network stack, so no VPN permission is required. MSO resolves peer hostnames first and passes their IP addresses to the client.
 - File access uses both real filesystem paths (for running servers) and Android's Storage Access Framework (SAF) document permissions (for installation and restoration).
 
+## User manual
+
+A step-by-step user manual (Simplified Chinese for now) is published at **[minaseshiu.github.io/McServerOne](https://minaseshiu.github.io/McServerOne/)**; its source is in [`docs/`](docs).
+
 ## Quick start
 
 1. Download and install the latest stable APK from [Releases](https://github.com/MinaseShiu/McServerOne/releases). Pre-release builds may contain features that have not been fully tested.

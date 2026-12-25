@@ -77,6 +77,10 @@ MSO 直接把 JVM 作为子进程运行，没有虚拟机或容器层。
 - EasyTier 的 `easytier-core` 作为独立原生进程运行，使用 `--no-tun` 用户态网络栈，不需要 VPN 权限；应用会先解析节点域名，再将 IP 地址交给客户端。
 - 文件访问同时使用实际路径（服务端运行）和 Android 的文档授权（SAF，安装和恢复）。
 
+## 使用手册
+
+完整的图文步骤见 **[使用手册](https://minaseshiu.github.io/McServerOne/)**（GitHub Pages，源文件在 [`docs/`](docs)）。
+
 ## 快速开始
 
 1. 从 [Releases](https://github.com/MinaseShiu/McServerOne/releases) 下载最新正式版 APK 并安装（预发布版本可能包含未充分验证的功能）。

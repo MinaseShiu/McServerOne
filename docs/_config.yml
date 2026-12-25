@@ -1,0 +1,18 @@
+title: MC Server One 使用手册
+description: 在 Android 手机上创建、启动和管理 Minecraft Java 版服务器
+remote_theme: just-the-docs/just-the-docs@v0.10.0
+plugins:
+  - jekyll-remote-theme
+lang: zh-CN
+search_enabled: true
+heading_anchors: true
+color_scheme: light
+aux_links:
+  "GitHub 仓库":
+    - "https://github.com/MinaseShiu/McServerOne"
+  "下载最新版":
+    - "https://github.com/MinaseShiu/McServerOne/releases"
+aux_links_new_tab: true
+back_to_top: true
+back_to_top_text: "回到顶部"
+footer_content: "MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。手册以当前版本界面为准，界面文字可能随版本调整。"
