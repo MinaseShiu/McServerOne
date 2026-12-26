@@ -1,10 +1,9 @@
 package com.mcserverone.app
 
 import android.content.SharedPreferences
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -138,13 +137,15 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Room type switch: the two kinds of room are kept side by side, so switching never loses the other one.
             RoomTypeSwitch(terracotta, !running) { switchTo(it) }
-            // The two bodies slide/fade against each other, so the card grows and shrinks once, without blank space.
-            val enter = fadeIn(tween(220)) + expandVertically(tween(260))
-            val exit = fadeOut(tween(140)) + shrinkVertically(tween(260))
-            Column { // one child, so the hidden body does not add a gap of its own
-                androidx.compose.animation.AnimatedVisibility(visible = !terracotta, enter = enter, exit = exit) { RoomBody(false) }
-                androidx.compose.animation.AnimatedVisibility(visible = terracotta, enter = enter, exit = exit) { RoomBody(true) }
-            }
+            // Plain fade between the two bodies; the card's height follows smoothly, with no sliding content.
+            androidx.compose.animation.AnimatedContent(
+                targetState = terracotta,
+                transitionSpec = {
+                    (fadeIn(tween(180, delayMillis = 60)) togetherWith fadeOut(tween(100)))
+                        .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> tween(200) })
+                },
+                label = "roomType"
+            ) { isT -> RoomBody(isT) }
         }
     }
 

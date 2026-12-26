@@ -294,7 +294,7 @@ internal fun TunnelScreen(
                         }) { Text(tr(R.string.tunnel_screen_031)) }
                     }
                 }
-                if (isET && roomReady) {
+                if (isET && roomReady && running) {
                     Text(tr(if (loadEasyTierRoom(prefs)?.scaffoldingCode != null) R.string.scaffolding_console_hint else R.string.easytier_console_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = {
                         loadEasyTierRoom(prefs)?.let { copyToClipboard(context, "easytier invite", it.scaffoldingCode ?: easyTierInvite(it, serverPort ?: 25565)); AppSnackbar.show(tr(R.string.easytier_invite_copied)) }
