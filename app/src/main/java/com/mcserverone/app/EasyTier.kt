@@ -72,16 +72,24 @@ internal fun createEasyTierRoom(prefs: SharedPreferences): Boolean {
     return true
 }
 
-internal fun loadEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? {
-    val peers = loadEasyTierPeers(prefs).lines().map { it.trim() }.filter { it.isNotEmpty() }
-    if (easyTierTerracottaMode(prefs)) {
-        val chars = loadScaffoldingChars(prefs) ?: return null
-        return EasyTierRoom(ScaffoldingRoom.networkName(chars), ScaffoldingRoom.secret(chars), peers, ET_DEFAULT_IP, false)
-    }
+private fun peerLines(prefs: SharedPreferences) = loadEasyTierPeers(prefs).lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+/** The plain room (network name and secret typed or generated), whichever room type is active. */
+internal fun loadPlainEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? {
     val network = loadEasyTierNetwork(prefs); val secret = loadTunnelKey(prefs, EASYTIER_ID)
     if (network.isBlank() || secret.isBlank()) return null
-    return EasyTierRoom(network, secret, peers, loadEasyTierIp(prefs), loadEasyTierSecure(prefs))
+    return EasyTierRoom(network, secret, peerLines(prefs), loadEasyTierIp(prefs), loadEasyTierSecure(prefs))
 }
+
+/** The Terracotta room, whichever room type is active. */
+internal fun loadTerracottaEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? {
+    val chars = loadScaffoldingChars(prefs) ?: return null
+    return EasyTierRoom(ScaffoldingRoom.networkName(chars), ScaffoldingRoom.secret(chars), peerLines(prefs), ET_DEFAULT_IP, false)
+}
+
+/** The room that will be used when the tunnel starts. */
+internal fun loadEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? =
+    if (easyTierTerracottaMode(prefs)) loadTerracottaEasyTierRoom(prefs) else loadPlainEasyTierRoom(prefs)
 
 /**
  * The static EasyTier binary has no /etc/resolv.conf on Android, so it cannot resolve domain names itself.

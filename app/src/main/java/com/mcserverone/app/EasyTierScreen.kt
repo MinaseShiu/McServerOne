@@ -1,9 +1,25 @@
 package com.mcserverone.app
 
 import android.content.SharedPreferences
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,8 +57,9 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
     val context = LocalContext.current
     var version by remember { mutableStateOf(0) }
     val terracotta = remember(version) { easyTierTerracottaMode(prefs) }
-    val room = remember(version) { loadEasyTierRoom(prefs) }
-    val code = room?.scaffoldingCode
+    val plainRoom = remember(version) { loadPlainEasyTierRoom(prefs) }
+    val terracottaRoom = remember(version) { loadTerracottaEasyTierRoom(prefs) }
+    val room = if (terracotta) terracottaRoom else plainRoom
     var showSecret by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
     var ip by remember { mutableStateOf(loadEasyTierIp(prefs)) }
@@ -70,51 +87,52 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
     }
 
     Card(Modifier.fillMaxWidth(), colors = card) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(18.dp).animateContentSize(tween(250)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // Room type switch: the two kinds of room are kept side by side, so switching never loses the other one.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!terracotta) Button({}, Modifier.weight(1f), enabled = !running) { Text(tr(R.string.easytier_mode_plain), maxLines = 1, softWrap = false) }
-                else OutlinedButton({ switchTo(false) }, Modifier.weight(1f), enabled = !running) { Text(tr(R.string.easytier_mode_plain), maxLines = 1, softWrap = false) }
-                if (terracotta) Button({}, Modifier.weight(1f), enabled = !running) { Text(tr(R.string.easytier_mode_terracotta), maxLines = 1, softWrap = false) }
-                else OutlinedButton({ switchTo(true) }, Modifier.weight(1f), enabled = !running) { Text(tr(R.string.easytier_mode_terracotta), maxLines = 1, softWrap = false) }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    tr(if (terracotta) R.string.scaffolding_room_title else R.string.easytier_room_nav_title),
-                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold
-                )
-                if (room != null) IconButton(onClick = { openEditor() }, enabled = !running) {
-                    Icon(Icons.Filled.Edit, contentDescription = tr(if (terracotta) R.string.scaffolding_enter_code else R.string.easytier_room_edit))
-                }
-            }
-            if (room == null) {
-                Text(tr(R.string.easytier_card_noroom), style = sub, color = muted)
-                Button(onClick = { if (terracotta) createTerracotta() else createPlain() }, enabled = !running) {
-                    Text(tr(if (terracotta) R.string.scaffolding_create else R.string.easytier_room_create))
-                }
-            } else {
-                if (code != null) {
-                    Text(code, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false)
-                    Text(tr(R.string.scaffolding_room_hint), style = sub, color = muted)
-                } else {
-                    Text(tr(R.string.easytier_room_network), style = sub, color = muted)
-                    Text(room.network, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-                    Text(tr(R.string.easytier_room_secret), style = sub, color = muted)
+            RoomTypeSwitch(terracotta, !running) { switchTo(it) }
+            Crossfade(targetState = terracotta, animationSpec = tween(250), label = "roomType") { isT ->
+                val shown = if (isT) terracottaRoom else plainRoom
+                val shownCode = shown?.scaffoldingCode
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (showSecret) room.secret else "••••••••••••", Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-                        TextButton(onClick = { showSecret = !showSecret }) { Text(if (showSecret) tr(R.string.tunnel_screen_072) else tr(R.string.tunnel_screen_073)) }
+                        Text(
+                            tr(if (isT) R.string.scaffolding_room_title else R.string.easytier_room_nav_title),
+                            Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold
+                        )
+                        if (shown != null) IconButton(onClick = { openEditor() }, enabled = !running) {
+                            Icon(Icons.Filled.Edit, contentDescription = tr(if (isT) R.string.scaffolding_enter_code else R.string.easytier_room_edit))
+                        }
+                    }
+                    if (shown == null) {
+                        Text(tr(R.string.easytier_card_noroom), style = sub, color = muted)
+                        Button(onClick = { if (isT) createTerracotta() else createPlain() }, enabled = !running) {
+                            Text(tr(if (isT) R.string.scaffolding_create else R.string.easytier_room_create))
+                        }
+                    } else {
+                        if (shownCode != null) {
+                            Text(shownCode, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false)
+                            Text(tr(R.string.scaffolding_room_hint), style = sub, color = muted)
+                        } else {
+                            Text(tr(R.string.easytier_room_network), style = sub, color = muted)
+                            Text(shown.network, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                            Text(tr(R.string.easytier_room_secret), style = sub, color = muted)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (showSecret) shown.secret else "••••••••••••", Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
+                                TextButton(onClick = { showSecret = !showSecret }) { Text(if (showSecret) tr(R.string.tunnel_screen_072) else tr(R.string.tunnel_screen_073)) }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                if (shownCode != null) { copyToClipboard(context, "terracotta room code", shownCode); AppSnackbar.show(tr(R.string.scaffolding_code_copied)) }
+                                else { copyToClipboard(context, "easytier invite", easyTierInvite(shown, serverPort ?: 25565)); AppSnackbar.show(tr(R.string.easytier_invite_copied)) }
+                            }, Modifier.weight(1f)) { Text(tr(if (shownCode != null) R.string.scaffolding_copy_code else R.string.easytier_copy_invite), maxLines = 1, softWrap = false) }
+                            IconButton(onClick = { confirmRegen = true }, enabled = !running) {
+                                Icon(Icons.Filled.Refresh, contentDescription = tr(R.string.easytier_room_regen))
+                            }
+                        }
+                        if (running) Text(tr(R.string.easytier_room_running_note), style = sub, color = muted)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        if (code != null) { copyToClipboard(context, "terracotta room code", code); AppSnackbar.show(tr(R.string.scaffolding_code_copied)) }
-                        else { copyToClipboard(context, "easytier invite", easyTierInvite(room, serverPort ?: 25565)); AppSnackbar.show(tr(R.string.easytier_invite_copied)) }
-                    }, Modifier.weight(1f)) { Text(tr(if (code != null) R.string.scaffolding_copy_code else R.string.easytier_copy_invite), maxLines = 1, softWrap = false) }
-                    IconButton(onClick = { confirmRegen = true }, enabled = !running) {
-                        Icon(Icons.Filled.Refresh, contentDescription = tr(R.string.easytier_room_regen))
-                    }
-                }
-                if (running) Text(tr(R.string.easytier_room_running_note), style = sub, color = muted)
             }
         }
     }
@@ -128,16 +146,21 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
         }
     }
 
-    Card(Modifier.fillMaxWidth(), colors = card) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(tr(R.string.easytier_advanced_title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = { advanced = !advanced }) {
-                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.rotate(if (advanced) 180f else 0f))
+    val arrow by animateFloatAsState(if (advanced) 180f else 0f, tween(250), label = "advancedArrow")
+    Card(Modifier.fillMaxWidth().animateContentSize(tween(250)), colors = card) {
+        Column {
+            // The whole header (edge to edge, and the whole card while collapsed) toggles the section.
+            Row(Modifier.fillMaxWidth().clickable { advanced = !advanced }.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(tr(R.string.easytier_advanced_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    androidx.compose.animation.AnimatedVisibility(visible = !advanced) {
+                        Text(tr(if (terracotta) R.string.scaffolding_advanced_note else R.string.easytier_advanced_hint), style = sub, color = muted)
+                    }
                 }
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, modifier = Modifier.rotate(arrow))
             }
-            if (!advanced) Text(tr(if (terracotta) R.string.scaffolding_advanced_note else R.string.easytier_advanced_hint), style = sub, color = muted)
-            if (advanced) {
+            androidx.compose.animation.AnimatedVisibility(visible = advanced) {
+                Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!terracotta) {
                     OutlinedTextField(
                         value = ip, onValueChange = { ip = it.trim(); if (isValidIpv4(ip)) saveEasyTierIp(prefs, ip) },
@@ -170,6 +193,7 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
                     ip = ET_DEFAULT_IP; peers = ET_DEFAULT_PEERS
                     saveEasyTierIp(prefs, ip); saveEasyTierPeers(prefs, peers)
                 }, enabled = !running) { Text(tr(R.string.easytier_room_reset)) }
+                }
             }
         }
     }
@@ -242,4 +266,31 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
         confirmButton = { TextButton(onClick = { confirmRegen = false; if (terracotta) createTerracotta() else createPlain() }) { Text(tr(R.string.easytier_room_regen)) } },
         dismissButton = { TextButton(onClick = { confirmRegen = false }) { Text(tr(R.string.mod_screens_066)) } }
     )
+}
+
+/** Two-way switch with a sliding highlight, used to pick between a plain EasyTier room and a Terracotta room. */
+@Composable
+private fun RoomTypeSwitch(terracotta: Boolean, enabled: Boolean, onSelect: (Boolean) -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
+    val progress by animateFloatAsState(if (terracotta) 1f else 0f, tween(280), label = "roomSwitch")
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(44.dp).alpha(if (enabled) 1f else 0.6f).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+    ) {
+        val half = maxWidth / 2
+        Box(Modifier.offset(x = half * progress).width(half).fillMaxHeight().padding(3.dp).clip(shape).background(MaterialTheme.colorScheme.primary))
+        Row(Modifier.fillMaxSize()) {
+            listOf(false, true).forEach { target ->
+                val color by animateColorAsState(
+                    if (terracotta == target) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tween(280), label = "roomSwitchText"
+                )
+                Box(Modifier.weight(1f).fillMaxHeight().clickable(enabled = enabled) { onSelect(target) }, contentAlignment = Alignment.Center) {
+                    Text(
+                        tr(if (target) R.string.easytier_mode_terracotta else R.string.easytier_mode_plain),
+                        color = color, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false
+                    )
+                }
+            }
+        }
+    }
 }
