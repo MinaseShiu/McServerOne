@@ -63,14 +63,49 @@ internal object ScaffoldingRoom {
     }
 }
 
-/** Stores a Terracotta room: network name is a normal setting, the secret half goes to the Keystore like any EasyTier secret. */
+private const val ET_MODE_PREF = "easytier_terracotta_mode"
+private const val ET_SCAFFOLD_KEY_ID = "easytier_scaffolding" // Keystore slot of the room code characters (the whole code is the secret)
+
+/**
+ * Plain EasyTier rooms and Terracotta rooms are kept side by side; this says which one is active.
+ * An early build stored a Terracotta room in the plain slot: it is moved over once.
+ */
+internal fun easyTierTerracottaMode(prefs: SharedPreferences): Boolean {
+    if (!prefs.contains(ET_MODE_PREF)) {
+        val network = prefs.getString("easytier_network", "").orEmpty()
+        val old = ScaffoldingRoom.codeOf(network, loadTunnelKey(prefs, EASYTIER_ID))?.let { ScaffoldingRoom.parseChars(it) }
+        if (old != null && saveTunnelKey(prefs, ET_SCAFFOLD_KEY_ID, old)) {
+            prefs.edit().remove("easytier_network").putBoolean(ET_MODE_PREF, true).apply()
+        } else prefs.edit().putBoolean(ET_MODE_PREF, false).apply()
+    }
+    return prefs.getBoolean(ET_MODE_PREF, false)
+}
+
+internal fun loadScaffoldingChars(prefs: SharedPreferences): String? {
+    val chars = loadTunnelKey(prefs, ET_SCAFFOLD_KEY_ID).uppercase()
+    return chars.takeIf { it.length == 16 && ScaffoldingRoom.parseChars(ScaffoldingRoom.code(it)) != null }
+}
+
+/** Stores a Terracotta room and makes it the active one. The plain room is left alone. */
 internal fun saveScaffoldingRoom(prefs: SharedPreferences, chars: String): Boolean {
-    if (!saveTunnelKey(prefs, EASYTIER_ID, ScaffoldingRoom.secret(chars))) return false
-    prefs.edit().putString("easytier_network", ScaffoldingRoom.networkName(chars)).apply()
+    if (!saveTunnelKey(prefs, ET_SCAFFOLD_KEY_ID, chars)) return false
+    prefs.edit().putBoolean(ET_MODE_PREF, true).apply()
     return true
 }
 
 internal fun createScaffoldingRoom(prefs: SharedPreferences): Boolean = saveScaffoldingRoom(prefs, ScaffoldingRoom.generateChars())
+
+/** Switches between the plain and the Terracotta room, making the missing one first. Returns false when that could not be stored. */
+internal fun switchEasyTierMode(prefs: SharedPreferences, terracotta: Boolean): Boolean {
+    easyTierTerracottaMode(prefs)
+    if (terracotta) {
+        if (loadScaffoldingChars(prefs) == null) return createScaffoldingRoom(prefs)
+        prefs.edit().putBoolean(ET_MODE_PREF, true).apply(); return true
+    }
+    prefs.edit().putBoolean(ET_MODE_PREF, false).apply()
+    if (loadEasyTierNetwork(prefs).isBlank() || loadTunnelKey(prefs, EASYTIER_ID).isBlank()) return createEasyTierRoom(prefs)
+    return true
+}
 
 internal val EasyTierRoom.scaffoldingCode: String? get() = ScaffoldingRoom.codeOf(network, secret)
 

@@ -41,7 +41,8 @@ internal fun loadEasyTierSecure(prefs: SharedPreferences): Boolean = prefs.getBo
 internal fun saveEasyTierSecure(prefs: SharedPreferences, on: Boolean) { prefs.edit().putBoolean(ET_SECURE_PREF, on).apply() }
 
 internal fun easyTierRoomReady(prefs: SharedPreferences): Boolean =
-    loadEasyTierNetwork(prefs).isNotBlank() && loadTunnelKey(prefs, EASYTIER_ID).isNotBlank()
+    if (easyTierTerracottaMode(prefs)) loadScaffoldingChars(prefs) != null
+    else loadEasyTierNetwork(prefs).isNotBlank() && loadTunnelKey(prefs, EASYTIER_ID).isNotBlank()
 
 internal fun isValidIpv4(s: String): Boolean =
     Regex("^(25[0-5]|2[0-4]\\d|1?\\d?\\d)(\\.(25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}$").matches(s.trim())
@@ -72,9 +73,13 @@ internal fun createEasyTierRoom(prefs: SharedPreferences): Boolean {
 }
 
 internal fun loadEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? {
+    val peers = loadEasyTierPeers(prefs).lines().map { it.trim() }.filter { it.isNotEmpty() }
+    if (easyTierTerracottaMode(prefs)) {
+        val chars = loadScaffoldingChars(prefs) ?: return null
+        return EasyTierRoom(ScaffoldingRoom.networkName(chars), ScaffoldingRoom.secret(chars), peers, ET_DEFAULT_IP, false)
+    }
     val network = loadEasyTierNetwork(prefs); val secret = loadTunnelKey(prefs, EASYTIER_ID)
     if (network.isBlank() || secret.isBlank()) return null
-    val peers = loadEasyTierPeers(prefs).lines().map { it.trim() }.filter { it.isNotEmpty() }
     return EasyTierRoom(network, secret, peers, loadEasyTierIp(prefs), loadEasyTierSecure(prefs))
 }
 
