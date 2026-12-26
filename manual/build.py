@@ -55,7 +55,7 @@ def build():
     if OUT.exists():
         for old in OUT.glob("*.html"): old.unlink()
     (OUT / "assets").mkdir(parents=True, exist_ok=True)
-    for name in ("style.css", "app.js", "logo.svg"):
+    for name in ("style.css", "app.js", "logo.png"):
         shutil.copy(ROOT / "assets" / name, OUT / "assets" / name)
     (OUT / ".nojekyll").write_text("")
     index = [{"t": p["title"], "u": f'{p["slug"]}.html', "x": p["text"][:6000]} for p in pages]

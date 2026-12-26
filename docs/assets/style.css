@@ -11,8 +11,8 @@ a{color:var(--brand);text-decoration:none}a:hover{text-decoration:underline}
 .spacer{flex:1}
 .icon-btn{background:none;border:0;color:var(--text);width:38px;height:38px;border-radius:8px;display:grid;place-items:center;font-size:18px;cursor:pointer}.icon-btn:hover{background:var(--bg-alt);text-decoration:none}
 .menu{display:none}
-.search-btn{display:flex;align-items:center;gap:28px;background:var(--bg-alt);border:1px solid var(--border);color:var(--muted);height:36px;padding:0 12px;border-radius:8px;font-size:14px;cursor:pointer;margin-right:6px}
-kbd{border:1px solid var(--border);border-radius:4px;padding:0 6px;font-size:12px;background:var(--bg)}
+.search-btn{display:flex;align-items:center;gap:8px;background:var(--bg-alt);border:1px solid var(--border);color:var(--muted);height:36px;padding:0 12px;border-radius:8px;font-size:14px;cursor:pointer;margin-right:6px}
+.search-btn kbd{margin-left:20px}kbd{border:1px solid var(--border);border-radius:4px;padding:0 6px;font-size:12px;background:var(--bg)}
 .side{position:fixed;top:var(--nav-h);bottom:0;left:0;width:var(--side-w);overflow:auto;padding:22px 16px 40px 24px;border-right:1px solid var(--border);background:var(--bg-alt);z-index:20}
 .side-title{font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.04em;margin:0 0 10px 10px}
 .side-link{display:block;padding:7px 12px;margin:2px 0;border-radius:8px;color:var(--text);font-size:14.5px}
@@ -64,7 +64,7 @@ kbd{border:1px solid var(--border);border-radius:4px;padding:0 6px;font-size:12p
 .scrim{display:none}
 @media(max-width:1180px){.outline{display:none}}
 @media(max-width:860px){
- .menu{display:grid}.top-links,.search-btn span,.search-btn kbd{display:none}.search-btn{padding:0 10px;gap:0}.search-btn::before{content:"🔍"}
+ .menu{display:grid}.top-links,.search-btn span,.search-btn kbd{display:none}.search-btn{padding:0;width:38px;justify-content:center;border:0;background:none;color:var(--text)}.search-btn .mag{width:20px;height:20px}
  .side{transform:translateX(-100%);transition:transform .2s}.side.open{transform:none;box-shadow:2px 0 16px rgba(0,0,0,.2)}
  .scrim.open{display:block;position:fixed;inset:var(--nav-h) 0 0 0;background:rgba(0,0,0,.4);z-index:15}
  .layout{margin-left:0}.doc{padding:24px 18px 48px}.hero h1{font-size:2.2rem}.features{grid-template-columns:1fr}.nav{padding:0 10px}.brand{margin-right:0}
