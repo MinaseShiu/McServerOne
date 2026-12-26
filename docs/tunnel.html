@@ -94,6 +94,17 @@
 <p class="admonition-title">技巧</p>
 <p>朋友连不上时，先确认双方在同一个房间、网络名和密钥一致，再检查是否有人开了安全模式但另一方没开。</p>
 </div>
+<h2 id="陶瓦联机terracotta">陶瓦联机（Terracotta）</h2>
+<p>陶瓦联机让玩家<strong>不用手动配置网络</strong>：他们在 HMCL、PCL-CE、FCL、ZL2 等支持陶瓦联机的客户端里选择“加入房间”，输入房间码即可。MSO 是房主端，按陶瓦公开的 Scaffolding 协议实现，不包含也不链接陶瓦本体。</p>
+<ol>
+<li>打开 <strong>内网穿透 → EasyTier → 房间</strong>，把顶部的开关切到 <strong>陶瓦联机</strong>，没有房间会提示创建。</li>
+<li>房间码形如 <code>U/XXXX-XXXX-XXXX-XXXX</code>。点 <strong>复制房间码</strong> 发给朋友；标题右侧的铅笔可以输入已有的房间码，刷新图标可以重新生成。</li>
+<li><strong>先启动服务器，再启动联机。</strong> 玩家输入房间码后就能连进来，房间页会列出在线玩家。</li>
+</ol>
+<div class="admonition note">
+<p class="admonition-title">提示</p>
+<p>陶瓦房间固定使用虚拟 IP <code>10.144.144.1</code>，安全模式不可用。节点默认是陶瓦的公共节点（玩家客户端默认也连它们），可在“高级设置”里查看，一般不要修改。房间码相当于房间密码，请只发给想邀请的人。普通房间和陶瓦房间分开保存，切换不会丢掉另一种。</p>
+</div>
 <h2 id="常见联机问题">常见联机问题</h2>
 <p>见 <a href="troubleshooting.html#联机">常见问题与排错</a>。</p></article>
     <footer class="doc-foot">
@@ -102,7 +113,7 @@
       <p class="disclaimer">MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。手册以当前版本界面为准，界面文字可能随版本调整。</p>
     </footer>
   </main>
-  <aside class="outline"><div class="o-title">本页目录</div><a href="#方案对比" class="o2">方案对比</a><a href="#frp-类sakurafrp-openfrp-chmlfrp" class="o2">FRP 类（SakuraFrp / OpenFrp / ChmlFrp）</a><a href="#easytier" class="o2">EasyTier</a><a href="#常见联机问题" class="o2">常见联机问题</a></aside>
+  <aside class="outline"><div class="o-title">本页目录</div><a href="#方案对比" class="o2">方案对比</a><a href="#frp-类sakurafrp-openfrp-chmlfrp" class="o2">FRP 类（SakuraFrp / OpenFrp / ChmlFrp）</a><a href="#easytier" class="o2">EasyTier</a><a href="#陶瓦联机terracotta" class="o2">陶瓦联机（Terracotta）</a><a href="#常见联机问题" class="o2">常见联机问题</a></aside>
 </div>
 <div class="modal" id="search" hidden>
   <div class="box"><input id="q" placeholder="搜索手册…" autocomplete="off"><div id="results"></div></div>

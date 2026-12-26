@@ -29,7 +29,7 @@
 The page is divided into **Console / Providers / Tunnels** and supports SakuraFrp, OpenFrp, ChmlFrp, and EasyTier.
 
 - **Console:** Connection status, start/stop controls, public address (copyable), a “start and stop with server” option, and a log preview. If a prerequisite is missing, MSO explains what is needed and provides a shortcut to the relevant page.
-- **Providers:** SakuraFrp, OpenFrp, ChmlFrp, and EasyTier. Each provider's configuration is stored separately. ChmlFrp supports adding a configuration by pasting its configuration file; multiple configurations can be saved, enabled, or deleted independently. EasyTier lets you create or customize a room and generate invitation details for friends.
+- **Providers:** SakuraFrp, OpenFrp, ChmlFrp, and EasyTier. Each provider's configuration is stored separately. ChmlFrp supports adding a configuration by pasting its configuration file; multiple configurations can be saved, enabled, or deleted independently. EasyTier lets you create or customize a room and generate invitation details for friends; you can also switch to a **Terracotta** room that produces a room code, which players enter in HMCL, PCL-CE, FCL, ZL2 or any other client that supports Terracotta.
 - **Tunnels:** Tunnel selections are saved per server instance, so each server remembers its own tunnel. MSO checks whether the tunnel's local port matches the server port.
 
 | Provider | Credential | Notes |
@@ -37,9 +37,10 @@ The page is divided into **Console / Providers / Tunnels** and supports SakuraFr
 | SakuraFrp | Access key | Provides an Android frpc client |
 | OpenFrp | 32-character user key | The official client is Linux-only; MSO validates it and performs a test run before enabling it |
 | ChmlFrp | ChmlFrp configuration file | Supports pasted configurations and multiple saved profiles; client version and node compatibility may affect connectivity |
-| EasyTier | Room network name and secret | Virtual LAN; supports custom peers, host virtual IP, and a copyable invitation; no VPN permission required |
+| EasyTier | Room network name and secret | Virtual LAN; supports custom peers, host virtual IP, a secure-mode switch (off by default), and a copyable invitation; no VPN permission required |
+| EasyTier · Terracotta | Room code | Host side of Terracotta (Scaffolding protocol): generates a `U/XXXX-XXXX-XXXX-XXXX` room code and uses the Terracotta public nodes; players need no manual network setup, and the room page lists who is online |
 
-Provider credentials and the EasyTier room secret are encrypted with Android Keystore and masked in logs. EasyTier uses a user-space network stack and does not request VPN permission; connectivity still depends on peers, network conditions, and Android background-process policies. FRP providers require your own account and tunnel.
+Provider credentials and the EasyTier room secret are encrypted with Android Keystore and masked in logs. EasyTier uses a user-space network stack and does not request VPN permission; connectivity still depends on peers, network conditions, and Android background-process policies. FRP providers require your own account and tunnel. Client downloads use GitHub mirrors (ranked by a background speed test, cached, with automatic fallback) and can be cancelled; an OpenFrp frpc older than the latest official version is refused with an update prompt.
 
 ## Technical details
 
