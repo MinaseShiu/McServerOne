@@ -173,16 +173,15 @@ private fun readManifest(zipFile: File): JSONObject? = runCatching {
     }
 }.getOrNull()
 
-/** 把外部的实例备份 ZIP 复制进本实例的备份目录（校验清单文件），返回保存后的文件。 */
+/** 把外部的实例备份 ZIP 复制进指定目录（校验清单文件），返回保存后的文件。 */
 internal fun importInstanceBackup(
-    serverRoot: File,
+    dir: File,
     originalName: String,
     open: () -> java.io.InputStream,
     size: Long,
     report: (Float, String) -> Unit,
     cancelled: () -> Boolean
 ): File {
-    val dir = instanceBackupsDirectory(serverRoot)
     if (!dir.isDirectory && !dir.mkdirs()) throw IOException(tr(R.string.instance_backup_dir_failed))
     if (size > 0 && dir.usableSpace < size + 50L * 1024 * 1024) throw IOException(tr(R.string.instance_backup_no_space))
     val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())

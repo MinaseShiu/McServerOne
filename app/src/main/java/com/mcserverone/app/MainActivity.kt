@@ -127,6 +127,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
@@ -592,6 +593,41 @@ private fun MCServerOneHome(
     var isCheckingDirectory by remember { mutableStateOf(false) }
     var isDeletingInstances by remember { mutableStateOf(false) }
     var createInstanceDialog by remember { mutableStateOf(false) }
+    val importInstanceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val tree = selectedTreeUri
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (tree == null) { AppSnackbar.show(tr(R.string.main_activity_300)); return@rememberLauncherForActivityResult }
+        val doc = DocumentFile.fromSingleUri(context.applicationContext, uri)
+        val fileName = doc?.name ?: "imported.zip"
+        val size = doc?.length() ?: 0L
+        val started = runWorldTask(tr(R.string.ib_task_import, fileName), "") { report ->
+            val probeId = nextAvailableServerInstanceId(instanceIds.toSet())
+            createServerSkeleton(context, tree, probeId, probeId, probeId)
+            val serversDir = resolveServerDirectory(context, tree, probeId).parentFile ?: throw IOException(tr(R.string.server_path_resolver_004))
+            runCatching { File(serversDir, probeId).deleteRecursively() }
+            val tmpDir = File(serversDir.parentFile ?: serversDir, "instance-backups/.import-tmp")
+            val saved = importInstanceBackup(tmpDir, fileName, { context.contentResolver.openInputStream(uri) ?: throw IOException(tr(R.string.world_screen_013)) }, size, report) { WorldTaskState.cancelRequested }
+            try {
+                val name = tr(R.string.ib_import_instance_name, fileName.removeSuffix(".zip").removeSuffix(".ZIP").take(40))
+                val folder = restoreInstanceBackupAsNew(saved, serversDir, probeId, name, report) { WorldTaskState.cancelRequested }
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    val updated = (instanceIds + folder).distinct().sorted()
+                    instanceIds = updated
+                    preferences.edit().putStringSet("instance_ids", updated.toSet())
+                        .putString("instance_name_$folder", name).putString("instance_folder_$folder", folder).apply()
+                }
+                tr(R.string.ib_restored_new, name)
+            } finally { runCatching { saved.delete() } }
+        }
+        if (!started) AppSnackbar.show(tr(R.string.world_screen_005))
+    }
+    var lastTaskDone by remember { mutableStateOf(WorldTaskState.doneCounter) }
+    LaunchedEffect(WorldTaskState.doneCounter) {
+        if (WorldTaskState.doneCounter != lastTaskDone) {
+            lastTaskDone = WorldTaskState.doneCounter
+            if (WorldTaskState.instanceId == "") WorldTaskState.result?.let { AppSnackbar.show(it) }
+        }
+    }
     var deleteInstanceDialog by remember { mutableStateOf(false) }
     var newInstanceName by remember { mutableStateOf("") }
     var renameInstanceDraft by remember { mutableStateOf(instanceName) }
@@ -2512,6 +2548,12 @@ private fun MCServerOneHome(
                 }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     IconButton(
+                        onClick = { importInstanceLauncher.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) },
+                        enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && !WorldTaskState.running
+                    ) {
+                        androidx.compose.material3.Icon(Icons.Filled.FileUpload, contentDescription = tr(R.string.ib_import_instance))
+                    }
+                    IconButton(
                         onClick = { newInstanceName = ""; createInstanceDialog = true },
                         enabled = isReady && !isCheckingDirectory && !homeDownloadBusy
                     ) {
@@ -2525,6 +2567,7 @@ private fun MCServerOneHome(
                     }
                 }
             }
+            WorldTaskCard("")
             if (!isReady) {
                 OutlinedButton(
                     onClick = { openStoragePicker(false) },
