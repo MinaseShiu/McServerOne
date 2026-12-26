@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>创建实例并安装核心 | MC Server One 使用手册</title>
+<link rel="icon" href="assets/logo.svg">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <button class="icon-btn menu" id="menu" aria-label="菜单">☰</button>
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">MC Server One</a>
+  <nav class="top-links">
+    <a href="install.html">快速上手</a>
+    <a href="tunnel.html">联机</a>
+    <a href="troubleshooting.html">排错</a>
+    <a href="https://github.com/MinaseShiu/McServerOne/releases" target="_blank" rel="noopener">下载</a>
+  </nav>
+  <div class="spacer"></div>
+  <button class="search-btn" id="search-open"><span>搜索</span><kbd>/</kbd></button>
+  <a class="icon-btn" href="https://github.com/MinaseShiu/McServerOne" target="_blank" rel="noopener" aria-label="GitHub">
+    <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+  <button class="icon-btn" id="theme" aria-label="切换深浅色"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+</header>
+<div class="scrim" id="scrim"></div>
+<aside class="side" id="side"><div class="side-title">使用手册</div><a class="side-link" href="index.html">首页</a><a class="side-link" href="install.html">安装与首次设置</a><a class="side-link active" href="create.html">创建实例并安装核心</a><a class="side-link" href="run.html">启动与控制台</a><a class="side-link" href="settings.html">服务器设置</a><a class="side-link" href="worlds.html">世界与备份</a><a class="side-link" href="mods.html">模组与插件</a><a class="side-link" href="tunnel.html">联机</a><a class="side-link" href="app-settings.html">应用设置与更新</a><a class="side-link" href="troubleshooting.html">常见问题与排错</a></aside>
+<div class="layout">
+  <main class="doc">
+    <article class="content"><h1 id="创建实例并安装核心">创建实例并安装核心</h1>
+<p>每个<strong>实例</strong>是一台独立的服务器，文件和配置互不影响，数量不设上限，只取决于存储空间和设备性能。</p>
+<h2 id="创建实例">创建实例</h2>
+<ol>
+<li>打开底部 <strong>服务器</strong> 标签。</li>
+<li>点击右上角 <strong>+</strong>（创建实例），可以填写自定义实例名称，名称不能为空，不能包含 <code>/</code> 或 <code>\</code>，也不能和其他实例重名。</li>
+<li>创建完成后进入实例，点击 <strong>前往下载服务器核心</strong>。</li>
+</ol>
+<div class="admonition note">
+<p class="admonition-title">提示</p>
+<p>还没有任何实例时，页面会提示“还没有服务器实例，点击右上角 + 创建你的第一个 Minecraft 服务器”。</p>
+</div>
+<h2 id="选择核心">选择核心</h2>
+<table>
+<thead>
+<tr>
+<th>核心</th>
+<th>适合</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Vanilla</td>
+<td>官方原版服务端</td>
+</tr>
+<tr>
+<td>Paper</td>
+<td>插件服，性能较好，需要再选一个 Build</td>
+</tr>
+<tr>
+<td>Fabric</td>
+<td>Fabric 模组</td>
+</tr>
+<tr>
+<td>Forge / NeoForge</td>
+<td>Forge、NeoForge 模组</td>
+</tr>
+<tr>
+<td>Quilt</td>
+<td>Quilt 模组，使用官方 Installer 安装</td>
+</tr>
+<tr>
+<td>CatServer</td>
+<td>Forge + Bukkit/Spigot 混合，插件和模组一起用</td>
+</tr>
+<tr>
+<td>Arclight</td>
+<td>Bukkit 插件 + Forge/NeoForge/Fabric 模组混合</td>
+</tr>
+</tbody>
+</table>
+<p>选好核心后：</p>
+<ol>
+<li><strong>选择 Minecraft 版本</strong>：列表可输入关键词筛选，可显示或隐藏测试版。</li>
+<li>Forge、NeoForge、Fabric、Quilt 等还要选择<strong>加载器版本</strong>，Paper 要选择 <strong>Build</strong>。</li>
+<li>选择<strong>下载源</strong>（见下）。</li>
+<li>点击 <strong>下载所选版本</strong>。</li>
+</ol>
+<div class="admonition warning">
+<p class="admonition-title">注意</p>
+<p><strong>一个实例装好核心后不能切换核心。</strong> 想换核心请新建实例。这样做是为了避免不同核心的模组、插件、依赖库和配置混在一起。</p>
+</div>
+<h2 id="java-会自动匹配">Java 会自动匹配</h2>
+<p>MSO 会按 Minecraft 版本选择 Java：</p>
+<table>
+<thead>
+<tr>
+<th>Minecraft 版本</th>
+<th>默认 Java</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.16.5 及以下</td>
+<td>8</td>
+</tr>
+<tr>
+<td>1.17 – 1.20.4</td>
+<td>17</td>
+</tr>
+<tr>
+<td>1.20.5 及以上（26 之前）</td>
+<td>21</td>
+</tr>
+<tr>
+<td>26 及以上</td>
+<td>25</td>
+</tr>
+</tbody>
+</table>
+<p>如果所需的 Java 还没安装，点击下载时会提示 <strong>一并下载</strong>（核心和 Java 一起下）或 <strong>仅下载核心</strong>。也可以到 <strong>设置</strong> 里的 Java 运行环境面板单独管理（下载、重装、删除、查看占用空间）。现代 Forge/NeoForge 不能使用 Java 8，启动前会检查并提示。</p>
+<h2 id="下载来源">下载来源</h2>
+<p>核心、模组、Java 和联机客户端统一使用三种选择：<strong>自动 / 官方 / 镜像</strong>。</p>
+<ul>
+<li>设置里的“下载来源”是<strong>全局选择</strong>。</li>
+<li>在下载页里单独选了官方或镜像时，以下载页为准；下载页保持“自动”则跟随全局。</li>
+<li>选“自动”时，MSO 会对真实文件做测速（原版、Forge、NeoForge），从最快的源开始下载，某个源失败会自动换下一个。</li>
+<li>没有镜像的核心（例如 Paper）选镜像时会使用官方源。</li>
+<li>下载页还支持自定义下载地址模板，可使用 <code>{file}</code>、<code>{version}</code>、<code>{build}</code> 三个占位符。</li>
+</ul>
+<h2 id="下载过程中">下载过程中</h2>
+<ul>
+<li>下载页会显示进度，每个下载都有 <strong>取消</strong> 按钮。取消后 MSO 会清理残留文件，并把实例名称恢复成下载前的样子。</li>
+<li>安装被意外中断（例如应用被关闭）时，再次进入会识别未完成状态并清理残留，尽量保留世界、插件、模组和配置。</li>
+<li>Forge、NeoForge、Quilt 需要从上游下载较多依赖，网络不好时可能失败，换下载源或稍后重试即可。</li>
+</ul></article>
+    <footer class="doc-foot">
+      <a href="https://github.com/MinaseShiu/McServerOne/edit/main/manual/create.md" target="_blank" rel="noopener">在 GitHub 上编辑此页</a>
+      <div class="pns"><a class="pn prev" href="install.html"><span>上一页</span>安装与首次设置</a><a class="pn next" href="run.html"><span>下一页</span>启动与控制台</a></div>
+      <p class="disclaimer">MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。手册以当前版本界面为准，界面文字可能随版本调整。</p>
+    </footer>
+  </main>
+  <aside class="outline"><div class="o-title">本页目录</div><a href="#创建实例" class="o2">创建实例</a><a href="#选择核心" class="o2">选择核心</a><a href="#java-会自动匹配" class="o2">Java 会自动匹配</a><a href="#下载来源" class="o2">下载来源</a><a href="#下载过程中" class="o2">下载过程中</a></aside>
+</div>
+<div class="modal" id="search" hidden>
+  <div class="box"><input id="q" placeholder="搜索手册…" autocomplete="off"><div id="results"></div></div>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

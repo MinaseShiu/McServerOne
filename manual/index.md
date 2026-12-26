@@ -4,7 +4,21 @@ layout: home
 nav_order: 1
 ---
 
-# MC Server One 使用手册
+<div class="hero">
+<h1>MC Server One</h1>
+<p class="tagline">在手机上开一台 Minecraft Java 服务器</p>
+<p class="sub">直接在 Android ARM64 手机或平板上创建、启动和管理服务器，不需要 Termux 或 PRoot。</p>
+<div class="hero-btns"><a class="btn brand" href="install.html">快速上手</a><a class="btn" href="https://github.com/MinaseShiu/McServerOne/releases" target="_blank" rel="noopener">下载 APK</a></div>
+</div>
+
+<div class="features">
+<div class="feature"><h3>多实例多核心</h3><p>Vanilla、Paper、Fabric、Forge、NeoForge、Quilt、CatServer、Arclight。</p></div>
+<div class="feature"><h3>自动管理 Java</h3><p>按 Minecraft 版本自动安装并选择 Java 8 / 17 / 21 / 25。</p></div>
+<div class="feature"><h3>一键联机</h3><p>内置 SakuraFrp、OpenFrp、ChmlFrp 和 EasyTier。</p></div>
+<div class="feature"><h3>备份与模组</h3><p>世界与实例备份，应用内搜索 Modrinth 与 CurseForge。</p></div>
+</div>
+
+## 什么是 MSO
 
 **MC Server One（MSO）** 让你直接在 Android ARM64 手机或平板上创建、启动和管理 Minecraft Java 版服务器，不需要 Termux 或 PRoot。
 

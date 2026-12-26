@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>安装与首次设置 | MC Server One 使用手册</title>
+<link rel="icon" href="assets/logo.svg">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <button class="icon-btn menu" id="menu" aria-label="菜单">☰</button>
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">MC Server One</a>
+  <nav class="top-links">
+    <a href="install.html">快速上手</a>
+    <a href="tunnel.html">联机</a>
+    <a href="troubleshooting.html">排错</a>
+    <a href="https://github.com/MinaseShiu/McServerOne/releases" target="_blank" rel="noopener">下载</a>
+  </nav>
+  <div class="spacer"></div>
+  <button class="search-btn" id="search-open"><span>搜索</span><kbd>/</kbd></button>
+  <a class="icon-btn" href="https://github.com/MinaseShiu/McServerOne" target="_blank" rel="noopener" aria-label="GitHub">
+    <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+  <button class="icon-btn" id="theme" aria-label="切换深浅色"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+</header>
+<div class="scrim" id="scrim"></div>
+<aside class="side" id="side"><div class="side-title">使用手册</div><a class="side-link" href="index.html">首页</a><a class="side-link active" href="install.html">安装与首次设置</a><a class="side-link" href="create.html">创建实例并安装核心</a><a class="side-link" href="run.html">启动与控制台</a><a class="side-link" href="settings.html">服务器设置</a><a class="side-link" href="worlds.html">世界与备份</a><a class="side-link" href="mods.html">模组与插件</a><a class="side-link" href="tunnel.html">联机</a><a class="side-link" href="app-settings.html">应用设置与更新</a><a class="side-link" href="troubleshooting.html">常见问题与排错</a></aside>
+<div class="layout">
+  <main class="doc">
+    <article class="content"><h1 id="安装与首次设置">安装与首次设置</h1>
+<h2 id="1-下载并安装">1. 下载并安装</h2>
+<ol>
+<li>打开 <a href="https://github.com/MinaseShiu/McServerOne/releases">Releases</a>，下载最新<strong>正式版</strong>的 APK，文件名形如 <code>MCServerOne_vX.Y.Z.apk</code>。</li>
+<li>点击安装。如果系统提示“是否允许安装未知应用”，选择允许。</li>
+<li>预发布版本和 CI 构建产物可能包含未充分验证的功能，日常使用建议只装正式版。</li>
+</ol>
+<div class="admonition tip">
+<p class="admonition-title">技巧</p>
+<p>以后升级可以直接在应用内完成：设置 → 检查更新。详见 <a href="app-settings.html">应用设置与更新</a>。</p>
+</div>
+<h2 id="2-选择存储位置">2. 选择存储位置</h2>
+<p>第一次打开应用，会看到“首先允许访问手机存储”。点击 <strong>授权并使用 MSO 文件夹</strong>，MSO 会在手机存储根目录的 <code>MSO</code> 文件夹中保存服务器实例、世界和备份。</p>
+<ul>
+<li>之后可以在 <strong>设置 → 存储位置</strong> 更改。</li>
+<li>旧版本用户保留了原来的存储位置，不会被强制迁移。</li>
+<li>如果提示原存储位置的系统授权已失效，重新选择一次即可，已有的服务器文件不会被修改，MSO 会重新扫描并同步实例。</li>
+</ul>
+<h2 id="3-允许后台运行">3. 允许后台运行</h2>
+<p>服务器运行和核心下载都需要应用在后台持续工作。首次进入时会提示“允许后台无限制运行”，点击 <strong>去设置</strong> 并选择“允许”。国产 ROM 还需要在系统的应用详情里手动开启“自启动”“后台运行”，并把电池策略改为“无限制”。</p>
+<p>你也可以随时到 <strong>设置 → 后台保活</strong> 查看状态：</p>
+<ul>
+<li><strong>电池优化</strong>：显示是否已允许后台无限制运行。</li>
+<li><strong>悬浮窗保活</strong>：服务器运行时放一个看不见的 1 像素悬浮窗，帮助降低被系统回收的概率，需要授予“显示在其他应用上层”权限。它只是辅助手段，不能保证不被杀。</li>
+</ul>
+<h2 id="4-界面概览">4. 界面概览</h2>
+<p>底部有四个标签：</p>
+<table>
+<thead>
+<tr>
+<th>标签</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>主页</td>
+<td>当前实例的状态、启动与停止、控制台、在线玩家</td>
+</tr>
+<tr>
+<td>服务器</td>
+<td>实例列表；创建、重命名、删除、收藏实例，进入实例管理</td>
+</tr>
+<tr>
+<td>内网穿透</td>
+<td>配置联机服务商和隧道，见 <a href="tunnel.html">联机</a></td>
+</tr>
+<tr>
+<td>设置</td>
+<td>外观、存储、下载来源、后台保活、检查更新</td>
+</tr>
+</tbody>
+</table>
+<p>在主页、服务器、内网穿透、设置之间也可以左右滑动切换。</p></article>
+    <footer class="doc-foot">
+      <a href="https://github.com/MinaseShiu/McServerOne/edit/main/manual/install.md" target="_blank" rel="noopener">在 GitHub 上编辑此页</a>
+      <div class="pns"><a class="pn prev" href="index.html"><span>上一页</span>首页</a><a class="pn next" href="create.html"><span>下一页</span>创建实例并安装核心</a></div>
+      <p class="disclaimer">MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。手册以当前版本界面为准，界面文字可能随版本调整。</p>
+    </footer>
+  </main>
+  <aside class="outline"><div class="o-title">本页目录</div><a href="#1-下载并安装" class="o2">1. 下载并安装</a><a href="#2-选择存储位置" class="o2">2. 选择存储位置</a><a href="#3-允许后台运行" class="o2">3. 允许后台运行</a><a href="#4-界面概览" class="o2">4. 界面概览</a></aside>
+</div>
+<div class="modal" id="search" hidden>
+  <div class="box"><input id="q" placeholder="搜索手册…" autocomplete="off"><div id="results"></div></div>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>常见问题与排错 | MC Server One 使用手册</title>
+<link rel="icon" href="assets/logo.svg">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <button class="icon-btn menu" id="menu" aria-label="菜单">☰</button>
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">MC Server One</a>
+  <nav class="top-links">
+    <a href="install.html">快速上手</a>
+    <a href="tunnel.html">联机</a>
+    <a href="troubleshooting.html">排错</a>
+    <a href="https://github.com/MinaseShiu/McServerOne/releases" target="_blank" rel="noopener">下载</a>
+  </nav>
+  <div class="spacer"></div>
+  <button class="search-btn" id="search-open"><span>搜索</span><kbd>/</kbd></button>
+  <a class="icon-btn" href="https://github.com/MinaseShiu/McServerOne" target="_blank" rel="noopener" aria-label="GitHub">
+    <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+  <button class="icon-btn" id="theme" aria-label="切换深浅色"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+</header>
+<div class="scrim" id="scrim"></div>
+<aside class="side" id="side"><div class="side-title">使用手册</div><a class="side-link" href="index.html">首页</a><a class="side-link" href="install.html">安装与首次设置</a><a class="side-link" href="create.html">创建实例并安装核心</a><a class="side-link" href="run.html">启动与控制台</a><a class="side-link" href="settings.html">服务器设置</a><a class="side-link" href="worlds.html">世界与备份</a><a class="side-link" href="mods.html">模组与插件</a><a class="side-link" href="tunnel.html">联机</a><a class="side-link" href="app-settings.html">应用设置与更新</a><a class="side-link active" href="troubleshooting.html">常见问题与排错</a></aside>
+<div class="layout">
+  <main class="doc">
+    <article class="content"><h1 id="常见问题与排错">常见问题与排错</h1>
+<h2 id="反馈问题时请附上">反馈问题时请附上</h2>
+<p>在 <a href="https://github.com/MinaseShiu/McServerOne/issues">Issues</a> 反馈时请提供：应用版本和构建号、Android 版本、核心名称和版本、Java 版本、操作步骤、相关日志。提交前请去掉路径、地址、密钥等敏感内容。</p>
+<h2 id="安装与存储">安装与存储</h2>
+<dl>
+<dt><strong>提示无法访问所选文件夹 / 存储授权失效</strong></dt>
+<dd>重新选择存储位置即可。MSO 会重新扫描并同步实例，不会修改原有服务器文件。</dd>
+<dt><strong>安装 Java 提示不支持</strong></dt>
+<dd>安装 Java 运行环境需要 Android 10 或更高版本。</dd>
+</dl>
+<h2 id="下载">下载</h2>
+<dl>
+<dt><strong>下载很慢或失败</strong></dt>
+<dd>在设置里把下载来源改成“镜像”或“官方”试试；自动模式会在失败后自动换源，但网络整体不通时仍会失败。Forge、NeoForge、Quilt 需要下载较多依赖，建议在稳定网络下操作。</dd>
+<dt><strong>下载时误操作想中止</strong></dt>
+<dd>每个下载都有取消按钮，取消后会自动清理残留文件。</dd>
+</dl>
+<h2 id="启动">启动</h2>
+<dl>
+<dt><strong>提示 Java 版本不兼容</strong></dt>
+<dd>到启动设置选择推荐的 Java，或先在设置里安装对应版本。现代 Forge/NeoForge 不能用 Java 8。</dd>
+<dt><strong>核心安装没有完成</strong></dt>
+<dd>可能是安装过程中应用被关闭。重新进入实例，MSO 会清理残留，再重新下载一次。</dd>
+<dt><strong>启动后很快退出，日志里有内存相关错误</strong></dt>
+<dd>最大内存设置过大，超过手机可用内存，请调低。最小内存也不能超过最大内存。</dd>
+<dt><strong>模组服启动失败</strong></dt>
+<dd>看控制台日志，通常是模组版本和 Minecraft 版本或加载器不匹配、缺少前置模组。</dd>
+<dt><strong>服务器自己停了</strong></dt>
+<dd>多半是被系统省电或后台管理结束。按 <a href="install.html">安装与首次设置</a> 开启后台无限制运行，并开启悬浮窗保活，仍不能保证不被杀。</dd>
+</dl>
+<h2 id="联机">联机</h2>
+<dl>
+<dt><strong>朋友连不上</strong></dt>
+<dd>
+<ol>
+<li>服务器确实在运行，且端口与隧道本地端口一致（主页地址旁如果出现“端口不一致”要先修正）。</li>
+<li>FRP 类：隧道状态在线，外网地址复制无误。</li>
+<li>EasyTier：双方在同一房间，网络名与密钥一致；检查安全模式是否两边一致。</li>
+</ol>
+</dd>
+<dt><strong>FRP 提示客户端版本过低</strong></dt>
+<dd>重新点击“下载客户端”更新到最新版。</dd>
+<dt><strong>WiFi 下下载客户端慢，移动数据正常</strong></dt>
+<dd>MSO 会自动使用镜像并优先选最快的；仍然慢可在设置里把下载来源固定为“镜像”。</dd>
+</dl>
+<h2 id="其他">其他</h2>
+<dl>
+<dt><strong>手机发热、卡顿</strong></dt>
+<dd>降低视距和人数上限，拉长自动备份周期，避免同时跑联机和大型模组包。</dd>
+</dl></article>
+    <footer class="doc-foot">
+      <a href="https://github.com/MinaseShiu/McServerOne/edit/main/manual/troubleshooting.md" target="_blank" rel="noopener">在 GitHub 上编辑此页</a>
+      <div class="pns"><a class="pn prev" href="app-settings.html"><span>上一页</span>应用设置与更新</a></div>
+      <p class="disclaimer">MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。手册以当前版本界面为准，界面文字可能随版本调整。</p>
+    </footer>
+  </main>
+  <aside class="outline"><div class="o-title">本页目录</div><a href="#反馈问题时请附上" class="o2">反馈问题时请附上</a><a href="#安装与存储" class="o2">安装与存储</a><a href="#下载" class="o2">下载</a><a href="#启动" class="o2">启动</a><a href="#联机" class="o2">联机</a><a href="#其他" class="o2">其他</a></aside>
+</div>
+<div class="modal" id="search" hidden>
+  <div class="box"><input id="q" placeholder="搜索手册…" autocomplete="off"><div id="results"></div></div>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

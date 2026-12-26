@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MC Server One 使用手册</title>
+<link rel="icon" href="assets/logo.svg">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <button class="icon-btn menu" id="menu" aria-label="菜单">☰</button>
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">MC Server One</a>
+  <nav class="top-links">
+    <a href="install.html">快速上手</a>
+    <a href="tunnel.html">联机</a>
+    <a href="troubleshooting.html">排错</a>
+    <a href="https://github.com/MinaseShiu/McServerOne/releases" target="_blank" rel="noopener">下载</a>
+  </nav>
+  <div class="spacer"></div>
+  <button class="search-btn" id="search-open"><span>搜索</span><kbd>/</kbd></button>
+  <a class="icon-btn" href="https://github.com/MinaseShiu/McServerOne" target="_blank" rel="noopener" aria-label="GitHub">
+    <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+  <button class="icon-btn" id="theme" aria-label="切换深浅色"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+</header>
+<div class="scrim" id="scrim"></div>
+<aside class="side" id="side"><div class="side-title">使用手册</div><a class="side-link active" href="index.html">首页</a><a class="side-link" href="install.html">安装与首次设置</a><a class="side-link" href="create.html">创建实例并安装核心</a><a class="side-link" href="run.html">启动与控制台</a><a class="side-link" href="settings.html">服务器设置</a><a class="side-link" href="worlds.html">世界与备份</a><a class="side-link" href="mods.html">模组与插件</a><a class="side-link" href="tunnel.html">联机</a><a class="side-link" href="app-settings.html">应用设置与更新</a><a class="side-link" href="troubleshooting.html">常见问题与排错</a></aside>
+<div class="layout">
+  <main class="doc">
+    <article class="content"><div class="hero">
+<h1>MC Server One</h1>
+<p class="tagline">在手机上开一台 Minecraft Java 服务器</p>
+<p class="sub">直接在 Android ARM64 手机或平板上创建、启动和管理服务器，不需要 Termux 或 PRoot。</p>
+<div class="hero-btns"><a class="btn brand" href="install.html">快速上手</a><a class="btn" href="https://github.com/MinaseShiu/McServerOne/releases" target="_blank" rel="noopener">下载 APK</a></div>
+</div>
+
+<div class="features">
+<div class="feature"><h3>多实例多核心</h3><p>Vanilla、Paper、Fabric、Forge、NeoForge、Quilt、CatServer、Arclight。</p></div>
+<div class="feature"><h3>自动管理 Java</h3><p>按 Minecraft 版本自动安装并选择 Java 8 / 17 / 21 / 25。</p></div>
+<div class="feature"><h3>一键联机</h3><p>内置 SakuraFrp、OpenFrp、ChmlFrp 和 EasyTier。</p></div>
+<div class="feature"><h3>备份与模组</h3><p>世界与实例备份，应用内搜索 Modrinth 与 CurseForge。</p></div>
+</div>
+
+<h2 id="什么是-mso">什么是 MSO</h2>
+<p><strong>MC Server One（MSO）</strong> 让你直接在 Android ARM64 手机或平板上创建、启动和管理 Minecraft Java 版服务器，不需要 Termux 或 PRoot。</p>
+<p>这份手册按“从零开始”的顺序编写：先安装，再建服、开服，最后联机和日常维护。第一次使用建议从头读到「联机」，其余章节按需查阅。</p>
+<div class="admonition note">
+<p class="admonition-title">提示</p>
+<p>MSO 仍在持续开发中。CI 构建成功不代表已在所有设备上验证，遇到问题请先看 <a href="troubleshooting.html">常见问题与排错</a>，仍无法解决再到 <a href="https://github.com/MinaseShiu/McServerOne/issues">Issues</a> 反馈。</p>
+</div>
+<h2 id="你需要什么">你需要什么</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>要求</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>设备</td>
+<td>Android ARM64（<code>arm64-v8a</code>）手机或平板</td>
+</tr>
+<tr>
+<td>系统</td>
+<td>最低 Android 8.0；<strong>安装 Java 运行环境需要 Android 10 或更高</strong></td>
+</tr>
+<tr>
+<td>存储</td>
+<td>服务器核心、Java、世界和备份都占空间，建议预留数 GB</td>
+</tr>
+<tr>
+<td>网络</td>
+<td>下载核心、模组和 Java 需要联网；让朋友加入需要联机方案，见 <a href="tunnel.html">联机</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="章节导航">章节导航</h2>
+<ol>
+<li><a href="install.html">安装与首次设置</a>：安装 APK、授权存储位置、后台运行设置</li>
+<li><a href="create.html">创建实例并安装核心</a>：选核心和版本、安装 Java、下载来源</li>
+<li><a href="run.html">启动与控制台</a>：开服、停服、命令、玩家名单</li>
+<li><a href="settings.html">服务器设置</a>：名称、端口、难度、内存和启动参数</li>
+<li><a href="worlds.html">世界与备份</a>：切换世界、自动备份、完整实例备份</li>
+<li><a href="mods.html">模组与插件</a>：搜索并安装 Modrinth、CurseForge 内容</li>
+<li><a href="tunnel.html">联机</a>：SakuraFrp、OpenFrp、ChmlFrp、EasyTier</li>
+<li><a href="app-settings.html">应用设置与更新</a>：主题、语言、下载来源、检查更新</li>
+<li><a href="troubleshooting.html">常见问题与排错</a></li>
+</ol></article>
+    <footer class="doc-foot">
+      <a href="https://github.com/MinaseShiu/McServerOne/edit/main/manual/index.md" target="_blank" rel="noopener">在 GitHub 上编辑此页</a>
+      <div class="pns"><span></span><a class="pn next" href="install.html"><span>下一页</span>安装与首次设置</a></div>
+      <p class="disclaimer">MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。手册以当前版本界面为准，界面文字可能随版本调整。</p>
+    </footer>
+  </main>
+  <aside class="outline"><div class="o-title">本页目录</div><a href="#什么是-mso" class="o2">什么是 MSO</a><a href="#你需要什么" class="o2">你需要什么</a><a href="#章节导航" class="o2">章节导航</a></aside>
+</div>
+<div class="modal" id="search" hidden>
+  <div class="box"><input id="q" placeholder="搜索手册…" autocomplete="off"><div id="results"></div></div>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

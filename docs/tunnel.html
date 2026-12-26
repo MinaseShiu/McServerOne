@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>联机 | MC Server One 使用手册</title>
+<link rel="icon" href="assets/logo.svg">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <button class="icon-btn menu" id="menu" aria-label="菜单">☰</button>
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">MC Server One</a>
+  <nav class="top-links">
+    <a href="install.html">快速上手</a>
+    <a href="tunnel.html">联机</a>
+    <a href="troubleshooting.html">排错</a>
+    <a href="https://github.com/MinaseShiu/McServerOne/releases" target="_blank" rel="noopener">下载</a>
+  </nav>
+  <div class="spacer"></div>
+  <button class="search-btn" id="search-open"><span>搜索</span><kbd>/</kbd></button>
+  <a class="icon-btn" href="https://github.com/MinaseShiu/McServerOne" target="_blank" rel="noopener" aria-label="GitHub">
+    <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+  <button class="icon-btn" id="theme" aria-label="切换深浅色"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+</header>
+<div class="scrim" id="scrim"></div>
+<aside class="side" id="side"><div class="side-title">使用手册</div><a class="side-link" href="index.html">首页</a><a class="side-link" href="install.html">安装与首次设置</a><a class="side-link" href="create.html">创建实例并安装核心</a><a class="side-link" href="run.html">启动与控制台</a><a class="side-link" href="settings.html">服务器设置</a><a class="side-link" href="worlds.html">世界与备份</a><a class="side-link" href="mods.html">模组与插件</a><a class="side-link active" href="tunnel.html">联机</a><a class="side-link" href="app-settings.html">应用设置与更新</a><a class="side-link" href="troubleshooting.html">常见问题与排错</a></aside>
+<div class="layout">
+  <main class="doc">
+    <article class="content"><h1 id="联机内网穿透">联机（内网穿透）</h1>
+<p>手机一般没有公网地址，朋友无法直接连到你的服务器。MSO 内置四种方案，打开底部 <strong>内网穿透</strong> 标签配置。</p>
+<p>页面分为 <strong>控制台 / 服务商 / 隧道</strong> 三块：</p>
+<ul>
+<li><strong>控制台</strong>：连接状态、启动/停止、外网地址（可复制）、“随服务器自动启停”开关、日志预览。缺少条件时会直接指出并给出跳转。</li>
+<li><strong>服务商</strong>：选择服务商并填写凭证，各服务商的配置独立保存。</li>
+<li><strong>隧道</strong>：勾选要使用的隧道。选择按服务器分别保存，并会检查隧道的本地端口与服务器端口是否一致。</li>
+</ul>
+<h2 id="方案对比">方案对比</h2>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>凭证</th>
+<th>特点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SakuraFrp</td>
+<td>访问密钥</td>
+<td>有 Android 版 frpc</td>
+</tr>
+<tr>
+<td>OpenFrp</td>
+<td>32 位用户密钥</td>
+<td>官方只提供 Linux 版 frpc，应用会校验并试运行后再启用</td>
+</tr>
+<tr>
+<td>ChmlFrp</td>
+<td>ChmlFrp 配置文件</td>
+<td>通过粘贴配置添加，可保存多个配置</td>
+</tr>
+<tr>
+<td>EasyTier</td>
+<td>房间网络名与密钥</td>
+<td>虚拟局域网，朋友也需要装 EasyTier 客户端并加入同一房间</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title">提示</p>
+<p>公网 FRP 服务商需要你自备账号和隧道。所有密钥和房间密钥都用 Android Keystore 加密保存，日志里会被遮蔽。请不要把密钥发给任何人。</p>
+</div>
+<h2 id="frp-类sakurafrp-openfrp-chmlfrp">FRP 类（SakuraFrp / OpenFrp / ChmlFrp）</h2>
+<ol>
+<li>在 <strong>服务商</strong> 选择一个服务商。</li>
+<li>点击 <strong>下载客户端</strong>。MSO 会在后台测速并优先使用最快的 GitHub 镜像，下载可取消；退出页面下载仍会继续。也可以选择本地文件导入客户端。</li>
+<li>填写访问密钥（ChmlFrp 为粘贴配置文件）。</li>
+<li>到 <strong>隧道</strong> 勾选你在服务商网站上创建好的隧道，本地端口要和服务器端口一致。</li>
+<li>回到 <strong>控制台</strong> 点击启动，复制外网地址发给朋友。</li>
+</ol>
+<p>如果 OpenFrp 的 frpc 客户端落后于官方最新版本，MSO 会拒绝启动并提示更新；SakuraFrp 和 ChmlFrp 在日志里出现“版本过低”之类的提示时也会停止并提示，按提示重新下载客户端即可。</p>
+<h2 id="easytier">EasyTier</h2>
+<p>EasyTier 是虚拟局域网方案：你和朋友加入同一个房间，朋友用你的<strong>虚拟 IP</strong>加服务器端口连接，不需要公网 IP，也不占用 VPN 权限。</p>
+<ol>
+<li>在 <strong>服务商</strong> 选 EasyTier，下载客户端。</li>
+<li>创建房间或自定义房间（网络名和密钥），默认使用社区节点，也可以自定义节点；房主虚拟 IP 默认 <code>10.144.144.1</code>，可修改。</li>
+<li>点击复制邀请信息发给朋友；朋友用官方 EasyTier 客户端加入同一房间。</li>
+<li>在 <strong>控制台</strong> 启动。朋友在游戏里输入 <code>虚拟IP:端口</code> 连接。</li>
+</ol>
+<p><strong>安全模式</strong>：新版官方 EasyTier 客户端提供“安全模式”。开启后，玩家的客户端和节点都必须支持并启用，否则连不上。MSO 的开关<strong>默认关闭</strong>；只在你确认节点和朋友的客户端都已启用时才打开。</p>
+<div class="admonition tip">
+<p class="admonition-title">技巧</p>
+<p>朋友连不上时，先确认双方在同一个房间、网络名和密钥一致，再检查是否有人开了安全模式但另一方没开。</p>
+</div>
+<h2 id="常见联机问题">常见联机问题</h2>
+<p>见 <a href="troubleshooting.html#联机">常见问题与排错</a>。</p></article>
+    <footer class="doc-foot">
+      <a href="https://github.com/MinaseShiu/McServerOne/edit/main/manual/tunnel.md" target="_blank" rel="noopener">在 GitHub 上编辑此页</a>
+      <div class="pns"><a class="pn prev" href="mods.html"><span>上一页</span>模组与插件</a><a class="pn next" href="app-settings.html"><span>下一页</span>应用设置与更新</a></div>
+      <p class="disclaimer">MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。手册以当前版本界面为准，界面文字可能随版本调整。</p>
+    </footer>
+  </main>
+  <aside class="outline"><div class="o-title">本页目录</div><a href="#方案对比" class="o2">方案对比</a><a href="#frp-类sakurafrp-openfrp-chmlfrp" class="o2">FRP 类（SakuraFrp / OpenFrp / ChmlFrp）</a><a href="#easytier" class="o2">EasyTier</a><a href="#常见联机问题" class="o2">常见联机问题</a></aside>
+</div>
+<div class="modal" id="search" hidden>
+  <div class="box"><input id="q" placeholder="搜索手册…" autocomplete="off"><div id="results"></div></div>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

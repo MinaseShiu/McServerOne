@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>世界与备份 | MC Server One 使用手册</title>
+<link rel="icon" href="assets/logo.svg">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <button class="icon-btn menu" id="menu" aria-label="菜单">☰</button>
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">MC Server One</a>
+  <nav class="top-links">
+    <a href="install.html">快速上手</a>
+    <a href="tunnel.html">联机</a>
+    <a href="troubleshooting.html">排错</a>
+    <a href="https://github.com/MinaseShiu/McServerOne/releases" target="_blank" rel="noopener">下载</a>
+  </nav>
+  <div class="spacer"></div>
+  <button class="search-btn" id="search-open"><span>搜索</span><kbd>/</kbd></button>
+  <a class="icon-btn" href="https://github.com/MinaseShiu/McServerOne" target="_blank" rel="noopener" aria-label="GitHub">
+    <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+  <button class="icon-btn" id="theme" aria-label="切换深浅色"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+</header>
+<div class="scrim" id="scrim"></div>
+<aside class="side" id="side"><div class="side-title">使用手册</div><a class="side-link" href="index.html">首页</a><a class="side-link" href="install.html">安装与首次设置</a><a class="side-link" href="create.html">创建实例并安装核心</a><a class="side-link" href="run.html">启动与控制台</a><a class="side-link" href="settings.html">服务器设置</a><a class="side-link active" href="worlds.html">世界与备份</a><a class="side-link" href="mods.html">模组与插件</a><a class="side-link" href="tunnel.html">联机</a><a class="side-link" href="app-settings.html">应用设置与更新</a><a class="side-link" href="troubleshooting.html">常见问题与排错</a></aside>
+<div class="layout">
+  <main class="doc">
+    <article class="content"><h1 id="世界与备份">世界与备份</h1>
+<p>进入实例管理 → <strong>世界与备份</strong>。</p>
+<h2 id="世界">世界</h2>
+<ul>
+<li>切换当前世界</li>
+<li>导入、导出（ZIP）、删除世界</li>
+<li>下载 CurseForge 世界，下载过程可取消，取消后会清理未完成的临时文件</li>
+</ul>
+<h2 id="世界备份">世界备份</h2>
+<p>只保护世界存档，支持：</p>
+<ul>
+<li><strong>手动备份</strong></li>
+<li><strong>自动备份</strong>：启动前、关闭后、运行中定时</li>
+<li>恢复前会自动备份当前世界，避免恢复错了无法回头</li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title">注意</p>
+<p>运行中的定时备份会先请求服务器保存世界，可能造成短暂卡顿。手机性能一般的话，把周期设长一些。</p>
+</div>
+<h2 id="完整实例备份">完整实例备份</h2>
+<p>保存实例的文件和配置，可用于迁移或恢复：</p>
+<ul>
+<li>手动备份、导出、删除</li>
+<li>恢复为<strong>新实例</strong>，或<strong>覆盖恢复</strong>原实例</li>
+<li>删除实例前可先备份；覆盖恢复前会自动备份现状</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>想要</th>
+<th>用哪个</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>防止世界损坏、回档</td>
+<td>世界备份</td>
+</tr>
+<tr>
+<td>换手机、整台服务器迁移</td>
+<td>完整实例备份</td>
+</tr>
+</tbody>
+</table></article>
+    <footer class="doc-foot">
+      <a href="https://github.com/MinaseShiu/McServerOne/edit/main/manual/worlds.md" target="_blank" rel="noopener">在 GitHub 上编辑此页</a>
+      <div class="pns"><a class="pn prev" href="settings.html"><span>上一页</span>服务器设置</a><a class="pn next" href="mods.html"><span>下一页</span>模组与插件</a></div>
+      <p class="disclaimer">MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。手册以当前版本界面为准，界面文字可能随版本调整。</p>
+    </footer>
+  </main>
+  <aside class="outline"><div class="o-title">本页目录</div><a href="#世界" class="o2">世界</a><a href="#世界备份" class="o2">世界备份</a><a href="#完整实例备份" class="o2">完整实例备份</a></aside>
+</div>
+<div class="modal" id="search" hidden>
+  <div class="box"><input id="q" placeholder="搜索手册…" autocomplete="off"><div id="results"></div></div>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

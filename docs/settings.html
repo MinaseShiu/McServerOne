@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>服务器设置 | MC Server One 使用手册</title>
+<link rel="icon" href="assets/logo.svg">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <button class="icon-btn menu" id="menu" aria-label="菜单">☰</button>
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">MC Server One</a>
+  <nav class="top-links">
+    <a href="install.html">快速上手</a>
+    <a href="tunnel.html">联机</a>
+    <a href="troubleshooting.html">排错</a>
+    <a href="https://github.com/MinaseShiu/McServerOne/releases" target="_blank" rel="noopener">下载</a>
+  </nav>
+  <div class="spacer"></div>
+  <button class="search-btn" id="search-open"><span>搜索</span><kbd>/</kbd></button>
+  <a class="icon-btn" href="https://github.com/MinaseShiu/McServerOne" target="_blank" rel="noopener" aria-label="GitHub">
+    <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+  <button class="icon-btn" id="theme" aria-label="切换深浅色"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+</header>
+<div class="scrim" id="scrim"></div>
+<aside class="side" id="side"><div class="side-title">使用手册</div><a class="side-link" href="index.html">首页</a><a class="side-link" href="install.html">安装与首次设置</a><a class="side-link" href="create.html">创建实例并安装核心</a><a class="side-link" href="run.html">启动与控制台</a><a class="side-link active" href="settings.html">服务器设置</a><a class="side-link" href="worlds.html">世界与备份</a><a class="side-link" href="mods.html">模组与插件</a><a class="side-link" href="tunnel.html">联机</a><a class="side-link" href="app-settings.html">应用设置与更新</a><a class="side-link" href="troubleshooting.html">常见问题与排错</a></aside>
+<div class="layout">
+  <main class="doc">
+    <article class="content"><h1 id="服务器设置">服务器设置</h1>
+<p>在 <strong>服务器</strong> 标签点进某个实例，进入实例管理页，可以看到实例编号、核心、Minecraft 版本、实例文件夹和运行状态，并从这里进入各个功能：</p>
+<ul>
+<li><strong>打开服务器设置</strong></li>
+<li><strong>世界与备份</strong>（见 <a href="worlds.html">世界与备份</a>）</li>
+<li><strong>模组下载与管理</strong>（见 <a href="mods.html">模组与插件</a>）</li>
+<li><strong>启动设置</strong>：Java 环境与服务器启动参数</li>
+<li><strong>实例管理</strong>：打开服务器、世界、插件、模组目录</li>
+</ul>
+<h2 id="常用设置">常用设置</h2>
+<p>名称、人数上限、端口、难度、游戏模式、PVP、飞行、白名单、正版验证、种子、视距等。</p>
+<div class="admonition note">
+<p class="admonition-title">提示</p>
+<p>服务器运行时，受影响的项目会置灰，高级配置文件也会锁定，需要先停止服务器再修改。</p>
+</div>
+<h2 id="启动设置">启动设置</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Java 运行环境</td>
+<td>默认自动跟随 Minecraft 版本推荐；也可手动选择已安装的 Java</td>
+</tr>
+<tr>
+<td>最大内存</td>
+<td>单位 MB，范围 128M 到 16G；页面会按设备内存给出建议上限，设得过大会被系统杀掉</td>
+</tr>
+<tr>
+<td>最小内存 Xms</td>
+<td>不能大于最大内存，否则启动会被拒绝</td>
+</tr>
+<tr>
+<td>自定义 JVM 参数</td>
+<td>每行一项，可留空；<code>-jar</code>、<code>-cp</code>、<code>-javaagent</code> 等高风险参数会被拒绝</td>
+</tr>
+<tr>
+<td>服务端参数</td>
+<td>例如 <code>nogui</code></td>
+</tr>
+<tr>
+<td>恢复默认启动参数</td>
+<td>一键还原</td>
+</tr>
+</tbody>
+</table>
+<h2 id="实例管理">实例管理</h2>
+<ul>
+<li><strong>重命名</strong>：只修改应用内显示名称，并同步文件夹名。Forge 因为无法从非 ASCII 路径运行，会自动使用英文文件夹。</li>
+<li><strong>收藏</strong>：在实例列表里选中实例，可收藏、重命名、删除。</li>
+<li><strong>删除</strong>：删除前可选择备份；运行中的实例不能删除。</li>
+<li><strong>打开目录</strong>：服务器、世界、插件、模组目录会在手机的文件管理器中打开；如果有多个文件管理器，按提示选择即可。</li>
+</ul>
+<h2 id="端口">端口</h2>
+<p>默认端口是 25565。更改端口后，如果开了联机隧道，请同步修改隧道的本地端口，否则外网玩家连不上。</p></article>
+    <footer class="doc-foot">
+      <a href="https://github.com/MinaseShiu/McServerOne/edit/main/manual/settings.md" target="_blank" rel="noopener">在 GitHub 上编辑此页</a>
+      <div class="pns"><a class="pn prev" href="run.html"><span>上一页</span>启动与控制台</a><a class="pn next" href="worlds.html"><span>下一页</span>世界与备份</a></div>
+      <p class="disclaimer">MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。手册以当前版本界面为准，界面文字可能随版本调整。</p>
+    </footer>
+  </main>
+  <aside class="outline"><div class="o-title">本页目录</div><a href="#常用设置" class="o2">常用设置</a><a href="#启动设置" class="o2">启动设置</a><a href="#实例管理" class="o2">实例管理</a><a href="#端口" class="o2">端口</a></aside>
+</div>
+<div class="modal" id="search" hidden>
+  <div class="box"><input id="q" placeholder="搜索手册…" autocomplete="off"><div id="results"></div></div>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>

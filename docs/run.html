@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>启动与控制台 | MC Server One 使用手册</title>
+<link rel="icon" href="assets/logo.svg">
+<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;else if(matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.dataset.theme='dark'}catch(e){}</script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="nav">
+  <button class="icon-btn menu" id="menu" aria-label="菜单">☰</button>
+  <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">MC Server One</a>
+  <nav class="top-links">
+    <a href="install.html">快速上手</a>
+    <a href="tunnel.html">联机</a>
+    <a href="troubleshooting.html">排错</a>
+    <a href="https://github.com/MinaseShiu/McServerOne/releases" target="_blank" rel="noopener">下载</a>
+  </nav>
+  <div class="spacer"></div>
+  <button class="search-btn" id="search-open"><span>搜索</span><kbd>/</kbd></button>
+  <a class="icon-btn" href="https://github.com/MinaseShiu/McServerOne" target="_blank" rel="noopener" aria-label="GitHub">
+    <svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a>
+  <button class="icon-btn" id="theme" aria-label="切换深浅色"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+</header>
+<div class="scrim" id="scrim"></div>
+<aside class="side" id="side"><div class="side-title">使用手册</div><a class="side-link" href="index.html">首页</a><a class="side-link" href="install.html">安装与首次设置</a><a class="side-link" href="create.html">创建实例并安装核心</a><a class="side-link active" href="run.html">启动与控制台</a><a class="side-link" href="settings.html">服务器设置</a><a class="side-link" href="worlds.html">世界与备份</a><a class="side-link" href="mods.html">模组与插件</a><a class="side-link" href="tunnel.html">联机</a><a class="side-link" href="app-settings.html">应用设置与更新</a><a class="side-link" href="troubleshooting.html">常见问题与排错</a></aside>
+<div class="layout">
+  <main class="doc">
+    <article class="content"><h1 id="启动与控制台">启动与控制台</h1>
+<h2 id="第一次启动同意-eula">第一次启动：同意 EULA</h2>
+<p>首次启动前会弹出 <strong>Minecraft 最终用户许可协议</strong>。阅读后勾选“我已阅读并同意 Minecraft EULA”，点击 <strong>同意并启动</strong>。不同意则选择 <strong>暂不启动</strong>。</p>
+<h2 id="启动停止重启">启动、停止、重启</h2>
+<p>在 <strong>主页</strong> 可以对当前实例操作：</p>
+<table>
+<thead>
+<tr>
+<th>按钮</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>启动</td>
+<td>以当前设置启动服务器</td>
+</tr>
+<tr>
+<td>停止</td>
+<td>向服务器发送停止，等待它保存并退出</td>
+</tr>
+<tr>
+<td>重启</td>
+<td>停止后再启动</td>
+</tr>
+<tr>
+<td>强制关闭</td>
+<td>服务器长时间没有响应时使用，可能丢失最近的进度</td>
+</tr>
+</tbody>
+</table>
+<p>同一时间只运行一个实例。要切换到另一个实例，需要先停止当前运行的服务器，应用会提示“停止并切换”。</p>
+<h2 id="控制台">控制台</h2>
+<ul>
+<li>实时显示服务器日志，可 <strong>复制全部</strong>、<strong>清空</strong>，也可以切换全屏视图。</li>
+<li>底部输入框可以直接输入命令；<strong>常用命令菜单</strong>点选后只会填入输入框，由你确认后再发送。</li>
+</ul>
+<h2 id="在线玩家">在线玩家</h2>
+<p>主页的“在线玩家”可以展开名单，对玩家执行 <strong>踢出、封禁、OP</strong>，并管理 <strong>白名单</strong>。</p>
+<h2 id="服务器地址">服务器地址</h2>
+<p>主页会显示服务器地址，点击即可复制。如果开了联机隧道，会显示隧道的外网地址；如果隧道的本地端口与服务器端口不一致，会出现“端口不一致”的提示，请到 <a href="settings.html">服务器设置</a> 或隧道页修正。</p>
+<h2 id="后台运行提醒">后台运行提醒</h2>
+<p>服务端由 Android 前台服务托管，但手机省电策略、厂商后台管理和内存回收仍可能结束它。建议：</p>
+<ul>
+<li>把 MSO 加入电池优化例外，并按 <a href="install.html">安装与首次设置</a> 开启后台权限；</li>
+<li>开服期间不要从最近任务里划掉应用；</li>
+<li>合理设置视距、人数和备份周期，避免手机过热。</li>
+</ul></article>
+    <footer class="doc-foot">
+      <a href="https://github.com/MinaseShiu/McServerOne/edit/main/manual/run.md" target="_blank" rel="noopener">在 GitHub 上编辑此页</a>
+      <div class="pns"><a class="pn prev" href="create.html"><span>上一页</span>创建实例并安装核心</a><a class="pn next" href="settings.html"><span>下一页</span>服务器设置</a></div>
+      <p class="disclaimer">MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。手册以当前版本界面为准，界面文字可能随版本调整。</p>
+    </footer>
+  </main>
+  <aside class="outline"><div class="o-title">本页目录</div><a href="#第一次启动同意-eula" class="o2">第一次启动：同意 EULA</a><a href="#启动停止重启" class="o2">启动、停止、重启</a><a href="#控制台" class="o2">控制台</a><a href="#在线玩家" class="o2">在线玩家</a><a href="#服务器地址" class="o2">服务器地址</a><a href="#后台运行提醒" class="o2">后台运行提醒</a></aside>
+</div>
+<div class="modal" id="search" hidden>
+  <div class="box"><input id="q" placeholder="搜索手册…" autocomplete="off"><div id="results"></div></div>
+</div>
+<script src="assets/app.js"></script>
+</body>
+</html>
