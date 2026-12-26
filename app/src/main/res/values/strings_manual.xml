@@ -55,7 +55,7 @@
     <string name="ib_estimating">正在估算大小…</string>
     <string name="ib_start">开始备份</string>
     <string name="ib_live_note">服务器正在运行：备份前会先保存世界并暂停写入。建议停服后再备份，更稳妥。</string>
-    <string name="ib_empty">还没有实例备份。备份文件保存在 MC Server One/instance-backups，删除实例不会删掉它们。</string>
+    <string name="ib_empty">还没有实例备份。备份文件保存在存储位置下的 instance-backups 文件夹（MSO 模式为 MSO/instance-backups），删除实例不会删掉它们。</string>
     <string name="ib_task_backup">备份实例 %1$s</string>
     <string name="ib_task_done">已备份：%1$s</string>
     <string name="ib_kind_predelete"> · 删除前备份</string>

@@ -832,7 +832,7 @@
     <string name="main_activity_022">"; "</string>
     <string name="main_activity_023">Server storage location restored; syncing instance folders…</string>
     <string name="main_activity_024">System authorization for the previous storage location has expired. Please choose the location again.</string>
-    <string name="main_activity_025">MC Server One/servers is temporarily unreadable. The storage location is kept and will be re-detected automatically once access returns.</string>
+    <string name="main_activity_025">MSO/servers is temporarily unreadable. The storage location is kept and will be re-detected automatically once access returns.</string>
     <string name="main_activity_026">External instance folders synced</string>
     <string name="main_activity_027">: %1$s removed</string>
     <string name="main_activity_028">, %1$s new instance(s) found</string>
@@ -1327,7 +1327,7 @@
     <string name="ib_estimating">Estimating size…</string>
     <string name="ib_start">Start backup</string>
     <string name="ib_live_note">The server is running: the world is saved and writes are paused before backing up. Stopping the server first is safer.</string>
-    <string name="ib_empty">No instance backups yet. They are stored in MC Server One/instance-backups, and deleting an instance does not delete them.</string>
+    <string name="ib_empty">No instance backups yet. They are stored in the instance-backups folder of your storage location (MSO/instance-backups in MSO mode), and deleting an instance does not delete them.</string>
     <string name="ib_task_backup">Back up instance %1$s</string>
     <string name="ib_task_done">Backed up: %1$s</string>
     <string name="ib_kind_predelete">" · pre-delete backup"</string>

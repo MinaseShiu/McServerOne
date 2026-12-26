@@ -856,7 +856,7 @@
     <string name="main_activity_022">；</string>
     <string name="main_activity_023">已恢复服务器存储位置，正在同步实例文件夹…</string>
     <string name="main_activity_024">原存储位置的系统授权已失效，请重新选择保存位置。</string>
-    <string name="main_activity_025">暂时无法读取 MC Server One/servers，已保留存储位置；恢复访问后会自动重新检测。</string>
+    <string name="main_activity_025">暂时无法读取 MSO/servers，已保留存储位置；恢复访问后会自动重新检测。</string>
     <string name="main_activity_026">已同步外部实例文件夹</string>
     <string name="main_activity_027">：移除 %1$s 个</string>
     <string name="main_activity_028">，发现 %1$s 个新实例</string>
