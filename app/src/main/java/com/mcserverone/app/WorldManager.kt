@@ -144,15 +144,53 @@ internal fun readActiveLevelName(root: File): String {
     return runCatching { readProperty(props.readText(), "level-name") }.getOrNull()?.ifBlank { null } ?: "world"
 }
 
-private val BACKUP_NAME = Regex("^(.*?)(?:-(prerestore|auto))?-(\\d{8}-\\d{6})\\.zip$")
+// <世界名>[@核心-版本][-prerestore|auto]-<时间>.zip ；@ 之后的核心/版本只用于识别，旧文件名没有这一段。
+private val BACKUP_NAME = Regex("^(.*?)(?:@([^@]+?))?(?:-(prerestore|auto))?-(\\d{8}-\\d{6})\\.zip$")
 
-internal fun backupsDirectory(root: File): File = File(root, "backups")
+/** 世界备份放在 MC Server One/world-backups/<实例文件夹>/，与实例目录分开，删除实例不会连带删除。 */
+internal fun backupsDirectory(root: File): File =
+    File(root.parentFile?.parentFile ?: root.parentFile ?: root, "world-backups/${root.name}")
+
+/** 早期版本把世界备份放在实例目录的 backups/ 里；把它们挪到新位置（失败的留在原处）。 */
+internal fun migrateLegacyWorldBackups(root: File) {
+    val legacy = File(root, "backups")
+    val files = legacy.listFiles { f -> f.isFile && f.name.endsWith(".zip", true) }.orEmpty()
+    if (files.isEmpty()) return
+    val dir = backupsDirectory(root)
+    if (!dir.isDirectory && !dir.mkdirs()) return
+    for (f in files) {
+        var target = File(dir, f.name)
+        var n = 2
+        while (target.exists()) target = File(dir, f.name.removeSuffix(".zip") + "-$n.zip").also { n++ }
+        if (!f.renameTo(target)) {
+            runCatching { f.copyTo(target, overwrite = false); f.delete() }.onFailure { runCatching { target.delete() } }
+        }
+    }
+    if (legacy.listFiles().isNullOrEmpty()) legacy.delete()
+}
+
+/** 备份文件名里的“核心-版本”段，如 Paper-1.21.4；未知时返回 null。 */
+internal fun backupCoreLabel(root: File): String? {
+    val info = runCatching { org.json.JSONObject(File(root, "server-info.json").readText()) }.getOrNull() ?: return null
+    val core = cleanBackupPart(info.optString("core"))
+    val version = cleanBackupPart(info.optString("minecraftVersion"))
+    return listOf(core, version).filter { it.isNotEmpty() }.joinToString("-").ifEmpty { null }
+}
+
+internal fun backupInstanceTitle(root: File): String {
+    val info = runCatching { org.json.JSONObject(File(root, "server-info.json").readText()) }.getOrNull()
+    return cleanBackupPart(info?.optString("displayName").orEmpty()).ifEmpty { root.name }
+}
+
+internal fun cleanBackupPart(raw: String): String =
+    raw.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").trim('_', '.', '-').take(40)
 
 internal fun listBackups(root: File): List<BackupInfo> {
+    runCatching { migrateLegacyWorldBackups(root) }
     val files = backupsDirectory(root).listFiles { f -> f.isFile && f.name.endsWith(".zip", true) }.orEmpty()
     return files.map {
         val m = BACKUP_NAME.matchEntire(it.name)
-        BackupInfo(it.name, it.length(), it.lastModified(), m?.groupValues?.get(1), m?.groupValues?.get(2)?.ifEmpty { null } ?: "manual")
+        BackupInfo(it.name, it.length(), it.lastModified(), m?.groupValues?.get(1), m?.groupValues?.get(3)?.ifEmpty { null } ?: "manual")
     }.sortedByDescending { it.modified }
 }
 
@@ -256,7 +294,7 @@ internal fun zipDirsTo(
 
 private fun timestamp(): String = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
 
-/** Zips [dirs] into backups/<name>[-tag]-<time>.zip and returns the file name. */
+/** Zips [dirs] into world-backups/<instance>/<name>[@core-version][-tag]-<time>.zip and returns the file name. */
 internal fun createBackup(
     root: File,
     name: String,
@@ -267,7 +305,7 @@ internal fun createBackup(
 ): String {
     val dir = backupsDirectory(root)
     if (!dir.isDirectory && !dir.mkdirs()) throw IOException(tr(R.string.world_manager_008))
-    val target = File(dir, name + (tag?.let { "-$it" } ?: "") + "-" + timestamp() + ".zip")
+    val target = File(dir, name + (backupCoreLabel(root)?.let { "@$it" } ?: "") + (tag?.let { "-$it" } ?: "") + "-" + timestamp() + ".zip")
     try {
         FileOutputStream(target).use { zipDirsTo(root, dirs, it, report, cancelled) }
     } catch (e: Exception) {

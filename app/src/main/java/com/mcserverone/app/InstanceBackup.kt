@@ -26,7 +26,7 @@ internal data class InstanceBackupInfo(val name: String, val size: Long, val mod
 private const val MANIFEST = ".mcserverone-instance-backup.json"
 private val CORE_DIRS = setOf("libraries", "versions", ".fabric", ".paper-remapped")
 private val LOG_DIRS = setOf("logs", "crash-reports", "cache", ".cache", "debug")
-private val INSTANCE_BACKUP_NAME = Regex("^(.*?)(?:-(predelete|prerestore))?-(\\d{8}-\\d{6})\\.zip$")
+private val INSTANCE_BACKUP_NAME = Regex("^(.*?)(?:@([^@]+?))?(?:-(predelete|prerestore))?-(\\d{8}-\\d{6})\\.zip$")
 
 internal fun instanceBackupsDirectory(serverRoot: File): File =
     File(serverRoot.parentFile?.parentFile ?: serverRoot.parentFile ?: serverRoot, "instance-backups/${serverRoot.name}")
@@ -34,7 +34,7 @@ internal fun instanceBackupsDirectory(serverRoot: File): File =
 internal fun listInstanceBackups(serverRoot: File): List<InstanceBackupInfo> =
     instanceBackupsDirectory(serverRoot).listFiles { f -> f.isFile && f.name.endsWith(".zip", true) }.orEmpty().map {
         val m = INSTANCE_BACKUP_NAME.matchEntire(it.name)
-        InstanceBackupInfo(it.name, it.length(), it.lastModified(), m?.groupValues?.get(2)?.ifEmpty { null } ?: "manual")
+        InstanceBackupInfo(it.name, it.length(), it.lastModified(), m?.groupValues?.get(3)?.ifEmpty { null } ?: "manual")
     }.sortedByDescending { it.modified }
 
 private fun isCorePath(first: String, isFile: Boolean) =
@@ -48,7 +48,7 @@ private fun collectFiles(root: File, options: InstanceBackupOptions, cancelled: 
     val result = ArrayList<Pair<File, String>>()
     for (top in root.listFiles().orEmpty()) {
         val name = top.name
-        if (name == "backups") continue // 世界备份目录，不重复打包
+        if (name == "backups") continue // 旧版世界备份目录（已迁到 world-backups），不打包
         if (!options.includeCore && isCorePath(name, top.isFile)) continue
         if (!options.includeLogs && isLogPath(name, top.isFile)) continue
         if (top.isFile) {
@@ -83,7 +83,7 @@ internal fun createInstanceBackup(
     val dir = instanceBackupsDirectory(root)
     if (!dir.isDirectory && !dir.mkdirs()) throw IOException(tr(R.string.instance_backup_dir_failed))
     if (dir.usableSpace < total / 2 + 50L * 1024 * 1024) throw IOException(tr(R.string.instance_backup_no_space))
-    val target = File(dir, root.name + (tag?.let { "-$it" } ?: "") + "-" + stamp() + ".zip")
+    val target = File(dir, backupInstanceTitle(root) + (backupCoreLabel(root)?.let { "@$it" } ?: "") + (tag?.let { "-$it" } ?: "") + "-" + stamp() + ".zip")
     try {
         FileOutputStream(target).use { out ->
             ZipOutputStream(BufferedOutputStream(out, 128 * 1024)).use { zip ->
@@ -91,7 +91,8 @@ internal fun createInstanceBackup(
                 zip.putNextEntry(ZipEntry(MANIFEST))
                 zip.write(
                     JSONObject().put("schema", 1).put("folder", root.name).put("includeCore", options.includeCore)
-                        .put("includeLogs", options.includeLogs).put("created", System.currentTimeMillis()).toString().toByteArray()
+                        .put("includeLogs", options.includeLogs).put("created", System.currentTimeMillis())
+                        .put("core", backupCoreLabel(root) ?: "").toString().toByteArray()
                 )
                 zip.closeEntry()
                 val buffer = ByteArray(128 * 1024)

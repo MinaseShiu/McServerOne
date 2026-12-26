@@ -2567,7 +2567,6 @@ private fun MCServerOneHome(
                     }
                 }
             }
-            WorldTaskCard("")
             if (!isReady) {
                 OutlinedButton(
                     onClick = { openStoragePicker(false) },
@@ -3605,6 +3604,36 @@ private fun MCServerOneHome(
                 }) { Text(tr(R.string.main_activity_327)) } },
                 dismissButton = { OutlinedButton(onClick = { deleteInstanceDialog = false }) { Text(tr(R.string.main_activity_061)) } }
             )
+        }
+        if (WorldTaskState.running && WorldTaskState.instanceId == "") {
+            Dialog(
+                onDismissRequest = {},
+                properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+            ) {
+                Surface(
+                    modifier = Modifier.width(300.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 22.dp),
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(WorldTaskState.title, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                        if (WorldTaskState.progress < 0f) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else androidx.compose.material3.LinearProgressIndicator(progress = { WorldTaskState.progress }, modifier = Modifier.fillMaxWidth())
+                        Text(
+                            WorldTaskState.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                        OutlinedButton(onClick = { WorldTaskState.cancelRequested = true }) { Text(tr(R.string.world_download_008)) }
+                    }
+                }
+            }
         }
         if (isDeletingInstances) {
             Dialog(
