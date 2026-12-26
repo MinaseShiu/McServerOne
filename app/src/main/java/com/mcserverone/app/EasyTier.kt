@@ -41,7 +41,8 @@ internal fun loadEasyTierSecure(prefs: SharedPreferences): Boolean = prefs.getBo
 internal fun saveEasyTierSecure(prefs: SharedPreferences, on: Boolean) { prefs.edit().putBoolean(ET_SECURE_PREF, on).apply() }
 
 internal fun easyTierRoomReady(prefs: SharedPreferences): Boolean =
-    loadEasyTierNetwork(prefs).isNotBlank() && loadTunnelKey(prefs, EASYTIER_ID).isNotBlank()
+    if (easyTierTerracottaMode(prefs)) loadScaffoldingChars(prefs) != null
+    else loadEasyTierNetwork(prefs).isNotBlank() && loadTunnelKey(prefs, EASYTIER_ID).isNotBlank()
 
 internal fun isValidIpv4(s: String): Boolean =
     Regex("^(25[0-5]|2[0-4]\\d|1?\\d?\\d)(\\.(25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}$").matches(s.trim())
@@ -71,12 +72,25 @@ internal fun createEasyTierRoom(prefs: SharedPreferences): Boolean {
     return true
 }
 
-internal fun loadEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? {
+private fun peerLines(prefs: SharedPreferences) = loadEasyTierPeers(prefs).lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+/** The plain room (network name and secret typed or generated), whichever room type is active. */
+internal fun loadPlainEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? {
     val network = loadEasyTierNetwork(prefs); val secret = loadTunnelKey(prefs, EASYTIER_ID)
     if (network.isBlank() || secret.isBlank()) return null
-    val peers = loadEasyTierPeers(prefs).lines().map { it.trim() }.filter { it.isNotEmpty() }
-    return EasyTierRoom(network, secret, peers, loadEasyTierIp(prefs), loadEasyTierSecure(prefs))
+    return EasyTierRoom(network, secret, peerLines(prefs), loadEasyTierIp(prefs), loadEasyTierSecure(prefs))
 }
+
+/** The Terracotta room, whichever room type is active. */
+internal fun loadTerracottaEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? {
+    val chars = loadScaffoldingChars(prefs) ?: return null
+    val peers = loadScaffoldingPeers(prefs).lines().map { it.trim() }.filter { it.isNotEmpty() }
+    return EasyTierRoom(ScaffoldingRoom.networkName(chars), ScaffoldingRoom.secret(chars), peers, ET_DEFAULT_IP, false)
+}
+
+/** The room that will be used when the tunnel starts. */
+internal fun loadEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? =
+    if (easyTierTerracottaMode(prefs)) loadTerracottaEasyTierRoom(prefs) else loadPlainEasyTierRoom(prefs)
 
 /**
  * The static EasyTier binary has no /etc/resolv.conf on Android, so it cannot resolve domain names itself.
@@ -168,15 +182,26 @@ private fun resolveByDoh(host: String, problems: MutableList<String>): String? =
         .firstOrNull { it.optInt("type") == 1 && isValidIpv4(it.optString("data")) }?.optString("data")
 }.onFailure { problems.add("DoH: ${it.javaClass.simpleName}") }.getOrNull()
 
-internal fun easyTierArgs(room: EasyTierRoom, resolvedPeers: List<String>, secure: Boolean = false): List<String> = buildList {
+/** What a Terracotta (Scaffolding) room host needs on top of a plain room; null for ordinary rooms. */
+internal class ScaffoldingArgs(val port: Int, val minecraftPort: Int, val whitelist: Boolean, val kcp: Boolean)
+
+internal fun easyTierArgs(room: EasyTierRoom, resolvedPeers: List<String>, secure: Boolean = false, scaffolding: ScaffoldingArgs? = null): List<String> = buildList {
     add("--no-tun")
     if (secure) add("--secure-mode")
     add("--no-listener") // a phone behind mobile data cannot be reached anyway, and a fixed port clashes with other EasyTier instances
     add("--network-name"); add(room.network)
     add("--network-secret"); add(room.secret)
-    add("--ipv4"); add(room.hostIp)
-    add("--hostname"); add("mcserverone-host")
+    add("--ipv4"); add(if (scaffolding != null) ET_DEFAULT_IP else room.hostIp) // Terracotta guests expect the centre at 10.144.144.1
+    add("--hostname"); add(if (scaffolding != null) ScaffoldingRoom.HOST_NAME_PREFIX + scaffolding.port else "mcserverone-host")
     add("--console-log-level"); add("info")
+    if (scaffolding != null) {
+        if (scaffolding.whitelist) {
+            add("--tcp-whitelist"); add(scaffolding.port.toString())
+            add("--tcp-whitelist"); add(scaffolding.minecraftPort.toString())
+            add("--udp-whitelist"); add(scaffolding.minecraftPort.toString())
+        }
+        if (scaffolding.kcp) add("--enable-kcp-proxy")
+    }
     resolvedPeers.forEach { add("-p"); add(it) }
 }
 
@@ -185,15 +210,37 @@ internal fun easyTierInvite(room: EasyTierRoom, port: Int): String = tr(
     R.string.easytier_invite_text, room.network, room.secret, room.peers.joinToString("\n").ifBlank { "-" }, "${room.hostIp}:$port"
 )
 
-/** Whether this easytier-core already knows `--secure-mode` (older builds refuse unknown options and would not start). */
-internal fun easyTierSupportsSecureMode(file: File): Boolean = runCatching {
-    val p = ProcessBuilder(file.absolutePath, "--help").redirectErrorStream(true).start()
-    val out = StringBuilder()
-    val reader = kotlin.concurrent.thread { runCatching { p.inputStream.bufferedReader().forEachLine { if (out.length < 60000) out.appendLine(it) } } }
-    if (!p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); return@runCatching false }
-    reader.join(1000)
-    out.contains("--secure-mode")
-}.getOrDefault(false)
+private val helpCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+/** `easytier-core --help`, cached per binary version. Older builds refuse unknown options and would not start, so options are only used when listed here. */
+internal fun easyTierHelp(file: File): String = helpCache.getOrPut(file.absolutePath + file.lastModified()) {
+    runCatching {
+        val p = ProcessBuilder(file.absolutePath, "--help").redirectErrorStream(true).start()
+        val out = StringBuilder()
+        val reader = kotlin.concurrent.thread { runCatching { p.inputStream.bufferedReader().forEachLine { if (out.length < 60000) out.appendLine(it) } } }
+        if (!p.waitFor(8, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); return@runCatching "" }
+        reader.join(1000)
+        out.toString()
+    }.getOrDefault("")
+}
+
+internal fun easyTierSupports(file: File, option: String): Boolean = easyTierHelp(file).contains(option)
+
+/** Whether this easytier-core already knows `--secure-mode`. */
+internal fun easyTierSupportsSecureMode(file: File): Boolean = easyTierSupports(file, "--secure-mode")
+
+/**
+ * Terracotta's public nodes are given as http(s) addresses that answer with the peer list. The bundled binary cannot resolve
+ * names, so the list is fetched here and its addresses are handed over as IPs.
+ */
+internal fun fetchHttpPeers(url: String): List<String> {
+    val conn = URL(url).openConnection() as HttpURLConnection
+    conn.connectTimeout = 8000; conn.readTimeout = 8000; conn.instanceFollowRedirects = true
+    conn.setRequestProperty("User-Agent", APP_USER_AGENT)
+    if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
+    val body = conn.inputStream.bufferedReader().use { it.readText().take(20000) }
+    return Regex("(?:tcp|udp)://[^\\s\"',\\[\\]<>]+", RegexOption.IGNORE_CASE).findAll(body).map { it.value }.distinct().toList()
+}
 
 private fun smokeTestEasyTier(file: File): String {
     val p = ProcessBuilder(file.absolutePath, "--version").redirectErrorStream(true).start()
@@ -291,10 +338,18 @@ internal fun classifyEasyTierLine(line: String): String? {
 /** Runs easytier-core once and returns its exit code. Called on the service's worker thread. */
 internal fun runEasyTierOnce(context: Context, room: EasyTierRoom, hostPort: Int): Int {
     TunnelState.setStatus(R.string.tunnel_manager_042)
+    val code = room.scaffoldingCode
+    val peerList = room.peers
     val resolved = mutableListOf<String>()
     var resolveError: Exception? = null
-    for (peer in room.peers) {
-        try { resolved += resolveEasyTierPeer(peer) } catch (e: Exception) {
+    for (peer in peerList) {
+        try {
+            if (peer.startsWith("http://", true) || peer.startsWith("https://", true)) {
+                val found = fetchHttpPeers(peer).mapNotNull { runCatching { resolveEasyTierPeer(it) }.getOrNull() }
+                if (found.isEmpty()) error(tr(R.string.easytier_log_http_peers_empty, peer))
+                resolved += found
+            } else resolved += resolveEasyTierPeer(peer)
+        } catch (e: Exception) {
             resolveError = e
             TunnelState.append(tr(R.string.easytier_log_resolve_failed, e.message))
         }
@@ -304,14 +359,38 @@ internal fun runEasyTierOnce(context: Context, room: EasyTierRoom, hostPort: Int
         TunnelState.setProblem(tr(R.string.easytier_err_resolve_hint, resolveError.message), false)
         return -1
     }
-    TunnelState.append("[EasyTier] peers: " + resolved.joinToString(", ").ifBlank { "(none)" })
-    // Known up front so the log scraper (which would pick up EasyTier's STUN server address) stays switched off; shown once running.
-    TunnelState.knownAddresses = listOf("${room.hostIp}:$hostPort")
+    TunnelState.append("[EasyTier] peers: " + resolved.distinct().joinToString(", ").ifBlank { "(none)" })
     val bin = easyTierFile(context)
-    val secure = room.secure && easyTierSupportsSecureMode(bin)
-    if (room.secure && !secure) TunnelState.append(tr(R.string.easytier_log_secure_unsupported))
+    // A Terracotta room also needs the small Scaffolding service, on a port that goes into this node's host name.
+    var scaffolding: ScaffoldingServer? = null
+    var scaffoldingArgs: ScaffoldingArgs? = null
+    if (code != null) {
+        val prefs = context.getSharedPreferences("download_settings", Context.MODE_PRIVATE)
+        val server = ScaffoldingServer(tr(R.string.scaffolding_host_name), ScaffoldingServer.machineId(prefs)) {
+            if (ServerRuntimeState.running) currentServerPort(context) ?: 25565 else null
+        }
+        val sp = try { server.start() } catch (e: Exception) {
+            TunnelState.setProblem(tr(R.string.scaffolding_err_server, e.message), true); return -1
+        }
+        scaffolding = server
+        val help = easyTierHelp(bin)
+        scaffoldingArgs = ScaffoldingArgs(sp, hostPort, help.contains("--tcp-whitelist"), help.contains("--enable-kcp-proxy"))
+        TunnelState.append(tr(R.string.scaffolding_log_started, code, sp))
+    }
+    try {
+        return runEasyTierProcess(context, room, hostPort, bin, resolved.distinct(), scaffoldingArgs, code)
+    } finally {
+        scaffolding?.stop()
+    }
+}
+
+private fun runEasyTierProcess(context: Context, room: EasyTierRoom, hostPort: Int, bin: File, resolved: List<String>, scaffoldingArgs: ScaffoldingArgs?, roomCode: String?): Int {
+    // Known up front so the log scraper (which would pick up EasyTier's STUN server address) stays switched off; shown once running.
+    TunnelState.knownAddresses = listOf(roomCode ?: "${room.hostIp}:$hostPort")
+    val secure = room.secure && scaffoldingArgs == null && easyTierSupportsSecureMode(bin) // Terracotta clients do not use secure mode
+    if (room.secure && scaffoldingArgs == null && !secure) TunnelState.append(tr(R.string.easytier_log_secure_unsupported))
     else if (secure) TunnelState.append(tr(R.string.easytier_log_secure_on))
-    val builder = ProcessBuilder(listOf(bin.absolutePath) + easyTierArgs(room, resolved, secure)).directory(bin.parentFile).redirectErrorStream(true)
+    val builder = ProcessBuilder(listOf(bin.absolutePath) + easyTierArgs(room, resolved, secure, scaffoldingArgs)).directory(bin.parentFile).redirectErrorStream(true)
     builder.environment()["HOME"] = context.filesDir.absolutePath
     val child = builder.start()
     TunnelState.process = child
@@ -326,7 +405,7 @@ internal fun runEasyTierOnce(context: Context, room: EasyTierRoom, hostPort: Int
                 // The address friends type is the host's virtual IP and the server port. Without this the log scraper picked up
                 // whatever "host:port" showed up next to a success message (e.g. EasyTier's own STUN server).
                 TunnelState.publishKnownAddresses()
-                val addr = "${room.hostIp}:$hostPort"
+                val addr = roomCode ?: "${room.hostIp}:$hostPort"
                 android.os.Handler(android.os.Looper.getMainLooper()).post { TunnelState.addresses.clear(); TunnelState.addresses.add(addr) }
             }
         } catch (_: InterruptedException) {}

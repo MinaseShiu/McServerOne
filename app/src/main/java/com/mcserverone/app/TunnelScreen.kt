@@ -294,10 +294,10 @@ internal fun TunnelScreen(
                         }) { Text(tr(R.string.tunnel_screen_031)) }
                     }
                 }
-                if (isET && roomReady) {
-                    Text(tr(R.string.easytier_console_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (isET && roomReady && running) {
+                    Text(tr(if (loadEasyTierRoom(prefs)?.scaffoldingCode != null) R.string.scaffolding_console_hint else R.string.easytier_console_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = {
-                        loadEasyTierRoom(prefs)?.let { copyToClipboard(context, "easytier invite", easyTierInvite(it, serverPort ?: 25565)); AppSnackbar.show(tr(R.string.easytier_invite_copied)) }
+                        loadEasyTierRoom(prefs)?.let { copyToClipboard(context, "easytier invite", it.scaffoldingCode ?: easyTierInvite(it, serverPort ?: 25565)); AppSnackbar.show(tr(R.string.easytier_invite_copied)) }
                     }) { Text(tr(R.string.easytier_copy_invite)) }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -360,7 +360,10 @@ internal fun TunnelScreen(
             Banners()
             Console()
             Text(tr(R.string.tunnel_screen_038), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // The chosen provider moves to the front of this row, so bring the row back to the start (otherwise it stays scrolled past it).
+            val providerRowScroll = rememberScrollState()
+            LaunchedEffect(providerId) { providerRowScroll.animateScrollTo(0) }
+            Row(Modifier.fillMaxWidth().horizontalScroll(providerRowScroll), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 (TunnelProviders.all.map { it.id to it.displayName } + (EASYTIER_ID to "EasyTier")).sortedBy { if (it.first == providerId) 0 else 1 }.forEach { (pid, pname) ->
                     val current = pid == providerId
                     Card(
