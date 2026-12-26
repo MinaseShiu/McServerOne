@@ -81,6 +81,14 @@ internal fun easyTierTerracottaMode(prefs: SharedPreferences): Boolean {
     return prefs.getBoolean(ET_MODE_PREF, false)
 }
 
+private const val ET_SCAFFOLD_PEERS_PREF = "easytier_peers_terracotta"
+internal val SCAFFOLDING_DEFAULT_PEERS get() = ScaffoldingRoom.PUBLIC_NODES.joinToString("\n")
+
+/** Nodes of a Terracotta room: Terracotta's own public nodes unless the user changed them (guests connect through these). */
+internal fun loadScaffoldingPeers(prefs: SharedPreferences): String =
+    prefs.getString(ET_SCAFFOLD_PEERS_PREF, null)?.takeIf { it.isNotBlank() } ?: SCAFFOLDING_DEFAULT_PEERS
+internal fun saveScaffoldingPeers(prefs: SharedPreferences, v: String) { prefs.edit().putString(ET_SCAFFOLD_PEERS_PREF, v.trim()).apply() }
+
 internal fun loadScaffoldingChars(prefs: SharedPreferences): String? {
     val chars = loadTunnelKey(prefs, ET_SCAFFOLD_KEY_ID).uppercase()
     return chars.takeIf { it.length == 16 && ScaffoldingRoom.parseChars(ScaffoldingRoom.code(it)) != null }

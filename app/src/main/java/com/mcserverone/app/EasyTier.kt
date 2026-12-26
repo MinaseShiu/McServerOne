@@ -84,7 +84,8 @@ internal fun loadPlainEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? {
 /** The Terracotta room, whichever room type is active. */
 internal fun loadTerracottaEasyTierRoom(prefs: SharedPreferences): EasyTierRoom? {
     val chars = loadScaffoldingChars(prefs) ?: return null
-    return EasyTierRoom(ScaffoldingRoom.networkName(chars), ScaffoldingRoom.secret(chars), peerLines(prefs), ET_DEFAULT_IP, false)
+    val peers = loadScaffoldingPeers(prefs).lines().map { it.trim() }.filter { it.isNotEmpty() }
+    return EasyTierRoom(ScaffoldingRoom.networkName(chars), ScaffoldingRoom.secret(chars), peers, ET_DEFAULT_IP, false)
 }
 
 /** The room that will be used when the tunnel starts. */
@@ -338,7 +339,7 @@ internal fun classifyEasyTierLine(line: String): String? {
 internal fun runEasyTierOnce(context: Context, room: EasyTierRoom, hostPort: Int): Int {
     TunnelState.setStatus(R.string.tunnel_manager_042)
     val code = room.scaffoldingCode
-    val peerList = if (code != null) (room.peers + ScaffoldingRoom.PUBLIC_NODES.filter { it !in room.peers }) else room.peers
+    val peerList = room.peers
     val resolved = mutableListOf<String>()
     var resolveError: Exception? = null
     for (peer in peerList) {

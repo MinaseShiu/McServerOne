@@ -65,6 +65,7 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
     var advanced by remember { mutableStateOf(false) }
     var ip by remember { mutableStateOf(loadEasyTierIp(prefs)) }
     var peers by remember { mutableStateOf(loadEasyTierPeers(prefs)) }
+    var terracottaPeers by remember { mutableStateOf(loadScaffoldingPeers(prefs)) }
     var confirmRegen by remember { mutableStateOf(false) }
     var editRoom by remember { mutableStateOf(false) }
     var editNetwork by remember { mutableStateOf("") }
@@ -182,9 +183,10 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
                     )
                 } else Text(tr(R.string.scaffolding_advanced_note), style = sub, color = muted)
                 OutlinedTextField(
-                    value = peers, onValueChange = { peers = it; saveEasyTierPeers(prefs, it) },
+                    value = if (terracotta) terracottaPeers else peers,
+                    onValueChange = { if (terracotta) { terracottaPeers = it; saveScaffoldingPeers(prefs, it) } else { peers = it; saveEasyTierPeers(prefs, it) } },
                     enabled = !running, label = { Text(tr(R.string.easytier_room_peers)) },
-                    supportingText = { Text(tr(R.string.easytier_room_peers_hint)) },
+                    supportingText = { Text(tr(if (terracotta) R.string.scaffolding_peers_hint else R.string.easytier_room_peers_hint)) },
                     minLines = 2, maxLines = 5, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
                 )
                 if (!terracotta) {
@@ -197,14 +199,20 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
                         androidx.compose.material3.Switch(checked = secure, enabled = !running, onCheckedChange = { secure = it; saveEasyTierSecure(prefs, it) })
                     }
                 }
-                TextButton(onClick = {
-                    val lines = peers.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                    if (ET_COMMUNITY_PEER !in lines) { peers = (lines + ET_COMMUNITY_PEER).joinToString("\n"); saveEasyTierPeers(prefs, peers) }
-                }, enabled = !running) { Text(tr(R.string.easytier_room_add_community), maxLines = 1, softWrap = false) }
-                TextButton(onClick = {
-                    ip = ET_DEFAULT_IP; peers = ET_DEFAULT_PEERS
-                    saveEasyTierIp(prefs, ip); saveEasyTierPeers(prefs, peers)
-                }, enabled = !running) { Text(tr(R.string.easytier_room_reset)) }
+                if (terracotta) {
+                    TextButton(onClick = { terracottaPeers = SCAFFOLDING_DEFAULT_PEERS; saveScaffoldingPeers(prefs, terracottaPeers) }, enabled = !running) {
+                        Text(tr(R.string.scaffolding_peers_reset))
+                    }
+                } else {
+                    TextButton(onClick = {
+                        val lines = peers.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                        if (ET_COMMUNITY_PEER !in lines) { peers = (lines + ET_COMMUNITY_PEER).joinToString("\n"); saveEasyTierPeers(prefs, peers) }
+                    }, enabled = !running) { Text(tr(R.string.easytier_room_add_community), maxLines = 1, softWrap = false) }
+                    TextButton(onClick = {
+                        ip = ET_DEFAULT_IP; peers = ET_DEFAULT_PEERS
+                        saveEasyTierIp(prefs, ip); saveEasyTierPeers(prefs, peers)
+                    }, enabled = !running) { Text(tr(R.string.easytier_room_reset)) }
+                }
                 }
             }
         }

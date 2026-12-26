@@ -235,7 +235,9 @@
     <string name="easytier_mode_terracotta">陶瓦联机</string>
     <string name="easytier_advanced_title">高级设置</string>
     <string name="easytier_advanced_hint">虚拟 IP、节点列表、安全模式</string>
-    <string name="scaffolding_advanced_note">陶瓦房间固定使用虚拟 IP 10.144.144.1，并自动加入陶瓦公共节点；安全模式不可用。</string>
+    <string name="scaffolding_advanced_note">陶瓦房间固定使用虚拟 IP 10.144.144.1，安全模式不可用；节点默认是陶瓦公共节点。</string>
     <string name="scaffolding_howto">1. 先启动服务器，再点“启动联机”。\n2. 把房间码发给朋友。\n3. 朋友在 HMCL、PCL-CE、FCL、ZL2 等支持陶瓦联机的客户端里选择“加入房间”，输入房间码即可。\n房间码相当于房间密码，请只发给想邀请的人。</string>
     <string name="scaffolding_console_hint">朋友在支持陶瓦联机的客户端（HMCL、PCL-CE、FCL、ZL2 等）里输入房间码即可加入。</string>
+    <string name="scaffolding_peers_hint">默认是陶瓦公共节点，玩家的客户端默认连接它们，一般不要修改；每行一个，支持节点列表网址。</string>
+    <string name="scaffolding_peers_reset">恢复陶瓦默认节点</string>
 </resources>
