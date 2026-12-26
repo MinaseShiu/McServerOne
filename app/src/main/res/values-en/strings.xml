@@ -1489,4 +1489,18 @@
     <string name="easytier_secure_hint">Matches the official client\'s \"Secure mode\": if the other side has it on, turn it on here too. Needs an EasyTier client and nodes that support it; turn it off if you cannot connect.</string>
     <string name="easytier_log_secure_unsupported">[MSO] This EasyTier client does not support secure mode; the switch was ignored. Download the client again on the EasyTier page</string>
     <string name="easytier_log_secure_on">[MSO] EasyTier secure mode enabled</string>
+    <string name="scaffolding_host_name">MSO host</string>
+    <string name="scaffolding_err_server">Could not start the Terracotta service: %1$s</string>
+    <string name="scaffolding_log_started">[MSO] Terracotta room %1$s, service port %2$d</string>
+    <string name="easytier_log_http_peers_empty">[MSO] The node list %1$s returned no usable address</string>
+    <string name="scaffolding_create">Create a Terracotta room</string>
+    <string name="scaffolding_enter_code">Enter a Terracotta room code</string>
+    <string name="scaffolding_room_title">Terracotta room code</string>
+    <string name="scaffolding_room_hint">Players enter this code in HMCL, PCL-CE, FCL, ZL2 or any other client that supports Terracotta. Start the server first, then the tunnel.</string>
+    <string name="scaffolding_code_copied">Room code copied</string>
+    <string name="scaffolding_copy_code">Copy room code</string>
+    <string name="scaffolding_players">Players in the room (%1$d)</string>
+    <string name="scaffolding_new_code">Generate a new room code</string>
+    <string name="scaffolding_switch_plain">Use a plain EasyTier room instead</string>
+    <string name="scaffolding_code_invalid">Invalid room code, it should look like U/XXXX-XXXX-XXXX-XXXX</string>
 </resources>

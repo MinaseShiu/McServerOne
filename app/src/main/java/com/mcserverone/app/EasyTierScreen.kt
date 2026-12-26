@@ -43,6 +43,9 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
     var peers by remember { mutableStateOf(loadEasyTierPeers(prefs)) }
     var confirmRegen by remember { mutableStateOf(false) }
     var editRoom by remember { mutableStateOf(false) }
+    val code = room?.scaffoldingCode
+    var codeDialog by remember { mutableStateOf(false) }
+    var codeInput by remember { mutableStateOf("") }
     var editNetwork by remember { mutableStateOf("") }
     var editSecret by remember { mutableStateOf("") }
     fun openEditor() { editNetwork = room?.network.orEmpty(); editSecret = room?.secret.orEmpty(); editRoom = true }
@@ -50,6 +53,10 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
     val sub = MaterialTheme.typography.bodySmall
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
+    fun createTerracotta() {
+        if (createScaffoldingRoom(prefs)) { version++; onChanged() }
+        else AppSnackbar.show(tr(R.string.tunnel_screen_074, tr(R.string.easytier_room_secret)))
+    }
     fun create() {
         if (createEasyTierRoom(prefs)) { version++; onChanged() }
         else AppSnackbar.show(tr(R.string.tunnel_screen_074, tr(R.string.easytier_room_secret)))
@@ -61,7 +68,25 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
             if (room == null) {
                 Text(tr(R.string.easytier_card_noroom), style = sub, color = muted)
                 Button(onClick = { create() }, enabled = !running) { Text(tr(R.string.easytier_room_create)) }
+                OutlinedButton(onClick = { createTerracotta() }, enabled = !running) { Text(tr(R.string.scaffolding_create)) }
+                OutlinedButton(onClick = { codeInput = ""; codeDialog = true }, enabled = !running) { Text(tr(R.string.scaffolding_enter_code)) }
                 OutlinedButton(onClick = { openEditor() }, enabled = !running) { Text(tr(R.string.easytier_room_edit)) }
+            } else if (code != null) {
+                Text(tr(R.string.scaffolding_room_title), style = sub, color = muted)
+                Text(code, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleLarge)
+                Text(tr(R.string.scaffolding_room_hint), style = sub, color = muted)
+                Button(onClick = {
+                    copyToClipboard(context, "terracotta room code", code)
+                    AppSnackbar.show(tr(R.string.scaffolding_code_copied))
+                }) { Text(tr(R.string.scaffolding_copy_code)) }
+                if (running && ScaffoldingState.players.isNotEmpty()) {
+                    Text(tr(R.string.scaffolding_players, ScaffoldingState.players.size), style = sub, color = muted)
+                    Text(ScaffoldingState.players.joinToString("、"), style = sub)
+                }
+                OutlinedButton(onClick = { createTerracotta() }, enabled = !running) { Text(tr(R.string.scaffolding_new_code)) }
+                OutlinedButton(onClick = { codeInput = ""; codeDialog = true }, enabled = !running) { Text(tr(R.string.scaffolding_enter_code)) }
+                OutlinedButton(onClick = { create() }, enabled = !running) { Text(tr(R.string.scaffolding_switch_plain)) }
+                if (running) Text(tr(R.string.easytier_room_running_note), style = sub, color = muted)
             } else {
                 Text(tr(R.string.easytier_room_network), style = sub, color = muted)
                 Text(room.network, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
@@ -81,7 +106,7 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
         }
     }
 
-    Card(Modifier.fillMaxWidth(), colors = card) {
+    if (code == null) Card(Modifier.fillMaxWidth(), colors = card) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = ip, onValueChange = { ip = it.trim(); if (isValidIpv4(ip)) saveEasyTierIp(prefs, ip) },
@@ -150,6 +175,30 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
                 }) { Text(tr(R.string.server_file_tools_185)) }
             },
             dismissButton = { TextButton(onClick = { editRoom = false }) { Text(tr(R.string.mod_screens_066)) } }
+        )
+    }
+
+    if (codeDialog) {
+        val parsed = ScaffoldingRoom.parseChars(codeInput)
+        AlertDialog(
+            onDismissRequest = { codeDialog = false },
+            title = { Text(tr(R.string.scaffolding_enter_code)) },
+            text = {
+                OutlinedTextField(
+                    value = codeInput, onValueChange = { codeInput = it.trim() }, singleLine = true,
+                    label = { Text(tr(R.string.scaffolding_room_title)) }, placeholder = { Text("U/XXXX-XXXX-XXXX-XXXX") },
+                    isError = codeInput.isNotEmpty() && parsed == null,
+                    supportingText = { if (codeInput.isNotEmpty() && parsed == null) Text(tr(R.string.scaffolding_code_invalid)) },
+                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = parsed != null, onClick = {
+                    if (saveScaffoldingRoom(prefs, parsed!!)) { codeDialog = false; version++; onChanged() }
+                    else AppSnackbar.show(tr(R.string.tunnel_screen_074, tr(R.string.easytier_room_secret)))
+                }) { Text(tr(R.string.server_file_tools_185)) }
+            },
+            dismissButton = { TextButton(onClick = { codeDialog = false }) { Text(tr(R.string.mod_screens_066)) } }
         )
     }
 
