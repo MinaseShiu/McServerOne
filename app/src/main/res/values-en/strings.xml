@@ -1512,4 +1512,9 @@
     <string name="scaffolding_console_hint">Friends enter the room code in a client that supports Terracotta (HMCL, PCL-CE, FCL, ZL2 and others) to join.</string>
     <string name="scaffolding_peers_hint">The Terracotta public nodes by default; players\' clients connect through them, so normally leave this alone. One per line, node-list URLs are supported.</string>
     <string name="scaffolding_peers_reset">Restore the Terracotta nodes</string>
+    <string name="ib_import">Import backup</string>
+    <string name="ib_import_new">Import as new</string>
+    <string name="ib_task_import">Importing backup: %1$s</string>
+    <string name="ib_import_done">Imported backup: %1$s. You can restore it from the list below</string>
+    <string name="ib_import_invalid">This is not a MC Server One instance backup (no backup manifest)</string>
 </resources>

@@ -1,9 +1,11 @@
 package com.mcserverone.app
 
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.documentfile.provider.DocumentFile
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -110,6 +112,26 @@ internal fun InstanceBackupTab(
         }
     }
 
+    var importAsNew by remember { mutableStateOf(false) }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val asNew = importAsNew
+        if (uri != null) {
+            val doc = DocumentFile.fromSingleUri(appContext, uri)
+            val fileName = doc?.name ?: "imported.zip"
+            val size = doc?.length() ?: 0L
+            runWorldTask(tr(R.string.ib_task_import, fileName), instanceId) { report ->
+                val r = rootOrThrow()
+                val saved = importInstanceBackup(r, fileName, { appContext.contentResolver.openInputStream(uri) ?: throw IOException(tr(R.string.world_screen_013)) }, size, report) { WorldTaskState.cancelRequested }
+                if (asNew) {
+                    val name = fileName.removeSuffix(".zip").removeSuffix(".ZIP").take(40) + tr(R.string.ib_restore_suffix)
+                    val folder = restoreInstanceBackupAsNew(saved, r.parentFile ?: throw IOException(tr(R.string.server_path_resolver_004)), r.name, name, report) { WorldTaskState.cancelRequested }
+                    Handler(Looper.getMainLooper()).post { onInstanceRestored(folder, name) }
+                    tr(R.string.ib_restored_new, name)
+                } else tr(R.string.ib_import_done, saved.name)
+            }
+        }
+    }
+
     val t = target
     if (confirm != null && t != null) {
         val c = confirm
@@ -183,6 +205,16 @@ internal fun InstanceBackupTab(
                     )
                     if (online) Text(tr(R.string.ib_live_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                     Button(onClick = { startBackup() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.ib_start)) }
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { importAsNew = false; importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                    Text(tr(R.string.ib_import), maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(onClick = { importAsNew = true; importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                    Text(tr(R.string.ib_import_new), maxLines = 1, softWrap = false)
                 }
             }
         }

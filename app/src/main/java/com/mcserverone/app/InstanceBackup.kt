@@ -173,6 +173,51 @@ private fun readManifest(zipFile: File): JSONObject? = runCatching {
     }
 }.getOrNull()
 
+/** 把外部的实例备份 ZIP 复制进本实例的备份目录（校验清单文件），返回保存后的文件。 */
+internal fun importInstanceBackup(
+    serverRoot: File,
+    originalName: String,
+    open: () -> java.io.InputStream,
+    size: Long,
+    report: (Float, String) -> Unit,
+    cancelled: () -> Boolean
+): File {
+    val dir = instanceBackupsDirectory(serverRoot)
+    if (!dir.isDirectory && !dir.mkdirs()) throw IOException(tr(R.string.instance_backup_dir_failed))
+    if (size > 0 && dir.usableSpace < size + 50L * 1024 * 1024) throw IOException(tr(R.string.instance_backup_no_space))
+    val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+    val clean = originalName.substringAfterLast('/').replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").ifBlank { "imported.zip" }
+    var base = if (INSTANCE_BACKUP_NAME.matches(clean)) clean else clean.removeSuffix(".zip").removeSuffix(".ZIP").take(60) + "-$stamp.zip"
+    var out = File(dir, base)
+    var n = 2
+    while (out.exists()) { out = File(dir, base.removeSuffix(".zip") .let { "$it-$n.zip" }.also { n++ }) }
+    val tmp = File(dir, out.name + ".part")
+    try {
+        var done = 0L
+        var last = 0L
+        open().use { input ->
+            FileOutputStream(tmp).use { output ->
+                val buffer = ByteArray(128 * 1024)
+                while (true) {
+                    if (cancelled()) throw CancellationException(tr(R.string.world_download_002))
+                    val r = input.read(buffer)
+                    if (r < 0) break
+                    output.write(buffer, 0, r)
+                    done += r
+                    val now = System.currentTimeMillis()
+                    if (now - last > 200) { last = now; report(if (size > 0) (done.toFloat() / size).coerceIn(0f, 1f) else -1f, formatBytes(done)) }
+                }
+            }
+        }
+        if (readManifest(tmp) == null) throw IOException(tr(R.string.ib_import_invalid))
+        if (!tmp.renameTo(out)) throw IOException(tr(R.string.instance_backup_dir_failed))
+    } catch (e: Exception) {
+        runCatching { tmp.delete() }
+        throw e
+    }
+    return out
+}
+
 /** 还原为一个全新的实例文件夹，返回新文件夹名（同时也是新实例 ID）。 */
 internal fun restoreInstanceBackupAsNew(
     zipFile: File,
