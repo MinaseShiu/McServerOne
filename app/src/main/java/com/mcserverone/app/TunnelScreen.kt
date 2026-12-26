@@ -360,7 +360,10 @@ internal fun TunnelScreen(
             Banners()
             Console()
             Text(tr(R.string.tunnel_screen_038), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // The chosen provider moves to the front of this row, so bring the row back to the start (otherwise it stays scrolled past it).
+            val providerRowScroll = rememberScrollState()
+            LaunchedEffect(providerId) { providerRowScroll.animateScrollTo(0) }
+            Row(Modifier.fillMaxWidth().horizontalScroll(providerRowScroll), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 (TunnelProviders.all.map { it.id to it.displayName } + (EASYTIER_ID to "EasyTier")).sortedBy { if (it.first == providerId) 0 else 1 }.forEach { (pid, pname) ->
                     val current = pid == providerId
                     Card(
