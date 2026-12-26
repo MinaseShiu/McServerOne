@@ -101,6 +101,8 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
                 }) { Text(tr(R.string.easytier_copy_invite)) }
                 OutlinedButton(onClick = { openEditor() }, enabled = !running) { Text(tr(R.string.easytier_room_edit)) }
                 OutlinedButton(onClick = { confirmRegen = true }, enabled = !running) { Text(tr(R.string.easytier_room_regen)) }
+                OutlinedButton(onClick = { createTerracotta() }, enabled = !running) { Text(tr(R.string.scaffolding_create)) }
+                OutlinedButton(onClick = { codeInput = ""; codeDialog = true }, enabled = !running) { Text(tr(R.string.scaffolding_enter_code)) }
                 if (running) Text(tr(R.string.easytier_room_running_note), style = sub, color = muted)
             }
         }
