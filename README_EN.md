@@ -6,6 +6,8 @@
 
 > **Project status: In active development.** The information below describes the current code. A successful CI build does not mean the app has been tested on every device; some features still need more real-device testing.
 
+💬 **Community:** QQ group 1095107301 (usage help, feedback and testing; mostly Chinese). Bug reports and feature requests are also welcome as [Issues](https://github.com/MinaseShiu/McServerOne/issues).
+
 ## Features
 
 - **Multiple instances:** Each instance stores its files and configuration separately. There is no fixed instance limit; the practical limit depends on storage and device performance.
@@ -22,7 +24,7 @@
 - **Languages:** Follow system language, Simplified Chinese, or English. The main interface is being localized progressively; some pages and messages may still be untranslated.
 - **Other:** Light and dark themes, an overlay window to help keep the app alive, and a hidden local Shell (open it by completing the gear animation in the Settings navigation bar five times; no root access, limited to the app's own permissions).
 
-> World backups protect only world saves. Full-instance backups preserve instance files and configuration for migration or restoration. Periodic world backups while the server is running ask the server to save the world first, which may cause a brief pause.
+> World backups protect only world saves. Full-instance backups preserve instance files and configuration for migration or restoration. Periodic world backups while the server is running ask the server to save the world first, which may cause a brief pause. Both kinds of backups are stored in the `world-backups` / `instance-backups` folders of the storage location (inside `MSO/` in MSO mode), so deleting an instance does not delete them. Instance backups can be imported (on the backup page, or with the Import instance backup button at the top right of the instance list, which creates a new instance).
 
 ## Tunneling
 
