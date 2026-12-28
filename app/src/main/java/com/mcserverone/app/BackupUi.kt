@@ -4,6 +4,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -37,25 +44,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** “世界备份 / 实例备份”分段切换。 */
+/** “世界备份 / 实例备份”分段切换（与服务器设置里的难度控件同款：滑动高亮 + 文字渐变）。 */
 @Composable
 internal fun BackupKindSwitch(selected: Int, labels: List<String>, onSelect: (Int) -> Unit) {
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+        val segment = maxWidth / labels.size
+        val offsetX by animateDpAsState(segment * selected.coerceIn(0, labels.lastIndex), tween(220), label = "backup-kind-offset")
+        Box(Modifier.offset(x = offsetX).width(segment).height(40.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary))
+        Row(Modifier.fillMaxWidth()) {
             labels.forEachIndexed { i, label ->
                 val on = i == selected
+                val textColor by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, tween(220), label = "backup-kind-text")
                 Box(
-                    Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
-                        .background(if (on) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent)
-                        .clickable { onSelect(i) }.padding(vertical = 9.dp),
+                    Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp)).clickable { onSelect(i) },
                     contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        label, maxLines = 1, softWrap = false,
-                        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                ) { Text(label, color = textColor, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false) }
             }
         }
     }
