@@ -304,13 +304,30 @@ internal fun WorldManagerScreen(
         )
     }
 
+    var backupKind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val doc = androidx.documentfile.provider.DocumentFile.fromSingleUri(appContext, uri)
+            val fileName = doc?.name ?: "imported.zip"
+            val size = doc?.length() ?: 0L
+            runWorldTask(tr(R.string.ib_task_import, fileName), instanceId) { report ->
+                val saved = importInstanceBackup(
+                    backupsDirectory(rootOrThrow()), fileName,
+                    { appContext.contentResolver.openInputStream(uri) ?: throw IOException(tr(R.string.world_screen_013)) },
+                    size, report, tr(R.string.world_backup_import_invalid), { isWorldBackupZip(it) }
+                ) { WorldTaskState.cancelRequested }
+                tr(R.string.ib_import_done, saved.name)
+            }
+        }
+    }
+
     Column(
         Modifier.fillMaxSize().pointerInput(Unit) {
             var total = 0f
             detectHorizontalDragGestures(
                 onDragStart = { total = 0f },
                 onDragCancel = { total = 0f },
-                onDragEnd = { if (total < -120f) tab = minOf(tab + 1, 2) else if (total > 120f) tab = maxOf(tab - 1, 0) }
+                onDragEnd = { if (total < -120f) tab = minOf(tab + 1, 1) else if (total > 120f) tab = maxOf(tab - 1, 0) }
             ) { _, amount -> total += amount }
         },
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -324,8 +341,7 @@ internal fun WorldManagerScreen(
 
         androidx.compose.material3.ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
             Tab(selected = tab == 0, onClick = { tab = 0; selectedBackups.clear() }, text = { Text(tr(R.string.world_screen_036, worlds.size)) })
-            Tab(selected = tab == 1, onClick = { tab = 1; selectedBackups.clear() }, text = { Text(tr(R.string.tab_world_backups, backups.size), maxLines = 1, softWrap = false) })
-            Tab(selected = tab == 2, onClick = { tab = 2; selectedBackups.clear() }, text = { Text(tr(R.string.tab_instance_backups, instanceBackups.size), maxLines = 1, softWrap = false) })
+            Tab(selected = tab == 1, onClick = { tab = 1; selectedBackups.clear() }, text = { Text(tr(R.string.tab_backups, backups.size + instanceBackups.size), maxLines = 1, softWrap = false) })
         }
 
         if (loading) {
@@ -398,8 +414,10 @@ internal fun WorldManagerScreen(
                     }
                 }
             }
-        } else if (currentTab == 1) {
-            Column(Modifier.fillMaxSize()) {
+        } else {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            BackupKindSwitch(backupKind, listOf(tr(R.string.backup_kind_world, backups.size), tr(R.string.backup_kind_instance, instanceBackups.size))) { backupKind = it; selectedBackups.clear() }
+            if (backupKind == 0) Column(Modifier.weight(1f).fillMaxWidth()) {
             androidx.compose.animation.AnimatedVisibility(visible = selectedBackups.isNotEmpty()) {
                 Column {
                     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -422,42 +440,42 @@ internal fun WorldManagerScreen(
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { AutoBackupCard(instanceId) }
+                item {
+                    BackupCountRow(backups.size, backups.sumOf { it.size }, !busy) {
+                        importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed"))
+                    }
+                }
                 if (backups.isEmpty()) item {
                     Text(tr(R.string.world_screen_051), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 items(backups, key = { it.name }) { b ->
                     val picked = b.name in selectedBackups
                     val inSelect = selectedBackups.isNotEmpty()
-                    Card(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).combinedClickable(
-                            onClick = { if (inSelect) { if (picked) selectedBackups.remove(b.name) else selectedBackups.add(b.name) } },
-                            onLongClick = { if (!busy && !picked) selectedBackups.add(b.name) }
-                        ),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = if (picked)
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surfaceContainerLow)
-                            else MaterialTheme.colorScheme.surfaceContainerLow)
-                    ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(b.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                            Text(
-                                formatDateTime(b.modified) + " · " + formatBytes(b.size) +
-                                    when (b.kind) { "auto" -> tr(R.string.world_screen_052); "prerestore" -> tr(R.string.world_screen_053); else -> "" },
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (!inSelect) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                Button(onClick = { targetBackup = b; confirm = WorldConfirm.RESTORE }, enabled = !busy && !locked, modifier = Modifier.weight(1f)) { Text(tr(R.string.simple_server_settings_046)) }
-                                OutlinedButton(onClick = { pendingExportBackup = b; exportBackupLauncher.launch(b.name) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(tr(R.string.world_screen_050)) }
-                                OutlinedButton(onClick = { targetBackup = b; confirm = WorldConfirm.DELETE_BACKUP }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                                    Text(tr(R.string.mod_screens_054), color = if (!busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
-                                }
-                            }
-                        }
+                    BackupItemCard(
+                        title = b.worldName ?: b.name,
+                        core = b.core,
+                        size = b.size,
+                        meta = formatDateTime(b.modified) +
+                            when (b.kind) { "auto" -> tr(R.string.world_screen_052); "prerestore" -> tr(R.string.world_screen_053); else -> "" },
+                        selected = picked,
+                        onClick = { if (inSelect) { if (picked) selectedBackups.remove(b.name) else selectedBackups.add(b.name) } },
+                        onLongClick = { if (!busy && !picked) selectedBackups.add(b.name) },
+                        showMenu = !inSelect
+                    ) { close ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(tr(R.string.simple_server_settings_046)) }, enabled = !busy && !locked,
+                            onClick = { close(); targetBackup = b; confirm = WorldConfirm.RESTORE })
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(tr(R.string.world_screen_050)) }, enabled = !busy,
+                            onClick = { close(); pendingExportBackup = b; exportBackupLauncher.launch(b.name) })
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(tr(R.string.mod_screens_054), color = MaterialTheme.colorScheme.error) }, enabled = !busy,
+                            onClick = { close(); targetBackup = b; confirm = WorldConfirm.DELETE_BACKUP })
                     }
                 }
             }
             }
-        } else {
-            InstanceBackupTab(
+            else Box(Modifier.weight(1f).fillMaxWidth()) { InstanceBackupTab(
                 instanceId = instanceId,
                 backups = instanceBackups,
                 busy = busy,
@@ -465,7 +483,8 @@ internal fun WorldManagerScreen(
                 online = online,
                 rootOrThrow = { rootOrThrow() },
                 onInstanceRestored = onInstanceRestored
-            )
+            ) }
+            }
         }
           }
         }

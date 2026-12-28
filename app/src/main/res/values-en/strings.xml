@@ -746,7 +746,7 @@
     <string name="world_screen_001">Failed to read worlds</string>
     <string name="world_screen_002">Back up %1$s</string>
     <string name="world_screen_003">Asking the server to save the world…</string>
-    <string name="world_screen_004">Backed up: backups/%1$s</string>
+    <string name="world_screen_004">Backed up: %1$s</string>
     <string name="world_screen_005">A task is already in progress</string>
     <string name="world_screen_006">Export %1$s</string>
     <string name="world_screen_007">Cannot write to the target file</string>
@@ -793,7 +793,7 @@
     <string name="world_screen_048">Switch failed: %1$s</string>
     <string name="world_screen_049">Back up</string>
     <string name="world_screen_050">Export</string>
-    <string name="world_screen_051">No backups yet. Tap Back up under \"World\"; backups are saved in the instance\'s backups folder.</string>
+    <string name="world_screen_051">No backups yet. Tap Back up under \"World\"; backups are saved in the world-backups folder of your storage location, and deleting an instance does not delete them.</string>
     <string name="world_screen_052">" · auto backup"</string>
     <string name="world_screen_053">" · pre-restore backup"</string>
     <string name="world_screen_054">Auto backup</string>
@@ -1518,4 +1518,9 @@
     <string name="ib_import_invalid">This is not a MC Server One instance backup (no backup manifest)</string>
     <string name="ib_import_instance">Import instance backup</string>
     <string name="ib_import_instance_name">%1$s (imported)</string>
+    <string name="tab_backups">Backups %1$d</string>
+    <string name="backup_kind_world">World backups %1$d</string>
+    <string name="backup_kind_instance">Instance backups %1$d</string>
+    <string name="backup_count_row">%1$d backups · %2$s</string>
+    <string name="world_backup_import_invalid">This is not a world backup ZIP (no level.dat inside)</string>
 </resources>

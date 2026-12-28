@@ -21,7 +21,7 @@ import java.util.zip.ZipOutputStream
  */
 internal data class InstanceBackupOptions(val includeCore: Boolean = false, val includeLogs: Boolean = false)
 
-internal data class InstanceBackupInfo(val name: String, val size: Long, val modified: Long, val kind: String)
+internal data class InstanceBackupInfo(val name: String, val size: Long, val modified: Long, val kind: String, val core: String? = null)
 
 private const val MANIFEST = ".mcserverone-instance-backup.json"
 private val CORE_DIRS = setOf("libraries", "versions", ".fabric", ".paper-remapped")
@@ -31,10 +31,13 @@ private val INSTANCE_BACKUP_NAME = Regex("^(.*?)(?:@([^@]+?))?(?:-(predelete|pre
 internal fun instanceBackupsDirectory(serverRoot: File): File =
     File(serverRoot.parentFile?.parentFile ?: serverRoot.parentFile ?: serverRoot, "instance-backups/${serverRoot.name}")
 
+internal fun instanceBackupTitle(fileName: String): String =
+    INSTANCE_BACKUP_NAME.matchEntire(fileName)?.groupValues?.get(1)?.ifEmpty { null } ?: fileName.removeSuffix(".zip")
+
 internal fun listInstanceBackups(serverRoot: File): List<InstanceBackupInfo> =
     instanceBackupsDirectory(serverRoot).listFiles { f -> f.isFile && f.name.endsWith(".zip", true) }.orEmpty().map {
         val m = INSTANCE_BACKUP_NAME.matchEntire(it.name)
-        InstanceBackupInfo(it.name, it.length(), it.lastModified(), m?.groupValues?.get(3)?.ifEmpty { null } ?: "manual")
+        InstanceBackupInfo(it.name, it.length(), it.lastModified(), m?.groupValues?.get(3)?.ifEmpty { null } ?: "manual", m?.groupValues?.get(2)?.ifEmpty { null }?.replace('-', ' '))
     }.sortedByDescending { it.modified }
 
 private fun isCorePath(first: String, isFile: Boolean) =
@@ -181,6 +184,8 @@ internal fun importInstanceBackup(
     open: () -> java.io.InputStream,
     size: Long,
     report: (Float, String) -> Unit,
+    invalidMessage: String = tr(R.string.ib_import_invalid),
+    validate: (File) -> Boolean = { readManifest(it) != null },
     cancelled: () -> Boolean
 ): File {
     if (!dir.isDirectory && !dir.mkdirs()) throw IOException(tr(R.string.instance_backup_dir_failed))
@@ -209,7 +214,7 @@ internal fun importInstanceBackup(
                 }
             }
         }
-        if (readManifest(tmp) == null) throw IOException(tr(R.string.ib_import_invalid))
+        if (!validate(tmp)) throw IOException(invalidMessage)
         if (!tmp.renameTo(out)) throw IOException(tr(R.string.instance_backup_dir_failed))
     } catch (e: Exception) {
         runCatching { tmp.delete() }

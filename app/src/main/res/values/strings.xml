@@ -500,7 +500,7 @@
     <string name="server_runtime_service_003">[MC Server One] 定时自动备份世界…</string>
     <string name="server_runtime_service_004">[MC Server One] 还没有世界，跳过备份</string>
     <string name="server_runtime_service_005">[MC Server One] 世界自上次备份后没有变化，跳过</string>
-    <string name="server_runtime_service_006">[MC Server One] 已备份：backups/%1$s</string>
+    <string name="server_runtime_service_006">[MC Server One] 已备份：%1$s</string>
     <string name="server_runtime_service_007">[MC Server One] 自动备份失败：%1$s</string>
     <string name="server_runtime_service_008">正在准备 Minecraft 服务器</string>
     <string name="server_runtime_service_009">[MC Server One] 上一次启动或关闭流程尚未结束，请稍后再启动。</string>
@@ -769,7 +769,7 @@
     <string name="world_screen_001">读取世界失败</string>
     <string name="world_screen_002">备份 %1$s</string>
     <string name="world_screen_003">正在让服务器保存世界…</string>
-    <string name="world_screen_004">已备份：backups/%1$s</string>
+    <string name="world_screen_004">已备份：%1$s</string>
     <string name="world_screen_005">已有任务正在进行</string>
     <string name="world_screen_006">导出 %1$s</string>
     <string name="world_screen_007">无法写入目标文件</string>
@@ -816,7 +816,7 @@
     <string name="world_screen_048">切换失败：%1$s</string>
     <string name="world_screen_049">备份</string>
     <string name="world_screen_050">导出</string>
-    <string name="world_screen_051">还没有备份。在“世界”里点备份即可，备份文件保存在实例目录的 backups 文件夹。</string>
+    <string name="world_screen_051">还没有备份。在“世界”里点备份即可，备份文件保存在存储位置下的 world-backups 文件夹，删除实例不会删掉它们。</string>
     <string name="world_screen_052">" · 自动备份"</string>
     <string name="world_screen_053">" · 还原前备份"</string>
     <string name="world_screen_054">自动备份</string>

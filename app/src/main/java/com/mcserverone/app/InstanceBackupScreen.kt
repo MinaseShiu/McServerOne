@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -202,41 +203,29 @@ tr(R.string.ib_import_done, saved.name)
             }
         }
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(tr(R.string.ib_import), maxLines = 1, softWrap = false)
-                }
+            BackupCountRow(backups.size, backups.sumOf { it.size }, !busy) {
+                importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed"))
             }
         }
         if (backups.isEmpty()) item {
             Text(tr(R.string.ib_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         items(backups, key = { it.name }) { b ->
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(b.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                    Text(
-                        formatDateTime(b.modified) + " · " + formatBytes(b.size) +
-                            when (b.kind) { "predelete" -> tr(R.string.ib_kind_predelete); "prerestore" -> tr(R.string.ib_kind_prerestore); else -> "" },
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = { target = b; confirm = IbConfirm.RESTORE_NEW }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                            Text(tr(R.string.ib_restore_new), maxLines = 1)
-                        }
-                        OutlinedButton(onClick = { target = b; confirm = IbConfirm.RESTORE_OVERWRITE }, enabled = !busy && !locked, modifier = Modifier.weight(1f)) {
-                            Text(tr(R.string.ib_restore_overwrite), maxLines = 1)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { pendingExport = b; exportLauncher.launch(b.name) }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                            Text(tr(R.string.world_screen_050), maxLines = 1)
-                        }
-                        OutlinedButton(onClick = { target = b; confirm = IbConfirm.DELETE }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                            Text(tr(R.string.mod_screens_054), color = if (!busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
-                        }
-                    }
-                }
+            BackupItemCard(
+                title = instanceBackupTitle(b.name),
+                core = b.core,
+                size = b.size,
+                meta = formatDateTime(b.modified) +
+                    when (b.kind) { "predelete" -> tr(R.string.ib_kind_predelete); "prerestore" -> tr(R.string.ib_kind_prerestore); else -> "" }
+            ) { close ->
+                DropdownMenuItem(text = { Text(tr(R.string.ib_restore_new)) }, enabled = !busy,
+                    onClick = { close(); target = b; confirm = IbConfirm.RESTORE_NEW })
+                DropdownMenuItem(text = { Text(tr(R.string.ib_restore_overwrite)) }, enabled = !busy && !locked,
+                    onClick = { close(); target = b; confirm = IbConfirm.RESTORE_OVERWRITE })
+                DropdownMenuItem(text = { Text(tr(R.string.world_screen_050)) }, enabled = !busy,
+                    onClick = { close(); pendingExport = b; exportLauncher.launch(b.name) })
+                DropdownMenuItem(text = { Text(tr(R.string.mod_screens_054), color = MaterialTheme.colorScheme.error) }, enabled = !busy,
+                    onClick = { close(); target = b; confirm = IbConfirm.DELETE })
             }
         }
     }

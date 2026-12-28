@@ -45,7 +45,7 @@ internal data class WorldInfo(
 }
 
 /** kind: "manual", "auto" or "prerestore". */
-internal data class BackupInfo(val name: String, val size: Long, val modified: Long, val worldName: String?, val kind: String)
+internal data class BackupInfo(val name: String, val size: Long, val modified: Long, val worldName: String?, val kind: String, val core: String? = null)
 
 internal object Nbt {
     fun readRoot(input: InputStream): Map<String, Any?> {
@@ -190,7 +190,7 @@ internal fun listBackups(root: File): List<BackupInfo> {
     val files = backupsDirectory(root).listFiles { f -> f.isFile && f.name.endsWith(".zip", true) }.orEmpty()
     return files.map {
         val m = BACKUP_NAME.matchEntire(it.name)
-        BackupInfo(it.name, it.length(), it.lastModified(), m?.groupValues?.get(1), m?.groupValues?.get(3)?.ifEmpty { null } ?: "manual")
+        BackupInfo(it.name, it.length(), it.lastModified(), m?.groupValues?.get(1), m?.groupValues?.get(3)?.ifEmpty { null } ?: "manual", m?.groupValues?.get(2)?.ifEmpty { null }?.replace('-', ' '))
     }.sortedByDescending { it.modified }
 }
 
@@ -529,3 +529,8 @@ internal fun runAutoBackup(root: File, keep: Int, report: (Float, String) -> Uni
         .forEach { runCatching { File(backupsDirectory(root), it.name).delete() } }
     return name
 }
+
+/** 世界备份压缩包里必须有 level.dat。 */
+internal fun isWorldBackupZip(file: File): Boolean = runCatching {
+    java.util.zip.ZipFile(file).use { z -> z.entries().asSequence().any { it.name.endsWith("level.dat") } }
+}.getOrDefault(false)

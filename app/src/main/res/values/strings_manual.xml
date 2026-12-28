@@ -246,4 +246,9 @@
     <string name="ib_import_invalid">这不是 MC Server One 的实例备份文件（缺少备份清单）</string>
     <string name="ib_import_instance">导入实例备份</string>
     <string name="ib_import_instance_name">%1$s（导入）</string>
+    <string name="tab_backups">备份 %1$d</string>
+    <string name="backup_kind_world">世界备份 %1$d</string>
+    <string name="backup_kind_instance">实例备份 %1$d</string>
+    <string name="backup_count_row">%1$d 个备份 · %2$s</string>
+    <string name="world_backup_import_invalid">这不是世界备份压缩包（里面没有 level.dat）</string>
 </resources>
