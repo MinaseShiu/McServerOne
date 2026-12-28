@@ -510,7 +510,7 @@ private fun AutoBackupCard(instanceId: String) {
     }
 }
 
-/** “设置”标签：自动备份的各项选项 + 备份存放位置。 */
+/** “设置”标签：自动备份的各项选项。 */
 @Composable
 private fun BackupSettingsTab(instanceId: String, rootOrThrow: () -> File) {
     val context = LocalContext.current
@@ -518,13 +518,6 @@ private fun BackupSettingsTab(instanceId: String, rootOrThrow: () -> File) {
     var settings by remember { mutableStateOf(autoBackupSettings(prefs, instanceId)) }
     fun refresh() { settings = autoBackupSettings(prefs, instanceId) }
     val on = settings.enabled
-    var worldPath by remember { mutableStateOf<String?>(null) }
-    var instancePath by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(instanceId) {
-        withContext(Dispatchers.IO) {
-            runCatching { val r = rootOrThrow(); worldPath = backupsDirectory(r).absolutePath; instancePath = instanceBackupsDirectory(r).absolutePath }
-        }
-    }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -543,29 +536,6 @@ private fun BackupSettingsTab(instanceId: String, rootOrThrow: () -> File) {
                         prefs.edit().putInt("world_auto_keep_$instanceId", it).apply(); refresh()
                     }
                     Text(tr(R.string.world_screen_065), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        item {
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr(R.string.backup_location_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(tr(R.string.backup_location_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    listOf(tr(R.string.backup_location_world) to worldPath, tr(R.string.backup_location_instance) to instancePath).forEach { (label, path) ->
-                        if (path != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(label, fontWeight = FontWeight.SemiBold)
-                                    Text(path, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                TextButton(onClick = {
-                                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("path", path))
-                                    AppSnackbar.show(tr(R.string.backup_location_copied))
-                                }) { Text(tr(R.string.backup_location_copy)) }
-                            }
-                        }
-                    }
                 }
             }
         }

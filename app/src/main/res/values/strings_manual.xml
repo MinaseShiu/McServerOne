@@ -253,10 +253,4 @@
     <string name="world_backup_import_invalid">这不是世界备份压缩包（里面没有 level.dat）</string>
     <string name="tab_backup_settings">设置</string>
     <string name="backup_settings_off_note">未开启自动备份。请先在“备份”页打开自动备份开关，以下选项才会生效。</string>
-    <string name="backup_location_title">备份存放位置</string>
-    <string name="backup_location_note">备份保存在实例目录之外，删除实例不会删掉它们。</string>
-    <string name="backup_location_world">世界备份</string>
-    <string name="backup_location_instance">实例备份</string>
-    <string name="backup_location_copy">复制路径</string>
-    <string name="backup_location_copied">已复制路径</string>
 </resources>

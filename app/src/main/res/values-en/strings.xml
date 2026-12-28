@@ -1525,10 +1525,4 @@
     <string name="world_backup_import_invalid">This is not a world backup ZIP (no level.dat inside)</string>
     <string name="tab_backup_settings">Settings</string>
     <string name="backup_settings_off_note">Auto backup is off. Turn it on from the Backups tab first; the options below only apply once it is on.</string>
-    <string name="backup_location_title">Backup location</string>
-    <string name="backup_location_note">Backups are stored outside the instance folder, so deleting an instance does not delete them.</string>
-    <string name="backup_location_world">World backups</string>
-    <string name="backup_location_instance">Instance backups</string>
-    <string name="backup_location_copy">Copy path</string>
-    <string name="backup_location_copied">Path copied</string>
 </resources>

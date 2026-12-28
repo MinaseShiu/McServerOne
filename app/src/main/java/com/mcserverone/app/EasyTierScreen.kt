@@ -291,23 +291,23 @@ internal fun EasyTierRoomContent(prefs: SharedPreferences, serverPort: Int?, run
 /** Two-way switch with a sliding highlight, used to pick between a plain EasyTier room and a Terracotta room. */
 @Composable
 private fun RoomTypeSwitch(terracotta: Boolean, enabled: Boolean, onSelect: (Boolean) -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
-    val progress by animateFloatAsState(if (terracotta) 1f else 0f, tween(280), label = "roomSwitch")
+    val shape = RoundedCornerShape(12.dp)
+    val offsetFraction by animateFloatAsState(if (terracotta) 1f else 0f, tween(220), label = "roomSwitch")
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(44.dp).alpha(if (enabled) 1f else 0.6f).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.6f).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
     ) {
         val half = maxWidth / 2
-        Box(Modifier.offset(x = half * progress).width(half).fillMaxHeight().padding(3.dp).clip(shape).background(MaterialTheme.colorScheme.primary))
-        Row(Modifier.fillMaxSize()) {
+        Box(Modifier.offset(x = half * offsetFraction).width(half).height(40.dp).clip(shape).background(MaterialTheme.colorScheme.primary))
+        Row(Modifier.fillMaxWidth()) {
             listOf(false, true).forEach { target ->
                 val color by animateColorAsState(
-                    if (terracotta == target) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    tween(280), label = "roomSwitchText"
+                    if (terracotta == target) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    tween(220), label = "roomSwitchText"
                 )
-                Box(Modifier.weight(1f).fillMaxHeight().clickable(enabled = enabled) { onSelect(target) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f).height(40.dp).clip(shape).clickable(enabled = enabled) { onSelect(target) }, contentAlignment = Alignment.Center) {
                     Text(
                         tr(if (target) R.string.easytier_mode_terracotta else R.string.easytier_mode_plain),
-                        color = color, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false
+                        color = color, fontWeight = if (terracotta == target) FontWeight.Bold else FontWeight.Normal, maxLines = 1, softWrap = false
                     )
                 }
             }
