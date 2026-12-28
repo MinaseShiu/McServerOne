@@ -327,7 +327,7 @@ internal fun WorldManagerScreen(
             detectHorizontalDragGestures(
                 onDragStart = { total = 0f },
                 onDragCancel = { total = 0f },
-                onDragEnd = { if (total < -120f) tab = minOf(tab + 1, 1) else if (total > 120f) tab = maxOf(tab - 1, 0) }
+                onDragEnd = { if (total < -120f) tab = minOf(tab + 1, 2) else if (total > 120f) tab = maxOf(tab - 1, 0) }
             ) { _, amount -> total += amount }
         },
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -342,6 +342,7 @@ internal fun WorldManagerScreen(
         androidx.compose.material3.ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
             Tab(selected = tab == 0, onClick = { tab = 0; selectedBackups.clear() }, text = { Text(tr(R.string.world_screen_036, worlds.size)) })
             Tab(selected = tab == 1, onClick = { tab = 1; selectedBackups.clear() }, text = { Text(tr(R.string.tab_backups, backups.size + instanceBackups.size), maxLines = 1, softWrap = false) })
+            Tab(selected = tab == 2, onClick = { tab = 2; selectedBackups.clear() }, text = { Text(tr(R.string.tab_backup_settings), maxLines = 1, softWrap = false) })
         }
 
         if (loading) {
@@ -414,7 +415,7 @@ internal fun WorldManagerScreen(
                     }
                 }
             }
-        } else {
+        } else if (currentTab == 1) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             BackupKindSwitch(backupKind, listOf(tr(R.string.backup_kind_world, backups.size), tr(R.string.backup_kind_instance, instanceBackups.size))) { backupKind = it; selectedBackups.clear() }
             if (backupKind == 0) Column(Modifier.weight(1f).fillMaxWidth()) {
@@ -485,6 +486,8 @@ internal fun WorldManagerScreen(
                 onInstanceRestored = onInstanceRestored
             ) }
             }
+        } else {
+            BackupSettingsTab(instanceId) { rootOrThrow() }
         }
           }
         }
@@ -496,65 +499,93 @@ private fun AutoBackupCard(instanceId: String) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
     var settings by remember { mutableStateOf(autoBackupSettings(prefs, instanceId)) }
-    var expanded by remember { mutableStateOf(false) }
-    fun refresh() { settings = autoBackupSettings(prefs, instanceId) }
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr(R.string.world_screen_054), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(tr(R.string.world_screen_055), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                androidx.compose.material3.Switch(checked = settings.enabled, onCheckedChange = { prefs.edit().putBoolean("world_auto_enabled_$instanceId", it).apply(); refresh() })
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(tr(R.string.world_screen_054), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(tr(R.string.world_screen_055), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            androidx.compose.animation.AnimatedVisibility(visible = settings.enabled) {
-              Column {
-                Row(
-                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { expanded = !expanded }.padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(tr(R.string.world_screen_056), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    androidx.compose.material3.Icon(
-                        Icons.Filled.KeyboardArrowDown, contentDescription = null,
-                        modifier = Modifier.graphicsLayer { rotationZ = if (expanded) 180f else 0f }
-                    )
-                }
-                androidx.compose.animation.AnimatedVisibility(visible = expanded) {
-                Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AutoToggle(tr(R.string.world_screen_057), settings.onStart) { prefs.edit().putBoolean("world_auto_on_start_$instanceId", it).apply(); refresh() }
-                    AutoToggle(tr(R.string.world_screen_058), settings.onStop) { prefs.edit().putBoolean("world_auto_on_stop_$instanceId", it).apply(); refresh() }
+            androidx.compose.material3.Switch(checked = settings.enabled, onCheckedChange = { prefs.edit().putBoolean("world_auto_enabled_$instanceId", it).apply(); settings = autoBackupSettings(prefs, instanceId) })
+        }
+    }
+}
+
+/** “设置”标签：自动备份的各项选项 + 备份存放位置。 */
+@Composable
+private fun BackupSettingsTab(instanceId: String, rootOrThrow: () -> File) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
+    var settings by remember { mutableStateOf(autoBackupSettings(prefs, instanceId)) }
+    fun refresh() { settings = autoBackupSettings(prefs, instanceId) }
+    val on = settings.enabled
+    var worldPath by remember { mutableStateOf<String?>(null) }
+    var instancePath by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(instanceId) {
+        withContext(Dispatchers.IO) {
+            runCatching { val r = rootOrThrow(); worldPath = backupsDirectory(r).absolutePath; instancePath = instanceBackupsDirectory(r).absolutePath }
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(tr(R.string.world_screen_056), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    if (!on) Text(tr(R.string.backup_settings_off_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    AutoToggle(tr(R.string.world_screen_057), settings.onStart, on) { prefs.edit().putBoolean("world_auto_on_start_$instanceId", it).apply(); refresh() }
+                    AutoToggle(tr(R.string.world_screen_058), settings.onStop, on) { prefs.edit().putBoolean("world_auto_on_stop_$instanceId", it).apply(); refresh() }
                     Text(tr(R.string.world_screen_059), fontWeight = FontWeight.SemiBold)
                     ChoiceRow(
                         listOf(0 to tr(R.string.tunnel_screen_079), 30 to tr(R.string.world_screen_060), 60 to tr(R.string.world_screen_061), 180 to tr(R.string.world_screen_062), 360 to tr(R.string.world_screen_063)),
-                        settings.intervalMinutes
+                        settings.intervalMinutes, on
                     ) { prefs.edit().putInt("world_auto_interval_$instanceId", it).apply(); refresh() }
                     Text(tr(R.string.world_screen_064), fontWeight = FontWeight.SemiBold)
-                    ChoiceRow(listOf(3 to "3", 5 to "5", 10 to "10", 20 to "20"), settings.keep) {
+                    ChoiceRow(listOf(3 to "3", 5 to "5", 10 to "10", 20 to "20"), settings.keep, on) {
                         prefs.edit().putInt("world_auto_keep_$instanceId", it).apply(); refresh()
                     }
                     Text(tr(R.string.world_screen_065), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+        item {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr(R.string.backup_location_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(tr(R.string.backup_location_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    listOf(tr(R.string.backup_location_world) to worldPath, tr(R.string.backup_location_instance) to instancePath).forEach { (label, path) ->
+                        if (path != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(label, fontWeight = FontWeight.SemiBold)
+                                    Text(path, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = {
+                                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("path", path))
+                                    AppSnackbar.show(tr(R.string.backup_location_copied))
+                                }) { Text(tr(R.string.backup_location_copy)) }
+                            }
+                        }
+                    }
                 }
-              }
+            }
         }
     }
 }
 
 @Composable
-private fun AutoToggle(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun AutoToggle(title: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-        androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
+        androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun ChoiceRow(options: List<Pair<Int, String>>, selected: Int, onSelect: (Int) -> Unit) {
+private fun ChoiceRow(options: List<Pair<Int, String>>, selected: Int, enabled: Boolean = true, onSelect: (Int) -> Unit) {
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { (value, label) ->
-            androidx.compose.material3.FilterChip(selected = selected == value, onClick = { onSelect(value) }, label = { Text(label) })
+            androidx.compose.material3.FilterChip(selected = selected == value, onClick = { onSelect(value) }, enabled = enabled, label = { Text(label) })
         }
     }
 }
