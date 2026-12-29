@@ -133,6 +133,13 @@ internal fun ModManagerScreen(
     var categorySheet by remember { mutableStateOf(false) }
     var categories by remember { mutableStateOf<List<ModCategory>>(emptyList()) }
     var installedRevision by remember { mutableStateOf(0) }
+    var installedCount by remember { mutableStateOf(0) }
+    LaunchedEffect(treeUri, folderName, installedRevision) {
+        val dir = runCatching { withContext(Dispatchers.IO) { resolveServerDirectory(context, treeUri ?: return@withContext null, folderName) } }.getOrNull() ?: return@LaunchedEffect
+        installedCount = withContext(Dispatchers.IO) {
+            File(dir, "mods").listFiles { f -> f.isFile && (f.name.endsWith(".jar", true) || f.name.endsWith(".jar$DISABLED_SUFFIX", true)) }?.size ?: 0
+        }
+    }
 
     LaunchedEffect(treeUri, folderName) {
         try {
@@ -191,23 +198,14 @@ internal fun ModManagerScreen(
         Modifier.fillMaxSize().onGloballyPositioned { pageBottomPx = it.boundsInWindow().bottom },
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(tr(R.string.mod_screens_008), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(
-                        tr(R.string.mod_filter_note, core, mcVersion ?: tr(R.string.common_unknown)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
-                    )
-                }
-                BackIconButton(onClick = onBack)
-            }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(tr(R.string.mod_page_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            BackIconButton(onClick = onBack)
         }
+        Text(
+            tr(R.string.mod_filter_note, core, mcVersion ?: tr(R.string.common_unknown)),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         if (mcVersion == null) {
             Text(tr(R.string.mod_screens_010), color = MaterialTheme.colorScheme.error)
@@ -215,23 +213,15 @@ internal fun ModManagerScreen(
         }
         dirError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (serverRunning) {
-            Text(tr(R.string.mod_screens_011), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            listOf("browse" to tr(R.string.mod_screens_012), "installed" to tr(R.string.mod_screens_013)).forEach { (id, label) ->
-                val chosen = tab == id
-                Surface(
-                    onClick = { tab = id },
-                    modifier = Modifier.weight(1f).height(40.dp),
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) { Text(label, style = MaterialTheme.typography.labelLarge) }
-                }
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Text(tr(R.string.mod_screens_011), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp))
             }
         }
+
+        BackupKindSwitch(
+            selected = if (tab == "installed") 1 else 0,
+            labels = listOf(tr(R.string.mod_screens_012), tr(R.string.mod_installed_count, installedCount))
+        ) { tab = if (it == 1) "installed" else "browse" }
 
         if (tab == "installed") {
             InstalledModsPanel(repo = repo, serverDir = serverDir, mcVersion = mcVersion, loaders = loaders, revision = installedRevision, onChanged = { installedRevision++ }, modifier = Modifier.weight(1f))
@@ -239,37 +229,28 @@ internal fun ModManagerScreen(
         }
 
         val kbM = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-        OutlinedTextField(
-            value = queryText,
-            onValueChange = { queryText = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text(tr(R.string.mod_screens_014)) },
-            leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Search, contentDescription = null) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { submittedQuery = queryText.trim(); kbM?.hide() }),
-            trailingIcon = { TextButton(onClick = { submittedQuery = queryText.trim() }) { Text(tr(R.string.mod_screens_015)) } },
-            shape = MaterialTheme.shapes.large
-        )
         val modPrefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
         var modMode by remember { mutableStateOf(DownloadSources.normalize(modPrefs.getString("mod_source", "auto"))) }
         // 自动 follows the global choice from Settings; 官方/镜像 here wins over it.
         repo.downloadMode = DownloadSources.effective(modMode, modPrefs)
         val modModes = listOf("auto" to tr(R.string.mod_screens_017), "mirror" to tr(R.string.mod_screens_018), "official" to tr(R.string.mod_screens_019))
         var modModeMenu by remember { mutableStateOf(false) }
-        androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable { modModeMenu = true },
-                shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr(R.string.mod_screens_016), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-                    Spacer(Modifier.weight(1f))
-                    Text(modModes.firstOrNull { it.first == modMode }?.second.orEmpty(), fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+        OutlinedTextField(
+            value = queryText,
+            onValueChange = { queryText = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            placeholder = { Text(tr(R.string.mod_screens_014), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Search, contentDescription = null) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { submittedQuery = queryText.trim(); kbM?.hide() }),
+            trailingIcon = {
+                IconButton(onClick = { modModeMenu = true }) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Settings, contentDescription = tr(R.string.mod_screens_016), tint = MaterialTheme.colorScheme.primary)
                 }
-            }
-        }
+            },
+            shape = RoundedCornerShape(28.dp)
+        )
         run {
             BottomSelectionSheet(visible = modModeMenu, title = tr(R.string.mod_screens_016), subtitle = null, onDismiss = { modModeMenu = false }) {
                 items(modModes, key = { it.first }) { (id, label) ->
@@ -284,44 +265,32 @@ internal fun ModManagerScreen(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f).height(40.dp).clip(MaterialTheme.shapes.medium)
-                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                ModSource.values().forEach { s ->
-                    val enabled = s != ModSource.CURSEFORGE || repo.curseForgeAvailable
-                    val chosen = source == s
-                    Surface(
-                        onClick = {
-                            if (enabled && source != s) {
-                                source = s
-                                results.clear()
-                                canLoadMore = false
-                                searchError = null
-                            }
-                        },
-                        enabled = enabled,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        shape = RoundedCornerShape(9.dp),
-                        color = if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent,
-                        contentColor = if (chosen) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                    ) {
-                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                            Text(if (enabled) s.label else tr(R.string.mod_screens_020, s.label), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            ModSource.values().forEach { sc ->
+                val enabled = sc != ModSource.CURSEFORGE || repo.curseForgeAvailable
+                androidx.compose.material3.FilterChip(
+                    selected = source == sc,
+                    onClick = {
+                        if (enabled && source != sc) {
+                            source = sc
+                            results.clear()
+                            canLoadMore = false
+                            searchError = null
                         }
-                    }
-                }
+                    },
+                    enabled = enabled,
+                    label = { Text(if (enabled) sc.label else tr(R.string.mod_screens_020, sc.label), maxLines = 1, softWrap = false) }
+                )
             }
-            androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+            Spacer(Modifier.weight(1f))
+            androidx.compose.foundation.layout.Box {
                 OutlinedButton(
                     onClick = { categorySheet = true },
                     enabled = categories.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                    modifier = Modifier.widthIn(max = 150.dp).height(36.dp),
                     shape = MaterialTheme.shapes.medium,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)
                 ) {
-                    Text(category?.label ?: tr(R.string.mod_screens_021), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(category?.label ?: tr(R.string.mod_screens_021), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = tr(R.string.mod_screens_022))
                 }
                 if (categorySheet) {
@@ -399,14 +368,15 @@ internal fun ModManagerScreen(
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(results, key = { it.source.name + it.id }) { project ->
                         Surface(
-                            modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { opened = project },
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceVariant
+                            modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable { opened = project },
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                                 AsyncImage(
                                     model = project.iconUrl, contentDescription = null,
-                                    modifier = Modifier.size(44.dp).then(Modifier)
+                                    modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))
                                 )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(project.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -799,11 +769,12 @@ private fun InstalledModsPanel(
                             if (!busy) { selectMode = true; if (!isSelected) selected.add(row.fileName) }
                         }
                     ),
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surfaceVariant) else MaterialTheme.colorScheme.surfaceVariant
+                    shape = MaterialTheme.shapes.large,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f).compositeOver(MaterialTheme.colorScheme.surfaceContainerLow) else MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Row(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.width(8.dp))
+                    Row(Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(row.record?.title ?: row.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold,
                                 color = if (row.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f))
@@ -815,7 +786,8 @@ private fun InstalledModsPanel(
                             if (update != null) Text(tr(R.string.mod_screens_063, update.latest.versionNumber), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                         if (!selectMode && update != null) TextButton(onClick = { runUpdates(listOf(update)) }, enabled = !busy) { Text(tr(R.string.mod_screens_053)) }
-                        Checkbox(
+                        androidx.compose.material3.Switch(
+                            modifier = Modifier.padding(end = 8.dp),
                             checked = row.enabled,
                             enabled = !busy,
                             onCheckedChange = { on ->
