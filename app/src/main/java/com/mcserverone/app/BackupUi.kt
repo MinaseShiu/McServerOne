@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.draw.alpha
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FileUpload
@@ -132,41 +130,5 @@ private fun BackupChip(text: String, accent: Boolean) {
             color = if (accent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
-    }
-}
-
-/** 带长按说明的图标按钮：长按在按钮下方弹出文字提示，约 1.6 秒后自动消失。 */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun HintIconButton(hint: String, onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
-    var show by remember { mutableStateOf(false) }
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    androidx.compose.runtime.LaunchedEffect(show) {
-        if (show) { kotlinx.coroutines.delay(1600); show = false }
-    }
-    Box(
-        Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
-            .combinedClickable(
-                onClick = { if (enabled) onClick() },
-                onLongClick = { show = true; haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress) }
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(Modifier.alpha(if (enabled) 1f else 0.38f)) { content() }
-        if (show) {
-            androidx.compose.ui.window.Popup(
-                alignment = Alignment.BottomEnd,
-                offset = androidx.compose.ui.unit.IntOffset(0, with(density) { 48.dp.roundToPx() }),
-                onDismissRequest = { show = false }
-            ) {
-                Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp) {
-                    Text(
-                        hint, color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-            }
-        }
     }
 }
