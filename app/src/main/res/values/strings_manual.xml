@@ -260,4 +260,10 @@
     <string name="mod_installed_count">已安装 %1$d</string>
     <string name="java_incompat_dont_ask">不再提示（仅此实例）</string>
     <string name="java_incompat_continue">仍然启动</string>
+    <string name="instance_export_button">导出实例</string>
+    <string name="instance_export_title">导出实例</string>
+    <string name="instance_export_note">把整个实例打包成一个 ZIP，可在另一台设备上用实例页右上角的“导入实例备份”恢复。世界、模组/插件和配置始终包含。</string>
+    <string name="instance_export_pick">选择保存位置</string>
+    <string name="instance_export_task">导出实例：%1$s</string>
+    <string name="instance_export_done">实例已导出</string>
 </resources>

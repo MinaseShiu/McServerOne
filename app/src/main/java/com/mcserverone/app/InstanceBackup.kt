@@ -88,7 +88,23 @@ internal fun createInstanceBackup(
     if (dir.usableSpace < total / 2 + 50L * 1024 * 1024) throw IOException(tr(R.string.instance_backup_no_space))
     val target = File(dir, backupInstanceTitle(root) + (backupCoreLabel(root)?.let { "@$it" } ?: "") + (tag?.let { "-$it" } ?: "") + "-" + stamp() + ".zip")
     try {
-        FileOutputStream(target).use { out ->
+        FileOutputStream(target).use { out -> writeInstanceZip(root, options, files, total, out, report, cancelled) }
+    } catch (e: Exception) {
+        runCatching { target.delete() }
+        throw e
+    }
+    return target.name
+}
+
+private fun writeInstanceZip(
+    root: File,
+    options: InstanceBackupOptions,
+    files: List<Pair<File, String>>,
+    total: Long,
+    out: java.io.OutputStream,
+    report: (Float, String) -> Unit,
+    cancelled: () -> Boolean
+) {
             ZipOutputStream(BufferedOutputStream(out, 128 * 1024)).use { zip ->
                 zip.setLevel(Deflater.BEST_SPEED)
                 zip.putNextEntry(ZipEntry(MANIFEST))
@@ -121,13 +137,19 @@ internal fun createInstanceBackup(
                     }
                 }
             }
-        }
-    } catch (e: Exception) {
-        runCatching { target.delete() }
-        throw e
-    }
-    return target.name
+        
 }
+
+/** 把整个实例打成 ZIP 直接写到 [output]（导出实例，不在备份目录里留副本）。 */
+internal fun exportInstanceZip(root: File, options: InstanceBackupOptions, output: java.io.OutputStream, report: (Float, String) -> Unit, cancelled: () -> Boolean) {
+    report(-1f, tr(R.string.world_manager_006))
+    val files = collectFiles(root, options, cancelled)
+    if (files.isEmpty()) throw IOException(tr(R.string.world_manager_007))
+    writeInstanceZip(root, options, files, files.sumOf { it.first.length() }, output, report, cancelled)
+}
+
+internal fun instanceExportFileName(root: File): String =
+    backupInstanceTitle(root) + (backupCoreLabel(root)?.let { "@$it" } ?: "") + "-" + stamp() + ".zip"
 
 private fun safeName(raw: String): String? {
     val name = raw.replace('\\', '/').trimStart('/')

@@ -622,6 +622,32 @@ private fun MCServerOneHome(
         }
         if (!started) AppSnackbar.show(tr(R.string.world_screen_005))
     }
+    var exportDialog by remember { mutableStateOf(false) }
+    var exportCore by remember { mutableStateOf(false) }
+    var exportLogs by remember { mutableStateOf(false) }
+    var exportInstanceId by remember { mutableStateOf("") }
+    val exportInstanceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+        val id = exportInstanceId
+        val tree = selectedTreeUri
+        if (uri != null && id.isNotEmpty()) {
+            val opts = InstanceBackupOptions(exportCore, exportLogs)
+            val name = preferences.getString("instance_name_$id", id) ?: id
+            val started = runWorldTask(tr(R.string.instance_export_task, name), "") { report ->
+                try {
+                    val folder = preferences.getString("instance_folder_$id", id) ?: id
+                    val root = resolveServerDirectory(context, tree ?: throw IOException(tr(R.string.main_activity_300)), folder)
+                    (context.contentResolver.openOutputStream(uri) ?: throw IOException(tr(R.string.world_screen_013))).use { out ->
+                        exportInstanceZip(root, opts, out, report) { WorldTaskState.cancelRequested }
+                    }
+                    tr(R.string.instance_export_done)
+                } catch (e: Exception) {
+                    runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                    throw e
+                }
+            }
+            if (!started) AppSnackbar.show(tr(R.string.world_screen_005))
+        }
+    }
     var lastTaskDone by remember { mutableStateOf(WorldTaskState.doneCounter) }
     LaunchedEffect(WorldTaskState.doneCounter) {
         if (WorldTaskState.doneCounter != lastTaskDone) {
@@ -1461,6 +1487,38 @@ private fun MCServerOneHome(
     BackHandler(enabled = isDeleteSelectionMode && selectedTab == "instances" && selectionSheet.isEmpty()) {
         isDeleteSelectionMode = false
         selectedDeleteIds = emptySet()
+    }
+
+    if (exportDialog) {
+        AlertDialog(
+            onDismissRequest = { exportDialog = false },
+            title = { Text(tr(R.string.instance_export_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(tr(R.string.instance_export_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { exportCore = !exportCore }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(checked = exportCore, onCheckedChange = { exportCore = it })
+                        Text(tr(R.string.ib_opt_core), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { exportLogs = !exportLogs }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(checked = exportLogs, onCheckedChange = { exportLogs = it })
+                        Text(tr(R.string.ib_opt_logs), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportDialog = false
+                    val id = exportInstanceId
+                    val title = cleanBackupPart(preferences.getString("instance_name_$id", id) ?: id).ifEmpty { id }
+                    val label = listOf(preferences.getString("mc_core_$id", null).orEmpty(), preferences.getString("mc_version_$id", null).orEmpty())
+                        .map { cleanBackupPart(it) }.filter { it.isNotEmpty() }.joinToString("-")
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+                    exportInstanceLauncher.launch(title + (if (label.isNotEmpty()) "@$label" else "") + "-$stamp.zip")
+                }) { Text(tr(R.string.instance_export_pick)) }
+            },
+            dismissButton = { TextButton(onClick = { exportDialog = false }) { Text(tr(R.string.main_activity_061)) } }
+        )
     }
 
     javaPromptRecommended?.let { recommended ->
@@ -2520,6 +2578,11 @@ private fun MCServerOneHome(
                             modifier = Modifier.fillMaxWidth()
                         ) { Text(tr(R.string.main_activity_165)) }
                     }
+                    OutlinedButton(
+                        onClick = { exportInstanceId = configInstanceId; exportDialog = true },
+                        enabled = isReady && hasServerFolder && !WorldTaskState.running,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(tr(R.string.instance_export_button)) }
                     Text(tr(R.string.main_activity_166), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -2721,7 +2784,7 @@ private fun MCServerOneHome(
                     }
                 }
             } else {
-                instanceIds.sortedByDescending { it in favoriteIds }.forEach { id ->
+                instanceIds.sortedWith(compareByDescending<String> { (ServerRuntimeState.running || ServerRuntimeState.starting) && ServerRuntimeState.activeInstanceId == it }.thenByDescending { it in favoriteIds }).forEach { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
                     val instanceCore = preferences.getString("mc_core_$id", null)
                     val instanceVersion = preferences.getString("mc_version_$id", null)
@@ -4162,7 +4225,7 @@ private fun MCServerOneHome(
                 if (instanceIds.isEmpty()) {
                     item { Text(tr(R.string.main_activity_397), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                items(instanceIds, key = { it }) { id ->
+                items(instanceIds.sortedByDescending { (ServerRuntimeState.running || ServerRuntimeState.starting) && ServerRuntimeState.activeInstanceId == it }, key = { it }) { id ->
                     val displayName = preferences.getString("instance_name_$id", id) ?: id
                     val sheetCore = preferences.getString("mc_core_$id", null)
                     val sheetVersion = preferences.getString("mc_version_$id", null)

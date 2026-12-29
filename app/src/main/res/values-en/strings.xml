@@ -1532,4 +1532,10 @@
     <string name="mod_installed_count">Installed %1$d</string>
     <string name="java_incompat_dont_ask">Do not ask again (this instance only)</string>
     <string name="java_incompat_continue">Start anyway</string>
+    <string name="instance_export_button">Export instance</string>
+    <string name="instance_export_title">Export instance</string>
+    <string name="instance_export_note">Pack the whole instance into one ZIP. On another device, restore it with Import instance backup at the top right of the instance list. Worlds, mods/plugins and configs are always included.</string>
+    <string name="instance_export_pick">Choose location</string>
+    <string name="instance_export_task">Exporting instance: %1$s</string>
+    <string name="instance_export_done">Instance exported</string>
 </resources>
