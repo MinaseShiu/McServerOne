@@ -1530,4 +1530,6 @@
     <string name="simple_server_level_name_empty">World name cannot be empty</string>
     <string name="mod_page_title">Mods</string>
     <string name="mod_installed_count">Installed %1$d</string>
+    <string name="java_incompat_dont_ask">Do not ask again (this instance only)</string>
+    <string name="java_incompat_continue">Start anyway</string>
 </resources>

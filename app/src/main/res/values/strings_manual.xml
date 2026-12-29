@@ -258,4 +258,6 @@
     <string name="simple_server_level_name_empty">世界名称不能为空</string>
     <string name="mod_page_title">模组</string>
     <string name="mod_installed_count">已安装 %1$d</string>
+    <string name="java_incompat_dont_ask">不再提示（仅此实例）</string>
+    <string name="java_incompat_continue">仍然启动</string>
 </resources>

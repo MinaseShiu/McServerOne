@@ -562,6 +562,7 @@ private fun MCServerOneHome(
     var configInstanceId by remember { mutableStateOf(selectedInstanceId) }
     var configuredJavaMajor by remember(configInstanceId, versionFor(configInstanceId)) { mutableStateOf(effectiveJavaMajor(preferences, configInstanceId, versionFor(configInstanceId))) }
     var javaPromptRecommended by remember { mutableStateOf<Int?>(null) }
+    var javaBypassOnce by remember { mutableStateOf(false) }
     /** Java versions the pending core install needs but that are not downloaded yet. */
     var javaMissingPrompt by remember { mutableStateOf<List<Int>?>(null) }
     var configuredXms by remember(configInstanceId) { mutableStateOf(memoryMbDigits(preferences.getString("jvm_xms_$configInstanceId", null), DEFAULT_XMS_MB)) }
@@ -1375,7 +1376,9 @@ private fun MCServerOneHome(
                     }
                     val selectedJavaMajor = effectiveJavaMajor(preferences, selectedInstanceId, versionFor(selectedInstanceId))
                     requiredJavaMajor(versionFor(selectedInstanceId)).let { need -> if (need !in SUPPORTED_JAVA_VERSIONS) throw IOException(tr(R.string.main_activity_056, need)) }
-                    if (!isJavaCompatible(selectedJavaMajor, versionFor(selectedInstanceId))) {
+                    val bypassJavaCheck = javaBypassOnce || preferences.getBoolean("java_ignore_incompat_$selectedInstanceId", false)
+                    javaBypassOnce = false
+                    if (!bypassJavaCheck && !isJavaCompatible(selectedJavaMajor, versionFor(selectedInstanceId))) {
                         startPending = false
                         javaPromptRecommended = recommendedJavaMajor(versionFor(selectedInstanceId))
                         return@launch
@@ -1462,10 +1465,22 @@ private fun MCServerOneHome(
 
     javaPromptRecommended?.let { recommended ->
         val current = effectiveJavaMajor(preferences, selectedInstanceId, versionFor(selectedInstanceId))
+        var dontAsk by remember(recommended, selectedInstanceId) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { javaPromptRecommended = null },
             title = { Text(tr(R.string.main_activity_059)) },
-            text = { Text(tr(R.string.java_incompatible_prompt, versionFor(selectedInstanceId) ?: tr(R.string.common_current_version), current, recommended)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr(R.string.java_incompatible_prompt, versionFor(selectedInstanceId) ?: tr(R.string.common_current_version), current, recommended))
+                    Row(
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { dontAsk = !dontAsk },
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.Checkbox(checked = dontAsk, onCheckedChange = { dontAsk = it })
+                        Text(tr(R.string.java_incompat_dont_ask), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     preferences.edit().remove("java_user_set_$selectedInstanceId").putInt("java_major_$selectedInstanceId", recommended).apply()
@@ -1474,7 +1489,17 @@ private fun MCServerOneHome(
                     startCurrentServer()
                 }) { Text(tr(R.string.main_activity_060)) }
             },
-            dismissButton = { TextButton(onClick = { javaPromptRecommended = null }) { Text(tr(R.string.main_activity_061)) } }
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { javaPromptRecommended = null }) { Text(tr(R.string.main_activity_061)) }
+                    TextButton(onClick = {
+                        if (dontAsk) preferences.edit().putBoolean("java_ignore_incompat_$selectedInstanceId", true).apply()
+                        javaBypassOnce = true
+                        javaPromptRecommended = null
+                        startCurrentServer()
+                    }) { Text(tr(R.string.java_incompat_continue)) }
+                }
+            }
         )
     }
 
@@ -4002,7 +4027,7 @@ private fun MCServerOneHome(
                                     }
                                     "java" -> Regex("Java (\\d+)").find(choice)?.groupValues?.get(1)?.toIntOrNull()?.let { major ->
                                         configuredJavaMajor = major
-                                        preferences.edit().putInt("java_major_$configInstanceId", major).putBoolean("java_user_set_$configInstanceId", true).apply()
+                                        preferences.edit().putInt("java_major_$configInstanceId", major).putBoolean("java_user_set_$configInstanceId", true).remove("java_ignore_incompat_$configInstanceId").apply()
                                     }
                                     "loader" -> selectedLoaderVersion = choice
                                     "build" -> selectedBuildId = Regex("Build (\\d+)").find(choice)?.groupValues?.get(1)?.toIntOrNull() ?: -1
