@@ -92,6 +92,7 @@ internal fun ServerSettingsScreen(
 private val DEFAULTS = mapOf(
     "motd" to "A Minecraft Server",
     "max-players" to "20",
+    "level-name" to "world",
     "server-port" to "25565",
     "difficulty" to "easy",
     "gamemode" to "survival",
@@ -201,6 +202,7 @@ private fun CommonSettingsPage(
         if (max == null || max !in 1..10000) return tr(R.string.simple_server_settings_003)
         val vd = cur("view-distance").toIntOrNull()
         if (vd == null || vd !in 2..32) return tr(R.string.simple_server_settings_004)
+        if (cur("level-name").isBlank()) return tr(R.string.simple_server_level_name_empty)
         return null
     }
 
@@ -235,7 +237,7 @@ private fun CommonSettingsPage(
                                 Text(tr(R.string.simple_server_settings_011), fontWeight = FontWeight.SemiBold)
                                 Text(tr(R.string.simple_server_settings_012), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            MiniStepButton("−", !locked && max > 1) { set("max-players", (max - 1).toString()) }
+                            MiniStepButton("−", !locked && max > 1) { set("max-players", (max - 1).coerceAtLeast(1).toString()) }
                             androidx.compose.foundation.text.BasicTextField(
                                 value = cur("max-players"),
                                 onValueChange = { set("max-players", it.filter { c -> c.isDigit() }.take(5)) },
@@ -250,7 +252,7 @@ private fun CommonSettingsPage(
                                     .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), RoundedCornerShape(10.dp)),
                                 decorationBox = { inner -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { inner() } }
                             )
-                            MiniStepButton("+", !locked) { set("max-players", (max + 1).toString()) }
+                            MiniStepButton("+", !locked && max < 10000) { set("max-players", (max + 1).coerceAtMost(10000).toString()) }
                         }
                         OutlinedTextField(
                             value = cur("server-port"), onValueChange = { set("server-port", it.filter { c -> c.isDigit() }.take(5)) },
@@ -284,6 +286,13 @@ private fun CommonSettingsPage(
                         EntryRow(tr(R.string.simple_server_settings_029), tr(R.string.simple_server_settings_027, d.counts["bans"] ?: 0)) { onOpen("bans") }
                     }
                     SectionCard(tr(R.string.simple_server_settings_030)) {
+                        OutlinedTextField(
+                            value = cur("level-name"),
+                            onValueChange = { set("level-name", it.filter { c -> c !in "/\\:*?\"<>|" && c != '\n' && c != '\r' }.take(64)) },
+                            enabled = !locked, singleLine = true, label = { Text(tr(R.string.simple_server_level_name)) },
+                            supportingText = { Text(tr(R.string.simple_server_level_name_hint)) },
+                            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                        )
                         OutlinedTextField(
                             value = if (d.hasWorld) (d.worldSeed ?: tr(R.string.simple_server_settings_031)) else cur("level-seed"), onValueChange = { set("level-seed", it.replace("\n", "")) },
                             enabled = !locked && !d.hasWorld, singleLine = true, label = { Text(tr(R.string.simple_server_settings_032)) },
@@ -444,8 +453,7 @@ private fun MiniStepButton(label: String, enabled: Boolean, onStep: () -> Unit) 
                             if (interval > 35L) interval -= 8L
                         }
                     }
-                    tryAwaitRelease()
-                    job.cancel()
+                    try { tryAwaitRelease() } finally { job.cancel() }
                 })
             },
         contentAlignment = Alignment.Center

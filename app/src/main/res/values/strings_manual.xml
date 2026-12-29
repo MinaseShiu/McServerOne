@@ -253,4 +253,7 @@
     <string name="world_backup_import_invalid">这不是世界备份压缩包（里面没有 level.dat）</string>
     <string name="tab_backup_settings">设置</string>
     <string name="backup_settings_off_note">未开启自动备份。请先在“备份”页打开自动备份开关，以下选项才会生效。</string>
+    <string name="simple_server_level_name">世界名称</string>
+    <string name="simple_server_level_name_hint">即世界文件夹的名字。修改后服务器会读取或新建同名世界，原来的世界不会被删除。</string>
+    <string name="simple_server_level_name_empty">世界名称不能为空</string>
 </resources>
