@@ -132,3 +132,16 @@ private fun BackupChip(text: String, accent: Boolean) {
         )
     }
 }
+
+/** 带长按说明的图标按钮（长按弹出文字提示）。 */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun HintIconButton(hint: String, onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
+    androidx.compose.material3.TooltipBox(
+        positionProvider = androidx.compose.material3.TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { androidx.compose.material3.PlainTooltip { Text(hint) } },
+        state = androidx.compose.material3.rememberTooltipState()
+    ) {
+        IconButton(onClick = onClick, enabled = enabled, content = content)
+    }
+}

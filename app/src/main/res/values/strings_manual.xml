@@ -266,4 +266,5 @@
     <string name="instance_export_pick">选择保存位置</string>
     <string name="instance_export_task">导出实例：%1$s</string>
     <string name="instance_export_done">实例已导出</string>
+    <string name="instance_edit_hint">编辑（多选删除）</string>
 </resources>

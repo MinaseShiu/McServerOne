@@ -2635,19 +2635,22 @@ private fun MCServerOneHome(
                     Text(tr(R.string.main_activity_168), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    IconButton(
+                    HintIconButton(
+                        hint = tr(R.string.ib_import_instance),
                         onClick = { importInstanceLauncher.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) },
                         enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && !WorldTaskState.running
                     ) {
                         androidx.compose.material3.Icon(Icons.Filled.FileUpload, contentDescription = tr(R.string.ib_import_instance))
                     }
-                    IconButton(
+                    HintIconButton(
+                        hint = tr(R.string.main_activity_169),
                         onClick = { newInstanceName = ""; createInstanceDialog = true },
                         enabled = isReady && !isCheckingDirectory && !homeDownloadBusy
                     ) {
                         androidx.compose.material3.Icon(Icons.Filled.Add, contentDescription = tr(R.string.main_activity_169))
                     }
-                    IconButton(
+                    HintIconButton(
+                        hint = tr(R.string.instance_edit_hint),
                         onClick = { if (isDeleteSelectionMode) { isDeleteSelectionMode = false; selectedDeleteIds = emptySet() } else { isDeleteSelectionMode = true; selectedDeleteIds = emptySet() } },
                         enabled = isReady && !isCheckingDirectory && !homeDownloadBusy && instanceIds.isNotEmpty()
                     ) {

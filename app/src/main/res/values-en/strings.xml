@@ -1538,4 +1538,5 @@
     <string name="instance_export_pick">Choose location</string>
     <string name="instance_export_task">Exporting instance: %1$s</string>
     <string name="instance_export_done">Instance exported</string>
+    <string name="instance_edit_hint">Edit (select to delete)</string>
 </resources>
