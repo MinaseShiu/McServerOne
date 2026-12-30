@@ -71,7 +71,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 
-private enum class TunnelPage { Main, Provider, Tunnels }
+private enum class TunnelPage { Main, Provider, Tunnels, Direct }
 
 @Composable
 internal fun TunnelScreen(
@@ -410,6 +410,8 @@ internal fun TunnelScreen(
                 badge = if (provider.usesPastedConfig) pastedCount?.let { tr(R.string.tunnel_screen_045, it) } else tunnels?.let { tr(R.string.tunnel_screen_045, it.size) }
             ) { page = TunnelPage.Tunnels }
             }
+            Text(tr(R.string.direct_nav_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            NavCard(title = tr(R.string.direct_nav_title), summary = tr(R.string.direct_nav_summary), badge = tr(R.string.direct_badge)) { page = TunnelPage.Direct }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -666,6 +668,10 @@ internal fun TunnelScreen(
                 TunnelPage.Main -> MainPage()
                 TunnelPage.Provider -> ProviderPage()
                 TunnelPage.Tunnels -> if (isET) RoomPage() else TunnelsPage()
+                TunnelPage.Direct -> {
+                    SubHeader(tr(R.string.direct_nav_title))
+                    PublicDirectPage(serverPort, ServerRuntimeState.running)
+                }
             }
         }
     }
