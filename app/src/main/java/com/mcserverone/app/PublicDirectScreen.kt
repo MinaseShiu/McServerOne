@@ -40,6 +40,47 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean) {
     var busy by remember { mutableStateOf(false) }
     val port = serverPort ?: 25565
 
+    val prefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
+    var mappedPort by remember { mutableStateOf(prefs.getInt("upnp_mapped_port", 0)) }
+    var upnpBusy by remember { mutableStateOf(false) }
+    var upnpMessage by remember { mutableStateOf<String?>(null) }
+
+    fun mapPort() {
+        if (upnpBusy) return
+        upnpBusy = true; upnpMessage = null
+        scope.launch {
+            val msg = withContext(Dispatchers.IO) {
+                runCatching {
+                    val gw = Upnp.discover(context)
+                    val ext = Upnp.externalIp(gw)
+                    Upnp.addMapping(gw, port)
+                    prefs.edit().putInt("upnp_mapped_port", port).apply()
+                    when {
+                        ext == null -> tr(R.string.upnp_done_noip, port)
+                        isPrivateOrCgnatV4(ext) -> tr(R.string.upnp_done_private, ext)
+                        else -> tr(R.string.upnp_done, ext + ":" + port)
+                    }
+                }.getOrElse { it.message ?: tr(R.string.upnp_err_unknown) }
+            }
+            mappedPort = prefs.getInt("upnp_mapped_port", 0)
+            upnpMessage = msg; upnpBusy = false
+        }
+    }
+
+    fun unmapPort() {
+        if (upnpBusy) return
+        upnpBusy = true; upnpMessage = null
+        val p = mappedPort
+        scope.launch {
+            val msg = withContext(Dispatchers.IO) {
+                runCatching { Upnp.removeMapping(Upnp.discover(context), p); prefs.edit().remove("upnp_mapped_port").apply(); tr(R.string.upnp_removed, p) }
+                    .getOrElse { it.message ?: tr(R.string.upnp_err_unknown) }
+            }
+            mappedPort = prefs.getInt("upnp_mapped_port", 0)
+            upnpMessage = msg; upnpBusy = false
+        }
+    }
+
     fun run() {
         if (busy) return
         busy = true
@@ -95,6 +136,14 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean) {
                 }
                 if (r.transport == "cellular") Hint(tr(R.string.direct_cellular_hint))
             }
+        }
+        InfoCard(tr(R.string.upnp_title)) {
+            Hint(tr(R.string.upnp_desc, port))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { mapPort() }, enabled = !upnpBusy) { Text(if (upnpBusy) tr(R.string.direct_checking) else tr(R.string.upnp_map), maxLines = 1, softWrap = false) }
+                if (mappedPort > 0) OutlinedButton(onClick = { unmapPort() }, enabled = !upnpBusy) { Text(tr(R.string.upnp_unmap, mappedPort), maxLines = 1, softWrap = false) }
+            }
+            upnpMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
         Spacer(Modifier.height(24.dp))
     }

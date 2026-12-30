@@ -1568,4 +1568,16 @@
     <string name="direct_v4_nat_hint">You can set up port forwarding on the router manually; automatic UPnP mapping is planned.</string>
     <string name="direct_v4_public">This device has a public IPv4. Friends can try %1$s</string>
     <string name="direct_cellular_hint">Mobile data usually has no usable inbound connection. Run the check on Wi-Fi.</string>
+    <string name="upnp_title">UPnP port mapping (experimental)</string>
+    <string name="upnp_desc">Map local port %1$d to the internet through the router UPnP. Needs UPnP enabled on the router and no carrier-grade NAT.</string>
+    <string name="upnp_map">Enable mapping</string>
+    <string name="upnp_unmap">Remove mapping (%1$d)</string>
+    <string name="upnp_done">Mapped. Friends can try %1$s</string>
+    <string name="upnp_done_noip">Mapped (port %1$d), but the router did not report its public address</string>
+    <string name="upnp_done_private">Mapped, but the router external address %1$s is private or carrier NAT, so it is still not reachable from the internet</string>
+    <string name="upnp_removed">Mapping for port %1$d removed</string>
+    <string name="upnp_err_no_gateway">No UPnP router found (UPnP may be off, or this is not Wi-Fi)</string>
+    <string name="upnp_err_no_service">A device answered but offers no port mapping service</string>
+    <string name="upnp_err_router">The router refused the request: %1$s</string>
+    <string name="upnp_err_unknown">Operation failed</string>
 </resources>

@@ -296,4 +296,16 @@
     <string name="direct_v4_nat_hint">可手动在路由器设置端口转发；后续版本将加入自动 UPnP 映射。</string>
     <string name="direct_v4_public">本机直接拥有公网 IPv4，朋友可尝试连接 %1$s</string>
     <string name="direct_cellular_hint">移动数据通常没有可用的入站连接，建议使用 Wi-Fi 检测。</string>
+    <string name="upnp_title">UPnP 自动端口映射（实验）</string>
+    <string name="upnp_desc">通过路由器 UPnP 把本机 %1$d 端口映射到公网。需要路由器开启 UPnP，且你不在运营商 CGNAT 之后。</string>
+    <string name="upnp_map">开启映射</string>
+    <string name="upnp_unmap">关闭映射（%1$d）</string>
+    <string name="upnp_done">映射成功，朋友可尝试连接 %1$s</string>
+    <string name="upnp_done_noip">映射成功（端口 %1$d），但路由器没有返回公网地址</string>
+    <string name="upnp_done_private">映射成功，但路由器的外网地址 %1$s 是内网/运营商地址，公网仍无法直接访问</string>
+    <string name="upnp_removed">已关闭端口 %1$d 的映射</string>
+    <string name="upnp_err_no_gateway">没有找到支持 UPnP 的路由器（可能未开启 UPnP，或当前不是 Wi-Fi）</string>
+    <string name="upnp_err_no_service">找到了设备，但它没有提供端口映射服务</string>
+    <string name="upnp_err_router">路由器拒绝了请求：%1$s</string>
+    <string name="upnp_err_unknown">操作失败</string>
 </resources>
