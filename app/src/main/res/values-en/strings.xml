@@ -1603,4 +1603,5 @@
     <string name="direct_copy">Copy</string>
     <string name="direct_copied">Copied</string>
     <string name="direct_manual">No UPnP? Forward the port manually in the router: external port %1$d to this phone local IP port %1$d, TCP.</string>
+    <string name="direct_card_summary">IPv6 / UPnP / domain, no tunnel service needed</string>
 </resources>

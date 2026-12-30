@@ -331,4 +331,5 @@
     <string name="direct_copy">复制</string>
     <string name="direct_copied">已复制</string>
     <string name="direct_manual">没有 UPnP？也可以在路由器里手动做端口转发：外部端口 %1$d → 手机内网 IP 的 %1$d 端口，协议 TCP。</string>
+    <string name="direct_card_summary">IPv6 / UPnP / 域名，无需第三方隧道</string>
 </resources>
