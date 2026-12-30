@@ -176,7 +176,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** MCServerOneHome 的全部界面状态与操作（原先是同一个大函数里的局部变量）。 */
-class HomeState(val context: Context, val scope: kotlinx.coroutines.CoroutineScope, val preferences: android.content.SharedPreferences) {
+internal class HomeState(val context: Context, val scope: kotlinx.coroutines.CoroutineScope, val preferences: android.content.SharedPreferences) {
     var terminalCommand by run { mutableStateOf("") }
     var terminalOutput by run { mutableStateOf(tr(R.string.main_activity_001)) }
     var isTerminalRunning by run { mutableStateOf(false) }
@@ -341,7 +341,7 @@ class HomeState(val context: Context, val scope: kotlinx.coroutines.CoroutineSco
         mutableStateOf(preferences.getString("selected_instance", null)?.takeIf { it in instanceIds } ?: instanceIds.firstOrNull().orEmpty())
     }
     var configInstanceId by run { mutableStateOf(selectedInstanceId) }
-    var configuredJavaMajor by remember(configInstanceId, versionFor(configInstanceId)) { mutableStateOf(effectiveJavaMajor(preferences, configInstanceId, versionFor(configInstanceId))) }
+    var configuredJavaMajor by run { mutableStateOf(effectiveJavaMajor(preferences, configInstanceId, versionFor(configInstanceId))) }
     var javaPromptRecommended by run { mutableStateOf<Int?>(null) }
     var javaBypassOnce by run { mutableStateOf(false) }
     /** Java versions the pending core install needs but that are not downloaded yet. */
@@ -669,4 +669,12 @@ class HomeState(val context: Context, val scope: kotlinx.coroutines.CoroutineSco
     var tunnelTapTrigger by run { mutableStateOf(0) }
     val tunnelRotation = run { androidx.compose.animation.core.Animatable(0f) }
     var serverTapTrigger by run { mutableStateOf(0) }
+    /** 原先是按实例/版本为键的 remember：切换实例后重新读取各项启动配置。 */
+    fun reloadConfigured() {
+        configuredJavaMajor = effectiveJavaMajor(preferences, configInstanceId, versionFor(configInstanceId))
+        configuredXms = memoryMbDigits(preferences.getString("jvm_xms_$configInstanceId", null), DEFAULT_XMS_MB)
+        configuredXmx = memoryMbDigits(preferences.getString("jvm_xmx_$configInstanceId", null), DEFAULT_XMX_MB)
+        configuredJvmArgs = preferences.getString("jvm_args_$configInstanceId", "") ?: ""
+        configuredServerArgs = preferences.getString("server_args_$configInstanceId", "nogui") ?: "nogui"
+    }
 }

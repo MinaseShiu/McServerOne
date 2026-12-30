@@ -973,6 +973,7 @@ internal fun HomeState.HomeContent(
             tunnelRotation.snapTo(0f)
         }
     }
+    LaunchedEffect(configInstanceId, versionFor(configInstanceId)) { reloadConfigured() }
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         snackbarHost = { AppSnackbarHost() },
