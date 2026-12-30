@@ -71,7 +71,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 
-private enum class TunnelPage { Main, Provider, Tunnels, Direct }
+private enum class TunnelPage { Main, Provider, Tunnels }
 
 @Composable
 internal fun TunnelScreen(
@@ -84,6 +84,7 @@ internal fun TunnelScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(TunnelPage.Main) }
+    var directMode by remember { mutableStateOf(0) }
     // One provider is in use at a time; credentials, client and tunnel selection are kept per provider.
     var providerId by remember { mutableStateOf(currentProviderId(prefs)) }
     val provider = TunnelProviders.get(providerId)
@@ -410,8 +411,6 @@ internal fun TunnelScreen(
                 badge = if (provider.usesPastedConfig) pastedCount?.let { tr(R.string.tunnel_screen_045, it) } else tunnels?.let { tr(R.string.tunnel_screen_045, it.size) }
             ) { page = TunnelPage.Tunnels }
             }
-            Text(tr(R.string.direct_nav_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            NavCard(title = tr(R.string.direct_nav_title), summary = tr(R.string.direct_nav_summary), badge = tr(R.string.direct_badge)) { page = TunnelPage.Direct }
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -665,13 +664,12 @@ internal fun TunnelScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             when (p) {
-                TunnelPage.Main -> MainPage()
+                TunnelPage.Main -> {
+                    BackupKindSwitch(directMode, listOf(tr(R.string.common_tunnel), tr(R.string.direct_tab)), { directMode = it })
+                    if (directMode == 0) MainPage() else PublicDirectPage(serverPort, ServerRuntimeState.running, Modifier.weight(1f))
+                }
                 TunnelPage.Provider -> ProviderPage()
                 TunnelPage.Tunnels -> if (isET) RoomPage() else TunnelsPage()
-                TunnelPage.Direct -> {
-                    SubHeader(tr(R.string.direct_nav_title))
-                    PublicDirectPage(serverPort, ServerRuntimeState.running)
-                }
             }
         }
     }

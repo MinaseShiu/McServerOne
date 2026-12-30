@@ -1568,7 +1568,7 @@
     <string name="direct_v4_nat_hint">You can set up port forwarding on the router manually; automatic UPnP mapping is planned.</string>
     <string name="direct_v4_public">This device has a public IPv4. Friends can try %1$s</string>
     <string name="direct_cellular_hint">Mobile data usually has no usable inbound connection. Run the check on Wi-Fi.</string>
-    <string name="upnp_title">UPnP port mapping (experimental)</string>
+    <string name="upnp_title">2. Open the port: UPnP (experimental)</string>
     <string name="upnp_desc">Map local port %1$d to the internet through the router UPnP. Needs UPnP enabled on the router and no carrier-grade NAT.</string>
     <string name="upnp_map">Enable mapping</string>
     <string name="upnp_unmap">Remove mapping (%1$d)</string>
@@ -1580,7 +1580,7 @@
     <string name="upnp_err_no_service">A device answered but offers no port mapping service</string>
     <string name="upnp_err_router">The router refused the request: %1$s</string>
     <string name="upnp_err_unknown">Operation failed</string>
-    <string name="ddns_title">DDNS / SRV via Cloudflare (experimental)</string>
+    <string name="ddns_title">3. Domain (optional): DDNS / SRV via Cloudflare (experimental)</string>
     <string name="ddns_desc">Point your domain at this device public IPv4 / IPv6 so friends can join by name. The domain must be on Cloudflare and you need an API token limited to Zone DNS Edit. The token is stored encrypted on this device and is never shown or logged.</string>
     <string name="ddns_host_label">Full domain (e.g. mc.example.com)</string>
     <string name="ddns_token_label">Cloudflare API token</string>
@@ -1596,4 +1596,11 @@
     <string name="ddns_err_api">Cloudflare returned an error: %1$s</string>
     <string name="ddns_err_zone">No zone for this domain was found in your Cloudflare account</string>
     <string name="ddns_err_no_ip">No public address to write (IPv4 is behind NAT and there is no IPv6)</string>
+    <string name="direct_tab">Direct</string>
+    <string name="direct_step_check">1. Check network</string>
+    <string name="direct_addr_title">Address for friends</string>
+    <string name="direct_addr_domain">Domain</string>
+    <string name="direct_copy">Copy</string>
+    <string name="direct_copied">Copied</string>
+    <string name="direct_manual">No UPnP? Forward the port manually in the router: external port %1$d to this phone local IP port %1$d, TCP.</string>
 </resources>

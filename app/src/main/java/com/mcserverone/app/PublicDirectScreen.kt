@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
 
 /** Experimental page: tells the player which direct-connection routes their network can support. */
 @Composable
-internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean) {
+internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var report by remember { mutableStateOf<DirectReport?>(null) }
@@ -125,7 +125,7 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean) {
         }
     }
 
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
             Text(tr(R.string.direct_experimental), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
         }
@@ -140,7 +140,7 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean) {
                 "none" -> tr(R.string.direct_net_none)
                 else -> tr(R.string.direct_net_other)
             }
-            InfoCard(tr(R.string.direct_card_network)) {
+            InfoCard(tr(R.string.direct_step_check)) {
                 Line(tr(R.string.direct_line_connection), transportText)
                 Line(tr(R.string.direct_line_local_v4), r.localV4.joinToString().ifBlank { "-" })
                 Line(tr(R.string.direct_line_public_v4), r.publicV4 ?: tr(R.string.direct_unknown))
@@ -172,8 +172,27 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean) {
                 if (r.transport == "cellular") Hint(tr(R.string.direct_cellular_hint))
             }
         }
+        if (r != null) {
+            val addrs = buildList {
+                if (r.globalV6.isNotEmpty()) add("IPv6" to "[${r.globalV6.first()}]:$port")
+                if (r.publicV4 != null && !r.cgnat) add("IPv4" to "${r.publicV4}:$port")
+                if (prefs.getString(DDNS_HOST_PREF, "").orEmpty().isNotBlank()) add(tr(R.string.direct_addr_domain) to prefs.getString(DDNS_HOST_PREF, "").orEmpty() + if (ddnsSrv) "" else ":$port")
+            }
+            if (addrs.isNotEmpty()) InfoCard(tr(R.string.direct_addr_title)) {
+                addrs.forEach { (label, addr) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(addr, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                        }
+                        androidx.compose.material3.TextButton(onClick = { copyToClipboard(context, "address", addr); AppSnackbar.show(tr(R.string.direct_copied)) }) { Text(tr(R.string.direct_copy), maxLines = 1, softWrap = false) }
+                    }
+                }
+            }
+        }
         InfoCard(tr(R.string.upnp_title)) {
             Hint(tr(R.string.upnp_desc, port))
+            Hint(tr(R.string.direct_manual, port))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { mapPort() }, enabled = !upnpBusy) { Text(if (upnpBusy) tr(R.string.direct_checking) else tr(R.string.upnp_map), maxLines = 1, softWrap = false) }
                 if (mappedPort > 0) OutlinedButton(onClick = { unmapPort() }, enabled = !upnpBusy) { Text(tr(R.string.upnp_unmap, mappedPort), maxLines = 1, softWrap = false) }
