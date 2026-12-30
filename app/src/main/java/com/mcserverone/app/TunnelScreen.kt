@@ -357,21 +357,26 @@ internal fun TunnelScreen(
                 Text(tr(R.string.tunnel_screen_037) + (if (instanceId == null) tr(R.string.simple_server_settings_078) else instanceName) + " ›", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), maxLines = 1, style = MaterialTheme.typography.labelLarge)
             }
         }
+        BackupKindSwitch(if (direct) 1 else 0, listOf(tr(R.string.common_tunnel), tr(R.string.direct_tab))) { direct = it == 1 }
+        if (direct) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                PublicDirectPage(serverPort, ServerRuntimeState.running)
+            }
+            return
+        }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!direct) { Banners(); Console() }
+            Banners()
+            Console()
             Text(tr(R.string.tunnel_screen_038), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // The chosen provider moves to the front of this row, so bring the row back to the start (otherwise it stays scrolled past it).
             val providerRowScroll = rememberScrollState()
             LaunchedEffect(providerId) { providerRowScroll.animateScrollTo(0) }
             Row(Modifier.fillMaxWidth().horizontalScroll(providerRowScroll), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 (TunnelProviders.all.map { it.id to it.displayName } + (EASYTIER_ID to "EasyTier")).sortedBy { if (it.first == providerId) 0 else 1 }.forEach { (pid, pname) ->
-                    val current = pid == providerId && !direct
+                    val current = pid == providerId
                     Card(
                         Modifier.width(190.dp).clickable {
-                            val wasDirect = direct
-                            direct = false
                             when {
-                                wasDirect && pid == providerId -> {}
                                 current -> page = TunnelPage.Provider
                                 running -> AppSnackbar.show(tr(R.string.tunnel_screen_039))
                                 else -> {
@@ -397,21 +402,8 @@ internal fun TunnelScreen(
                         }
                     }
                 }
-                Card(
-                    Modifier.width(190.dp).clickable { direct = true },
-                    colors = CardDefaults.cardColors(containerColor = if (direct) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(tr(R.string.direct_tab), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                            color = if (direct) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
-                        Text(tr(R.string.direct_card_summary), style = MaterialTheme.typography.bodySmall, maxLines = 2,
-                            color = if (direct) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
             }
-            if (direct) {
-                PublicDirectPage(serverPort, ServerRuntimeState.running)
-            } else if (isET) {
+            if (isET) {
                 Text(tr(R.string.easytier_room_nav_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val etNet = loadEasyTierNetwork(prefs)
                 NavCard(

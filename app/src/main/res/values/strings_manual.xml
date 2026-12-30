@@ -332,4 +332,26 @@
     <string name="direct_copied">已复制</string>
     <string name="direct_manual">没有 UPnP？也可以在路由器里手动做端口转发：外部端口 %1$d → 手机内网 IP 的 %1$d 端口，协议 TCP。</string>
     <string name="direct_card_summary">IPv6 / UPnP / 域名，无需第三方隧道</string>
+    <string name="direct_recheck">重新检测</string>
+    <string name="direct_hero_v6">✓ 推荐：IPv6 直连</string>
+    <string name="direct_hero_v6_body">你的网络有公网 IPv6。朋友也需要有 IPv6，并且路由器要放行入站端口。</string>
+    <string name="direct_hero_v4">✓ 推荐：IPv4 直连</string>
+    <string name="direct_hero_v4_body">本机直接拥有公网 IPv4，朋友可以直接用下面的地址连接。</string>
+    <string name="direct_hero_upnp">可尝试：IPv4 + UPnP</string>
+    <string name="direct_hero_upnp_body">公网 IPv4 在路由器 NAT 之后，需要端口映射。可以点下面的“开启”自动映射，或在路由器手动转发。</string>
+    <string name="direct_hero_tunnel">建议改用隧道</string>
+    <string name="direct_hero_tunnel_body">没有可用的公网 IPv6，IPv4 也无法从外部访问（运营商 NAT 或无法获取）。直连走不通，请切到“隧道”标签。</string>
+    <string name="direct_chip_v6">IPv6</string>
+    <string name="direct_chip_cgnat">IPv4 运营商 NAT</string>
+    <string name="direct_chip_nat">IPv4 在 NAT 后</string>
+    <string name="direct_chip_v4">IPv4 公网</string>
+    <string name="direct_m_v6">IPv6 直连</string>
+    <string name="direct_m_v6_desc">免费、延迟低；需在路由器放行入站 IPv6 端口</string>
+    <string name="direct_m_upnp">IPv4 + UPnP 映射</string>
+    <string name="direct_m_upnp_desc">路由器支持 UPnP 时自动开放端口（实验）</string>
+    <string name="direct_m_domain">域名（可选）</string>
+    <string name="direct_m_domain_desc">地址固定，不用记 IP，可免输端口（Cloudflare）</string>
+    <string name="direct_copy_addr">复制地址</string>
+    <string name="direct_set">设置</string>
+    <string name="ddns_sheet_title">域名解析（Cloudflare）</string>
 </resources>

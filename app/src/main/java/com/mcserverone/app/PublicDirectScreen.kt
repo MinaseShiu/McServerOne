@@ -1,25 +1,28 @@
 package com.mcserverone.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,27 +31,53 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.mcserverone.app.ui.BottomSelectionSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Experimental page: tells the player which direct-connection routes their network can support. */
+private val GOOD = Color(0xFF2E9E5B)
+private val WARN = Color(0xFFD98A00)
+private val BAD = Color(0xFFD04A4A)
+
+/** Experimental "public direct connect" tab: tells the player which direct route their network supports and helps set it up. */
 @Composable
 internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
+    val port = serverPort ?: 25565
     var report by remember { mutableStateOf<DirectReport?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val port = serverPort ?: 25565
 
-    val prefs = remember { context.getSharedPreferences("download_settings", android.content.Context.MODE_PRIVATE) }
     var mappedPort by remember { mutableStateOf(prefs.getInt("upnp_mapped_port", 0)) }
     var upnpBusy by remember { mutableStateOf(false) }
     var upnpMessage by remember { mutableStateOf<String?>(null) }
+
+    var ddnsHost by remember { mutableStateOf(prefs.getString(DDNS_HOST_PREF, "").orEmpty()) }
+    var ddnsSrv by remember { mutableStateOf(prefs.getBoolean(DDNS_SRV_PREF, false)) }
+    var ddnsToken by remember { mutableStateOf("") }
+    var ddnsHasToken by remember { mutableStateOf(hasDdnsToken(prefs)) }
+    var ddnsBusy by remember { mutableStateOf(false) }
+    var ddnsMessage by remember { mutableStateOf<String?>(null) }
+    var ddnsSheet by remember { mutableStateOf(false) }
+
+    fun check() {
+        if (busy) return
+        busy = true
+        scope.launch {
+            report = withContext(Dispatchers.IO) { runDirectDiagnosis(context, serverPort, serverRunning) }
+            busy = false
+        }
+    }
 
     fun mapPort() {
         if (upnpBusy) return
@@ -86,13 +115,6 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean, modifier
         }
     }
 
-    var ddnsHost by remember { mutableStateOf(prefs.getString(DDNS_HOST_PREF, "").orEmpty()) }
-    var ddnsSrv by remember { mutableStateOf(prefs.getBoolean(DDNS_SRV_PREF, false)) }
-    var ddnsToken by remember { mutableStateOf("") }
-    var ddnsHasToken by remember { mutableStateOf(hasDdnsToken(prefs)) }
-    var ddnsBusy by remember { mutableStateOf(false) }
-    var ddnsMessage by remember { mutableStateOf<String?>(null) }
-
     fun updateDdns() {
         if (ddnsBusy) return
         val host = ddnsHost.trim().trimEnd('.').lowercase()
@@ -116,144 +138,156 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean, modifier
         }
     }
 
-    fun run() {
-        if (busy) return
-        busy = true
-        scope.launch {
-            report = withContext(Dispatchers.IO) { runDirectDiagnosis(context, serverPort, serverRunning) }
-            busy = false
-        }
-    }
+    val r = report
+    val savedHost = prefs.getString(DDNS_HOST_PREF, "").orEmpty()
+    val v6Addr = r?.globalV6?.firstOrNull()?.let { "[$it]:$port" }
+    // Green = ready, yellow = needs a step, red = not possible, null = not checked yet.
+    val v6State: Boolean? = r?.let { if (it.globalV6.isNotEmpty() && it.v6Listening != false) true else false }
+    val v4State: Boolean? = r?.let { if (it.publicV4 == null || it.cgnat) false else !it.behindNat || mappedPort > 0 }
+    val upnpPossible = r != null && r.publicV4 != null && !r.cgnat
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
-            Text(tr(R.string.direct_experimental), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+        Button(onClick = { check() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text(if (busy) tr(R.string.direct_checking) else if (r == null) tr(R.string.direct_check) else tr(R.string.direct_recheck), maxLines = 1, softWrap = false)
         }
-        Button(onClick = { run() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(if (busy) tr(R.string.direct_checking) else tr(R.string.direct_check), maxLines = 1, softWrap = false)
-        }
-        val r = report
+
         if (r != null) {
-            val transportText = when (r.transport) {
-                "wifi" -> tr(R.string.direct_net_wifi)
-                "cellular" -> tr(R.string.direct_net_cellular)
-                "none" -> tr(R.string.direct_net_none)
-                else -> tr(R.string.direct_net_other)
+            // Verdict hero
+            val (tone, title, body) = when {
+                v6State == true -> Triple(GOOD, tr(R.string.direct_hero_v6), tr(R.string.direct_hero_v6_body))
+                r.publicV4 != null && !r.cgnat && !r.behindNat -> Triple(GOOD, tr(R.string.direct_hero_v4), tr(R.string.direct_hero_v4_body))
+                upnpPossible -> Triple(WARN, tr(R.string.direct_hero_upnp), tr(R.string.direct_hero_upnp_body))
+                else -> Triple(BAD, tr(R.string.direct_hero_tunnel), tr(R.string.direct_hero_tunnel_body))
             }
-            InfoCard(tr(R.string.direct_step_check)) {
-                Line(tr(R.string.direct_line_connection), transportText)
-                Line(tr(R.string.direct_line_local_v4), r.localV4.joinToString().ifBlank { "-" })
-                Line(tr(R.string.direct_line_public_v4), r.publicV4 ?: tr(R.string.direct_unknown))
-                Line(tr(R.string.direct_line_v6), r.globalV6.firstOrNull() ?: tr(R.string.direct_none))
-            }
-            InfoCard(tr(R.string.direct_card_verdict)) {
-                // IPv6
-                if (r.globalV6.isNotEmpty()) {
-                    Verdict(true, tr(R.string.direct_v6_ok, "[${r.globalV6.first()}]:$port"))
-                    when (r.v6Listening) {
-                        true -> Verdict(true, tr(R.string.direct_v6_listen_ok))
-                        false -> Verdict(false, tr(R.string.direct_v6_listen_fail))
-                        null -> Hint(tr(R.string.direct_v6_listen_skip))
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = tone.copy(alpha = 0.12f))) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tone)
+                    Text(body, style = MaterialTheme.typography.bodySmall)
+                    if (r.globalV6.isNotEmpty() && r.v6Listening == false) Hint(tr(R.string.direct_v6_listen_fail))
+                    if (r.globalV6.isNotEmpty() && r.v6Listening == null) Hint(tr(R.string.direct_v6_listen_skip))
+                    if (r.transport == "cellular") Hint(tr(R.string.direct_cellular_hint))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StatusChip(v6State, tr(R.string.direct_chip_v6))
+                        StatusChip(
+                            if (r.publicV4 == null || r.cgnat) false else if (r.behindNat) null else true,
+                            if (r.cgnat) tr(R.string.direct_chip_cgnat) else if (r.behindNat) tr(R.string.direct_chip_nat) else tr(R.string.direct_chip_v4)
+                        )
+                        StatusChip(true, when (r.transport) { "wifi" -> tr(R.string.direct_net_wifi); "cellular" -> tr(R.string.direct_net_cellular); "none" -> tr(R.string.direct_net_none); else -> tr(R.string.direct_net_other) }, neutral = true)
                     }
-                    Hint(tr(R.string.direct_v6_firewall))
-                } else {
-                    Verdict(false, tr(R.string.direct_v6_none))
                 }
-                // IPv4
-                when {
-                    r.publicV4 == null -> Verdict(false, tr(R.string.direct_v4_unknown))
-                    r.cgnat -> Verdict(false, tr(R.string.direct_v4_cgnat))
-                    r.behindNat -> {
-                        Verdict(null, tr(R.string.direct_v4_nat, r.publicV4 + ":" + port))
-                        Hint(tr(R.string.direct_v4_nat_hint))
-                    }
-                    else -> Verdict(true, tr(R.string.direct_v4_public, r.publicV4 + ":" + port))
-                }
-                if (r.transport == "cellular") Hint(tr(R.string.direct_cellular_hint))
             }
         }
-        if (r != null) {
-            val addrs = buildList {
-                if (r.globalV6.isNotEmpty()) add("IPv6" to "[${r.globalV6.first()}]:$port")
-                if (r.publicV4 != null && !r.cgnat) add("IPv4" to "${r.publicV4}:$port")
-                if (prefs.getString(DDNS_HOST_PREF, "").orEmpty().isNotBlank()) add(tr(R.string.direct_addr_domain) to prefs.getString(DDNS_HOST_PREF, "").orEmpty() + if (ddnsSrv) "" else ":$port")
+
+        // Methods
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Column {
+                MethodRow(v6State, tr(R.string.direct_m_v6), tr(R.string.direct_m_v6_desc)) {
+                    OutlinedButton(onClick = { v6Addr?.let { copyToClipboard(context, "address", it); AppSnackbar.show(tr(R.string.direct_copied)) } }, enabled = v6Addr != null) {
+                        Text(tr(R.string.direct_copy_addr), maxLines = 1, softWrap = false)
+                    }
+                }
+                MethodDivider()
+                MethodRow(if (mappedPort > 0) true else if (r == null) null else if (upnpPossible) null else false, tr(R.string.direct_m_upnp), tr(R.string.direct_m_upnp_desc)) {
+                    if (mappedPort > 0) OutlinedButton(onClick = { unmapPort() }, enabled = !upnpBusy) { Text(tr(R.string.upnp_unmap, mappedPort), maxLines = 1, softWrap = false) }
+                    else Button(onClick = { mapPort() }, enabled = !upnpBusy) { Text(if (upnpBusy) tr(R.string.direct_checking) else tr(R.string.upnp_map), maxLines = 1, softWrap = false) }
+                }
+                upnpMessage?.let { Text(it, Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp), style = MaterialTheme.typography.bodySmall) }
+                if (r != null && r.behindNat && !r.cgnat && mappedPort == 0) Hint(tr(R.string.direct_manual, port), Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp))
+                MethodDivider()
+                MethodRow(if (savedHost.isNotBlank() && ddnsHasToken) true else null, tr(R.string.direct_m_domain), if (savedHost.isNotBlank()) savedHost else tr(R.string.direct_m_domain_desc)) {
+                    OutlinedButton(onClick = { ddnsSheet = true }) { Text(tr(R.string.direct_set), maxLines = 1, softWrap = false) }
+                }
             }
-            if (addrs.isNotEmpty()) InfoCard(tr(R.string.direct_addr_title)) {
+        }
+
+        // Addresses for friends
+        val addrs = buildList {
+            if (v6Addr != null) add("IPv6" to v6Addr)
+            if (r?.publicV4 != null && !r.cgnat) add("IPv4" to "${r.publicV4}:$port")
+            if (savedHost.isNotBlank()) add(tr(R.string.direct_addr_domain) to savedHost + if (ddnsSrv) "" else ":$port")
+        }
+        if (addrs.isNotEmpty()) Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr(R.string.direct_addr_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 addrs.forEach { (label, addr) ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(addr, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
                         }
-                        androidx.compose.material3.TextButton(onClick = { copyToClipboard(context, "address", addr); AppSnackbar.show(tr(R.string.direct_copied)) }) { Text(tr(R.string.direct_copy), maxLines = 1, softWrap = false) }
+                        TextButton(onClick = { copyToClipboard(context, "address", addr); AppSnackbar.show(tr(R.string.direct_copied)) }) { Text(tr(R.string.direct_copy), maxLines = 1, softWrap = false) }
                     }
                 }
             }
         }
-        InfoCard(tr(R.string.upnp_title)) {
-            Hint(tr(R.string.upnp_desc, port))
-            Hint(tr(R.string.direct_manual, port))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { mapPort() }, enabled = !upnpBusy) { Text(if (upnpBusy) tr(R.string.direct_checking) else tr(R.string.upnp_map), maxLines = 1, softWrap = false) }
-                if (mappedPort > 0) OutlinedButton(onClick = { unmapPort() }, enabled = !upnpBusy) { Text(tr(R.string.upnp_unmap, mappedPort), maxLines = 1, softWrap = false) }
-            }
-            upnpMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        }
-        InfoCard(tr(R.string.ddns_title)) {
-            Hint(tr(R.string.ddns_desc))
-            OutlinedTextField(value = ddnsHost, onValueChange = { ddnsHost = it }, label = { Text(tr(R.string.ddns_host_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(
-                value = ddnsToken, onValueChange = { ddnsToken = it },
-                label = { Text(if (ddnsHasToken) tr(R.string.ddns_token_saved) else tr(R.string.ddns_token_label)) },
-                singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth()
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = ddnsSrv, onCheckedChange = { ddnsSrv = it })
-                Text(tr(R.string.ddns_srv, port), style = MaterialTheme.typography.bodyMedium)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { updateDdns() }, enabled = !ddnsBusy) { Text(if (ddnsBusy) tr(R.string.direct_checking) else tr(R.string.ddns_update), maxLines = 1, softWrap = false) }
-                if (ddnsHasToken) OutlinedButton(onClick = { clearDdnsToken(prefs); ddnsHasToken = false; ddnsMessage = tr(R.string.ddns_token_cleared) }, enabled = !ddnsBusy) {
-                    Text(tr(R.string.ddns_clear_token), maxLines = 1, softWrap = false)
-                }
-            }
-            ddnsMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        }
+        Hint(tr(R.string.direct_experimental), Modifier.padding(horizontal = 4.dp))
         Spacer(Modifier.height(24.dp))
     }
-}
 
-@Composable
-private fun InfoCard(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            content()
+    BottomSelectionSheet(title = tr(R.string.ddns_sheet_title), onDismiss = { ddnsSheet = false }, subtitle = tr(R.string.ddns_desc), visible = ddnsSheet) {
+        item {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = ddnsHost, onValueChange = { ddnsHost = it }, label = { Text(tr(R.string.ddns_host_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = ddnsToken, onValueChange = { ddnsToken = it },
+                    label = { Text(if (ddnsHasToken) tr(R.string.ddns_token_saved) else tr(R.string.ddns_token_label)) },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = ddnsSrv, onCheckedChange = { ddnsSrv = it })
+                    Text(tr(R.string.ddns_srv, port), style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (ddnsHasToken) OutlinedButton(onClick = { clearDdnsToken(prefs); ddnsHasToken = false; ddnsMessage = tr(R.string.ddns_token_cleared) }, enabled = !ddnsBusy) {
+                        Text(tr(R.string.ddns_clear_token), maxLines = 1, softWrap = false)
+                    }
+                    Box(Modifier.weight(1f))
+                    Button(onClick = { updateDdns() }, enabled = !ddnsBusy) { Text(if (ddnsBusy) tr(R.string.direct_checking) else tr(R.string.ddns_update), maxLines = 1, softWrap = false) }
+                }
+                ddnsMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                Spacer(Modifier.height(12.dp))
+            }
         }
     }
 }
 
 @Composable
-private fun Line(label: String, value: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-    }
+private fun StatusDot(state: Boolean?, size: Int = 9) {
+    val color = when (state) { true -> GOOD; false -> BAD; null -> WARN }
+    Box(Modifier.size(size.dp).clip(CircleShape).background(if (state == null) color.copy(alpha = 0.9f) else color))
 }
 
-/** ok: true = good, false = not possible, null = possible with extra steps */
 @Composable
-private fun Verdict(ok: Boolean?, text: String) {
-    val mark = when (ok) { true -> "✓"; false -> "✗"; null -> "!" }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-        Text(mark, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
-            color = when (ok) { true -> androidx.compose.ui.graphics.Color(0xFF2E9E5B); false -> MaterialTheme.colorScheme.error; null -> MaterialTheme.colorScheme.tertiary })
-        Text(text, style = MaterialTheme.typography.bodyMedium)
+private fun StatusChip(state: Boolean?, text: String, neutral: Boolean = false) {
+    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface) {
+        Row(Modifier.padding(horizontal = 9.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (!neutral) StatusDot(state, 7)
+            Text(text, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+        }
     }
 }
 
 @Composable
-private fun Hint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun MethodRow(state: Boolean?, title: String, desc: String, action: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                StatusDot(state)
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            }
+            Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        }
+        action()
+    }
+}
+
+@Composable
+private fun MethodDivider() {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)))
+}
+
+@Composable
+private fun Hint(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

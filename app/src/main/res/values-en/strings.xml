@@ -1604,4 +1604,26 @@
     <string name="direct_copied">Copied</string>
     <string name="direct_manual">No UPnP? Forward the port manually in the router: external port %1$d to this phone local IP port %1$d, TCP.</string>
     <string name="direct_card_summary">IPv6 / UPnP / domain, no tunnel service needed</string>
+    <string name="direct_recheck">Check again</string>
+    <string name="direct_hero_v6">Recommended: IPv6 direct</string>
+    <string name="direct_hero_v6_body">Your network has a public IPv6. Friends need IPv6 too, and the router must allow the inbound port.</string>
+    <string name="direct_hero_v4">Recommended: IPv4 direct</string>
+    <string name="direct_hero_v4_body">This device has a public IPv4. Friends can connect with the address below.</string>
+    <string name="direct_hero_upnp">Try: IPv4 + UPnP</string>
+    <string name="direct_hero_upnp_body">Your public IPv4 is behind router NAT and needs a port mapping. Tap Enable below for automatic mapping, or forward the port on the router.</string>
+    <string name="direct_hero_tunnel">Use a tunnel instead</string>
+    <string name="direct_hero_tunnel_body">No usable public IPv6, and IPv4 cannot be reached from outside (carrier NAT or unavailable). Direct connect will not work; switch to the Tunnel tab.</string>
+    <string name="direct_chip_v6">IPv6</string>
+    <string name="direct_chip_cgnat">IPv4 carrier NAT</string>
+    <string name="direct_chip_nat">IPv4 behind NAT</string>
+    <string name="direct_chip_v4">IPv4 public</string>
+    <string name="direct_m_v6">IPv6 direct</string>
+    <string name="direct_m_v6_desc">Free and low latency; allow the inbound IPv6 port on the router</string>
+    <string name="direct_m_upnp">IPv4 + UPnP mapping</string>
+    <string name="direct_m_upnp_desc">Opens the port automatically if the router supports UPnP (experimental)</string>
+    <string name="direct_m_domain">Domain (optional)</string>
+    <string name="direct_m_domain_desc">Fixed address, no IP to remember, port can be omitted (Cloudflare)</string>
+    <string name="direct_copy_addr">Copy address</string>
+    <string name="direct_set">Set up</string>
+    <string name="ddns_sheet_title">DNS records (Cloudflare)</string>
 </resources>
