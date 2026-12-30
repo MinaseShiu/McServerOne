@@ -10,6 +10,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +86,36 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean) {
         }
     }
 
+    var ddnsHost by remember { mutableStateOf(prefs.getString(DDNS_HOST_PREF, "").orEmpty()) }
+    var ddnsSrv by remember { mutableStateOf(prefs.getBoolean(DDNS_SRV_PREF, false)) }
+    var ddnsToken by remember { mutableStateOf("") }
+    var ddnsHasToken by remember { mutableStateOf(hasDdnsToken(prefs)) }
+    var ddnsBusy by remember { mutableStateOf(false) }
+    var ddnsMessage by remember { mutableStateOf<String?>(null) }
+
+    fun updateDdns() {
+        if (ddnsBusy) return
+        val host = ddnsHost.trim().trimEnd('.').lowercase()
+        if (!validDdnsHost(host)) { ddnsMessage = tr(R.string.ddns_err_host); return }
+        if (ddnsToken.isNotBlank()) {
+            if (!saveDdnsToken(prefs, ddnsToken.trim())) { ddnsMessage = tr(R.string.ddns_err_save); return }
+            ddnsToken = ""; ddnsHasToken = true
+        }
+        if (!hasDdnsToken(prefs)) { ddnsMessage = tr(R.string.ddns_err_token); return }
+        prefs.edit().putString(DDNS_HOST_PREF, host).putBoolean(DDNS_SRV_PREF, ddnsSrv).apply()
+        ddnsBusy = true; ddnsMessage = null
+        scope.launch {
+            val msg = withContext(Dispatchers.IO) {
+                runCatching {
+                    val v4 = fetchIp(listOf("https://4.ipw.cn", "https://api.ipify.org", "https://ipv4.icanhazip.com"), false)?.takeIf { !isPrivateOrCgnatV4(it) }
+                    val v6 = fetchIp(listOf("https://6.ipw.cn", "https://api6.ipify.org", "https://ipv6.icanhazip.com"), true)
+                    tr(R.string.ddns_done, CloudflareDdns(loadDdnsToken(prefs)).sync(host, v4, v6, port, ddnsSrv))
+                }.getOrElse { it.message ?: tr(R.string.upnp_err_unknown) }
+            }
+            ddnsMessage = msg; ddnsBusy = false
+        }
+    }
+
     fun run() {
         if (busy) return
         busy = true
@@ -144,6 +179,27 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean) {
                 if (mappedPort > 0) OutlinedButton(onClick = { unmapPort() }, enabled = !upnpBusy) { Text(tr(R.string.upnp_unmap, mappedPort), maxLines = 1, softWrap = false) }
             }
             upnpMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
+        InfoCard(tr(R.string.ddns_title)) {
+            Hint(tr(R.string.ddns_desc))
+            OutlinedTextField(value = ddnsHost, onValueChange = { ddnsHost = it }, label = { Text(tr(R.string.ddns_host_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = ddnsToken, onValueChange = { ddnsToken = it },
+                label = { Text(if (ddnsHasToken) tr(R.string.ddns_token_saved) else tr(R.string.ddns_token_label)) },
+                singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth()
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = ddnsSrv, onCheckedChange = { ddnsSrv = it })
+                Text(tr(R.string.ddns_srv, port), style = MaterialTheme.typography.bodyMedium)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { updateDdns() }, enabled = !ddnsBusy) { Text(if (ddnsBusy) tr(R.string.direct_checking) else tr(R.string.ddns_update), maxLines = 1, softWrap = false) }
+                if (ddnsHasToken) OutlinedButton(onClick = { clearDdnsToken(prefs); ddnsHasToken = false; ddnsMessage = tr(R.string.ddns_token_cleared) }, enabled = !ddnsBusy) {
+                    Text(tr(R.string.ddns_clear_token), maxLines = 1, softWrap = false)
+                }
+            }
+            ddnsMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
         Spacer(Modifier.height(24.dp))
     }

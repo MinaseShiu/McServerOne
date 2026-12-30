@@ -1580,4 +1580,20 @@
     <string name="upnp_err_no_service">A device answered but offers no port mapping service</string>
     <string name="upnp_err_router">The router refused the request: %1$s</string>
     <string name="upnp_err_unknown">Operation failed</string>
+    <string name="ddns_title">DDNS / SRV via Cloudflare (experimental)</string>
+    <string name="ddns_desc">Point your domain at this device public IPv4 / IPv6 so friends can join by name. The domain must be on Cloudflare and you need an API token limited to Zone DNS Edit. The token is stored encrypted on this device and is never shown or logged.</string>
+    <string name="ddns_host_label">Full domain (e.g. mc.example.com)</string>
+    <string name="ddns_token_label">Cloudflare API token</string>
+    <string name="ddns_token_saved">API token saved (leave empty to keep)</string>
+    <string name="ddns_srv">Also write an SRV record (friends need not type port %1$d)</string>
+    <string name="ddns_update">Save and update DNS</string>
+    <string name="ddns_clear_token">Clear token</string>
+    <string name="ddns_token_cleared">Token cleared</string>
+    <string name="ddns_done">DNS updated: %1$s</string>
+    <string name="ddns_err_host">Invalid domain name</string>
+    <string name="ddns_err_token">Enter an API token first</string>
+    <string name="ddns_err_save">Could not save the token</string>
+    <string name="ddns_err_api">Cloudflare returned an error: %1$s</string>
+    <string name="ddns_err_zone">No zone for this domain was found in your Cloudflare account</string>
+    <string name="ddns_err_no_ip">No public address to write (IPv4 is behind NAT and there is no IPv6)</string>
 </resources>

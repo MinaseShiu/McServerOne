@@ -44,7 +44,7 @@ internal fun detectTransport(context: Context): String = runCatching {
     }
 }.getOrDefault("other")
 
-private fun fetchIp(urls: List<String>, v6: Boolean): String? {
+internal fun fetchIp(urls: List<String>, v6: Boolean): String? {
     for (u in urls) {
         val text = runCatching { httpGetText(u, connectMs = 6000, readMs = 8000).trim() }.getOrNull() ?: continue
         val line = text.lineSequence().firstOrNull()?.trim().orEmpty()

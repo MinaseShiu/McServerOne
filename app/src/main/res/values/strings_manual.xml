@@ -308,4 +308,20 @@
     <string name="upnp_err_no_service">找到了设备，但它没有提供端口映射服务</string>
     <string name="upnp_err_router">路由器拒绝了请求：%1$s</string>
     <string name="upnp_err_unknown">操作失败</string>
+    <string name="ddns_title">域名解析 DDNS / SRV（Cloudflare，实验）</string>
+    <string name="ddns_desc">把你的域名指向本机的公网 IPv4 / IPv6，朋友用域名即可连接。需要域名托管在 Cloudflare，并创建只有“区域 DNS 编辑”权限的 API 令牌。令牌加密保存在本机，不会显示或写入日志。</string>
+    <string name="ddns_host_label">完整域名（如 mc.example.com）</string>
+    <string name="ddns_token_label">Cloudflare API 令牌</string>
+    <string name="ddns_token_saved">API 令牌已保存（留空则不更改）</string>
+    <string name="ddns_srv">同时写入 SRV 记录（让朋友不用输入端口 %1$d）</string>
+    <string name="ddns_update">保存并更新解析</string>
+    <string name="ddns_clear_token">清除令牌</string>
+    <string name="ddns_token_cleared">已清除令牌</string>
+    <string name="ddns_done">解析已更新：%1$s</string>
+    <string name="ddns_err_host">域名格式不正确</string>
+    <string name="ddns_err_token">请先填写 API 令牌</string>
+    <string name="ddns_err_save">令牌保存失败</string>
+    <string name="ddns_err_api">Cloudflare 返回错误：%1$s</string>
+    <string name="ddns_err_zone">在你的 Cloudflare 账号中找不到该域名所属的区域</string>
+    <string name="ddns_err_no_ip">没有可写入的公网地址（IPv4 在 NAT 之后且没有 IPv6）</string>
 </resources>
