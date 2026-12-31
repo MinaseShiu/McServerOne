@@ -311,6 +311,14 @@ internal fun HomeState.HomeContent(
     // One Text per console (not one per line) so selection handles line up with the selected line.
     inlineConsoleScroll = rememberScrollState()
     fullscreenConsoleScroll = rememberScrollState()
+    // Keep the saved domain pointing at this device: update the DNS records each time a server starts.
+    LaunchedEffect(ServerRuntimeState.running) {
+        if (!ServerRuntimeState.running || !preferences.getBoolean(DDNS_AUTO_PREF, false) || !hasDdnsToken(preferences)) return@LaunchedEffect
+        if (preferences.getString(DDNS_HOST_PREF, "").isNullOrBlank()) return@LaunchedEffect
+        kotlinx.coroutines.delay(8000)
+        val msg = withContext(kotlinx.coroutines.Dispatchers.IO) { runSavedDdnsSync(preferences, currentServerPort(context) ?: 25565) }
+        AppSnackbar.show(msg)
+    }
     LaunchedEffect(consoleLines.size, consoleLines.lastOrNull(), showConsoleFullscreen) {
         if (consoleLines.isNotEmpty()) {
             // Scroll the currently visible console after its new rows have been laid out.

@@ -69,6 +69,7 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean, modifier
     var ddnsBusy by remember { mutableStateOf(false) }
     var ddnsMessage by remember { mutableStateOf<String?>(null) }
     var ddnsSheet by remember { mutableStateOf(false) }
+    var ddnsAuto by remember { mutableStateOf(prefs.getBoolean(DDNS_AUTO_PREF, false)) }
 
     fun check() {
         if (busy) return
@@ -127,13 +128,7 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean, modifier
         prefs.edit().putString(DDNS_HOST_PREF, host).putBoolean(DDNS_SRV_PREF, ddnsSrv).apply()
         ddnsBusy = true; ddnsMessage = null
         scope.launch {
-            val msg = withContext(Dispatchers.IO) {
-                runCatching {
-                    val v4 = fetchIp(listOf("https://4.ipw.cn", "https://api.ipify.org", "https://ipv4.icanhazip.com"), false)?.takeIf { !isPrivateOrCgnatV4(it) }
-                    val v6 = fetchIp(listOf("https://6.ipw.cn", "https://api6.ipify.org", "https://ipv6.icanhazip.com"), true)
-                    tr(R.string.ddns_done, CloudflareDdns(loadDdnsToken(prefs)).sync(host, v4, v6, port, ddnsSrv))
-                }.getOrElse { it.message ?: tr(R.string.upnp_err_unknown) }
-            }
+            val msg = withContext(Dispatchers.IO) { runSavedDdnsSync(prefs, port) }
             ddnsMessage = msg; ddnsBusy = false
         }
     }
@@ -237,6 +232,10 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean, modifier
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = ddnsSrv, onCheckedChange = { ddnsSrv = it })
                     Text(tr(R.string.ddns_srv, port), style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = ddnsAuto, onCheckedChange = { ddnsAuto = it; prefs.edit().putBoolean(DDNS_AUTO_PREF, it).apply() })
+                    Text(tr(R.string.ddns_auto), style = MaterialTheme.typography.bodyMedium)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (ddnsHasToken) OutlinedButton(onClick = { clearDdnsToken(prefs); ddnsHasToken = false; ddnsMessage = tr(R.string.ddns_token_cleared) }, enabled = !ddnsBusy) {

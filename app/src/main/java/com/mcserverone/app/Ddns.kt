@@ -88,3 +88,16 @@ internal class CloudflareDdns(private val token: String) {
 }
 
 internal fun validDdnsHost(host: String) = Regex("^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$").matches(host)
+
+internal const val DDNS_AUTO_PREF = "ddns_auto"
+
+/** Blocking: resolves the public addresses and writes the saved domain's records. Returns a short result text (never the token). */
+internal fun runSavedDdnsSync(prefs: SharedPreferences, port: Int): String = runCatching {
+    val host = prefs.getString(DDNS_HOST_PREF, "").orEmpty()
+    if (!validDdnsHost(host)) throw DdnsException(tr(R.string.ddns_err_host))
+    val token = loadDdnsToken(prefs)
+    if (token.isBlank()) throw DdnsException(tr(R.string.ddns_err_token))
+    val v4 = fetchIp(listOf("https://4.ipw.cn", "https://api.ipify.org", "https://ipv4.icanhazip.com"), false)?.takeIf { !isPrivateOrCgnatV4(it) }
+    val v6 = fetchIp(listOf("https://6.ipw.cn", "https://api6.ipify.org", "https://ipv6.icanhazip.com"), true)
+    tr(R.string.ddns_done, CloudflareDdns(token).sync(host, v4, v6, port, prefs.getBoolean(DDNS_SRV_PREF, false)))
+}.getOrElse { it.message ?: tr(R.string.upnp_err_unknown) }

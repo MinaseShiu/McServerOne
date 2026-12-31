@@ -1664,4 +1664,5 @@
     <string name="world_mismatch_short">differs from the current version</string>
     <string name="world_file_to_download">File to download</string>
     <string name="world_pick_title">Choose file</string>
+    <string name="ddns_auto">Update DNS automatically when a server starts</string>
 </resources>

@@ -361,13 +361,24 @@ internal fun TunnelScreen(
             androidx.compose.material3.Tab(selected = !direct, onClick = { direct = false }, text = { Text(tr(R.string.common_tunnel), maxLines = 1, softWrap = false) })
             androidx.compose.material3.Tab(selected = direct, onClick = { direct = true }, text = { Text(tr(R.string.direct_tab), maxLines = 1, softWrap = false) })
         }
-        if (direct) {
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        androidx.compose.animation.AnimatedContent(
+            targetState = direct,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                val toDirect = targetState
+                (androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(300)) { if (toDirect) it / 3 else -it / 3 } +
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(260))) togetherWith
+                    (androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(300)) { if (toDirect) -it / 3 else it / 3 } +
+                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)))
+            },
+            label = "tunnelDirectSwitch"
+        ) { isDirect ->
+        if (isDirect) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 PublicDirectPage(serverPort, ServerRuntimeState.running)
             }
-            return
-        }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        } else
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Banners()
             Console()
             Text(tr(R.string.tunnel_screen_038), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -422,6 +433,7 @@ internal fun TunnelScreen(
             ) { page = TunnelPage.Tunnels }
             }
             Spacer(Modifier.height(24.dp))
+        }
         }
     }
 
