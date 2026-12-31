@@ -368,6 +368,9 @@ internal fun WorldDownloadScreen(
     var shotIndex by remember { mutableStateOf(-1) }
     var modeSheet by remember { mutableStateOf(false) }
     var modeChoice by remember { mutableStateOf("switch") }
+    var pickedFile by remember(opened) { mutableStateOf<WorldFileVersion?>(null) }
+    var fileSheet by remember { mutableStateOf(false) }
+    var fileFitOnly by remember { mutableStateOf(false) }
     LaunchedEffect(opened) {
         details = null; descExpanded = false
         val p = opened ?: return@LaunchedEffect
@@ -535,25 +538,22 @@ internal fun WorldDownloadScreen(
                     }
                 }
 
-                Text(
-                    if (mcVersion != null) tr(R.string.world_files_title, mcVersion) else tr(R.string.world_files_plain),
-                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text(tr(R.string.world_file_to_download), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when {
                     filesError != null -> Text(filesError.orEmpty(), color = MaterialTheme.colorScheme.error)
                     ordered == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     ordered.isEmpty() -> Text(tr(R.string.world_download_034), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else -> ordered.forEach { f ->
+                    else -> {
+                        val f = pickedFile ?: ordered.first()
                         val fits = mcVersion != null && mcVersion in f.gameVersions
-                        val recommended = fits && f == ordered.first()
                         androidx.compose.material3.Surface(
-                            Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-                            color = if (recommended) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                            border = androidx.compose.foundation.BorderStroke(if (recommended) 1.5.dp else 1.dp, if (recommended) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable { fileSheet = true },
+                            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                            border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
                         ) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(f.displayName, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(f.displayName, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     if (fits) WorldChip(tr(R.string.world_match_tag, mcVersion ?: ""), good = true)
                                     else if (mcVersion != null && f.gameVersions.isNotEmpty()) WorldChip(f.gameVersions.first(), warn = true)
                                 }
@@ -564,14 +564,54 @@ internal fun WorldDownloadScreen(
                                 )
                                 Text(meta.joinToString(" · ") + if (!fits && mcVersion != null && f.gameVersions.isNotEmpty()) " · " + tr(R.string.world_mismatch_short) else "",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                val action: @Composable () -> Unit = { Text(tr(R.string.world_download_035), maxLines = 1, softWrap = false) }
-                                if (fits || mcVersion == null) Button(onClick = { chosenFile = f; modeChoice = "switch"; modeSheet = true }, enabled = !busy && !locked, modifier = Modifier.fillMaxWidth()) { action() }
-                                else OutlinedButton(onClick = { chosenFile = f; modeChoice = "switch"; modeSheet = true }, enabled = !busy && !locked, modifier = Modifier.fillMaxWidth()) { action() }
+                                Text(tr(R.string.mod_pick_other, ordered.size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
+            }
+            val selected = pickedFile ?: ordered?.firstOrNull()
+            if (selected != null) {
+                Button(
+                    onClick = { chosenFile = selected; modeChoice = "switch"; modeSheet = true },
+                    enabled = !busy && !locked, modifier = Modifier.fillMaxWidth()
+                ) { Text(tr(R.string.world_download_035), maxLines = 1, softWrap = false) }
+            }
+        }
+    }
+
+    // File picker, same pattern as the mod version picker
+    BottomSelectionSheet(
+        title = tr(R.string.world_pick_title), subtitle = tr(R.string.mod_pick_count, files?.size ?: 0),
+        visible = fileSheet, onDismiss = { fileSheet = false },
+        pinnedContent = {
+            if (mcVersion != null) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !fileFitOnly, onClick = { fileFitOnly = false }, label = { Text(tr(R.string.mod_filter_all), maxLines = 1, softWrap = false) })
+                FilterChip(selected = fileFitOnly, onClick = { fileFitOnly = true }, label = { Text(tr(R.string.world_match_tag, mcVersion), maxLines = 1, softWrap = false) })
+            }
+        }
+    ) {
+        val all = files.orEmpty().sortedByDescending { f -> mcVersion != null && mcVersion in f.gameVersions }
+        items(all.filter { !fileFitOnly || mcVersion == null || mcVersion in it.gameVersions }, key = { it.id }) { f ->
+            val fits = mcVersion != null && mcVersion in f.gameVersions
+            val on = (pickedFile ?: all.firstOrNull())?.id == f.id
+            androidx.compose.material3.Surface(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(MaterialTheme.shapes.medium).clickable { pickedFile = f; fileSheet = false },
+                shape = MaterialTheme.shapes.medium,
+                color = if (on) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(f.displayName, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (fits) WorldChip(tr(R.string.world_match_tag, mcVersion ?: ""), good = true)
+                            else if (f.gameVersions.isNotEmpty()) WorldChip(f.gameVersions.first(), warn = true)
+                        }
+                        Text(listOfNotNull(f.date.takeIf { it.isNotEmpty() }, formatBytes(f.size).takeIf { f.size > 0 }).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (on) Text("✓", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
