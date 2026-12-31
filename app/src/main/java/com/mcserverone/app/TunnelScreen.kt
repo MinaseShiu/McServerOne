@@ -357,7 +357,10 @@ internal fun TunnelScreen(
                 Text(tr(R.string.tunnel_screen_037) + (if (instanceId == null) tr(R.string.simple_server_settings_078) else instanceName) + " ›", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), maxLines = 1, style = MaterialTheme.typography.labelLarge)
             }
         }
-        BackupKindSwitch(if (direct) 1 else 0, listOf(tr(R.string.common_tunnel), tr(R.string.direct_tab))) { direct = it == 1 }
+        androidx.compose.material3.TabRow(selectedTabIndex = if (direct) 1 else 0) {
+            androidx.compose.material3.Tab(selected = !direct, onClick = { direct = false }, text = { Text(tr(R.string.common_tunnel), maxLines = 1, softWrap = false) })
+            androidx.compose.material3.Tab(selected = direct, onClick = { direct = true }, text = { Text(tr(R.string.direct_tab), maxLines = 1, softWrap = false) })
+        }
         if (direct) {
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                 PublicDirectPage(serverPort, ServerRuntimeState.running)
