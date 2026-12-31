@@ -1626,4 +1626,26 @@
     <string name="direct_copy_addr">Copy address</string>
     <string name="direct_set">Set up</string>
     <string name="ddns_sheet_title">DNS records (Cloudflare)</string>
+    <string name="mod_detail_title">Mod details</string>
+    <string name="mod_installed_badge">Installed</string>
+    <string name="mod_installed_current">Installed - this is the current version</string>
+    <string name="mod_installed_other">Installed - current file %1$s</string>
+    <string name="mod_installed_manual">Installed (added by hand or unknown source)</string>
+    <string name="mod_about">About</string>
+    <string name="mod_expand">Show more</string>
+    <string name="mod_collapse">Show less</string>
+    <string name="mod_open_page">Open project page in browser</string>
+    <string name="mod_screenshots">Screenshots</string>
+    <string name="mod_install_version">Version to install</string>
+    <string name="mod_recommended_tag">Recommended</string>
+    <string name="mod_pick_other">Choose another version (%1$d) &gt;</string>
+    <string name="mod_pick_title">Choose version</string>
+    <string name="mod_pick_count">%1$d versions</string>
+    <string name="mod_filter_all">All</string>
+    <string name="mod_deps">Dependencies</string>
+    <string name="mod_dep_required_line">Required - %1$s - installed automatically</string>
+    <string name="mod_dep_optional_line">Optional - %1$s</string>
+    <string name="mod_dep_auto">Auto</string>
+    <string name="mod_reinstall">Reinstall this version</string>
+    <string name="mod_switch_version">Switch to this version</string>
 </resources>

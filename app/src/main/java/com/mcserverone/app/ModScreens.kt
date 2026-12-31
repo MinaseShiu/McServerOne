@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
@@ -135,6 +136,11 @@ internal fun ModManagerScreen(
     var categories by remember { mutableStateOf<List<ModCategory>>(emptyList()) }
     var installedRevision by remember { mutableStateOf(0) }
     var installedCount by remember { mutableStateOf(0) }
+    var installedIndex by remember { mutableStateOf<InstalledIndex?>(null) }
+    LaunchedEffect(serverDir, installedRevision) {
+        val dir = serverDir ?: return@LaunchedEffect
+        installedIndex = withContext(Dispatchers.IO) { loadInstalledIndex(dir) }
+    }
     LaunchedEffect(treeUri, folderName, installedRevision) {
         val dir = runCatching { withContext(Dispatchers.IO) { resolveServerDirectory(context, treeUri ?: return@withContext null, folderName) } }.getOrNull() ?: return@LaunchedEffect
         installedCount = withContext(Dispatchers.IO) {
@@ -188,6 +194,7 @@ internal fun ModManagerScreen(
         ModDetailPage(
             repo = repo, project = current, mcVersion = mcVersion, loaders = loaders, serverDir = serverDir,
             serverRunning = serverRunning,
+            installedRecord = installedIndex?.find(current),
             onInstalled = { installedRevision++ },
             onBack = { opened = null }
         )
@@ -380,7 +387,10 @@ internal fun ModManagerScreen(
                                     modifier = Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))
                                 )
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(project.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(project.title, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (installedIndex?.find(project) != null) DetailChip(tr(R.string.mod_installed_badge), good = true)
+                                    }
                                     Text(project.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(tr(R.string.mod_screens_024, formatCount(project.downloads)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -409,9 +419,11 @@ private fun ModDetailPage(
     loaders: List<String>,
     serverDir: File?,
     serverRunning: Boolean,
+    installedRecord: InstalledModRecord?,
     onInstalled: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var versions by remember(project.id) { mutableStateOf<List<ModFileVersion>?>(null) }
     var versionError by remember(project.id) { mutableStateOf<String?>(null) }
@@ -419,13 +431,20 @@ private fun ModDetailPage(
     var plan by remember(project.id) { mutableStateOf<ModPlan?>(null) }
     var planLoading by remember(project.id) { mutableStateOf(false) }
     val optionalChecked = remember(project.id) { mutableStateMapOf<String, Boolean>() }
-    var showAll by remember(project.id) { mutableStateOf(false) }
+    var versionSheet by remember(project.id) { mutableStateOf(false) }
+    var channelFilter by remember(project.id) { mutableStateOf("all") }
+    var details by remember(project.id) { mutableStateOf<ModDetails?>(null) }
+    var descExpanded by remember(project.id) { mutableStateOf(false) }
+    var shotIndex by remember(project.id) { mutableStateOf(-1) }
     var installing by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(0f) }
     val cancelInstall = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var failure by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(project.id) {
+        details = withContext(Dispatchers.IO) { repo.details(project.source, project.id) }
+    }
     LaunchedEffect(project.id) {
         try {
             val list = withContext(Dispatchers.IO) { repo.versionsFor(project.source, project.id, mcVersion, loaders) }
@@ -455,158 +474,281 @@ private fun ModDetailPage(
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val list = versions
+    val recommended = remember(list) { list?.let { repo.recommended(it) } }
+    val p = plan
+    val extra = (p?.required?.size ?: 0) + (p?.optional?.count { optionalChecked[it.version.projectId] == true } ?: 0)
+    val sameVersion = installedRecord != null && chosen != null && installedRecord.versionId == chosen?.versionId
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) {
-                Text(project.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("${project.source.label} · Minecraft $mcVersion", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text(tr(R.string.mod_detail_title), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             BackIconButton(onClick = onBack, enabled = !installing)
         }
-        Text(project.summary, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        versionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
-        val list = versions
-        if (list == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            return@Column
-        }
-        if (list.isEmpty()) {
-            Text(tr(R.string.mod_screens_027, mcVersion), color = MaterialTheme.colorScheme.error)
-            return@Column
-        }
-
-        val recommended = remember(list) { repo.recommended(list) }
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val c = chosen
-                Text(if (c != null && c == recommended) tr(R.string.mod_screens_028) else tr(R.string.mod_screens_029), style = MaterialTheme.typography.labelLarge)
-                Text(c?.versionNumber ?: "-", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "${c?.fileName.orEmpty()} · ${channelLabel(c?.channel ?: "release")}" +
-                        if (c != null && c.channel != "release") tr(R.string.mod_screens_030) else "",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                TextButton(onClick = { showAll = !showAll }, enabled = !installing) { Text(if (showAll) tr(R.string.mod_screens_031) else tr(R.string.mod_screens_032, list.size)) }
-                if (showAll) {
-                    list.forEach { v ->
-                        Surface(
-                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(enabled = !installing) { chosen = v; showAll = false },
-                            shape = MaterialTheme.shapes.small,
-                            color = if (v == chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-                        ) {
-                            Column(Modifier.padding(10.dp)) {
-                                Text(v.versionNumber, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${channelLabel(v.channel)} · ${v.published.take(10)}", style = MaterialTheme.typography.labelSmall)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Project card: icon, name, tags, description
+            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                        AsyncImage(model = project.iconUrl, contentDescription = null, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(project.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                DetailChip(project.source.label, primary = true)
+                                DetailChip(tr(R.string.mod_screens_024, formatCount(project.downloads)))
+                                if (installedRecord != null) DetailChip(tr(R.string.mod_installed_badge), good = true)
+                            }
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                loaders.firstOrNull()?.let { DetailChip(it.replaceFirstChar { c -> c.uppercase() }) }
+                                DetailChip(mcVersion)
+                                details?.categories?.take(3)?.forEach { DetailChip(it) }
                             }
                         }
                     }
+                    val full = details?.description?.takeIf { it.isNotBlank() } ?: project.summary
+                    Text(tr(R.string.mod_about), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(full, style = MaterialTheme.typography.bodyMedium, maxLines = if (descExpanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis)
+                    if (full.length > 160) {
+                        Text(
+                            if (descExpanded) tr(R.string.mod_collapse) else tr(R.string.mod_expand),
+                            Modifier.clickable { descExpanded = !descExpanded },
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    details?.pageUrl?.let { url ->
+                        Text(
+                            tr(R.string.mod_open_page), Modifier.clickable {
+                                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            },
+                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
-        }
 
-        if (planLoading) {
-            Text(tr(R.string.mod_screens_033), style = MaterialTheme.typography.bodySmall)
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        val p = plan
-        if (p != null) {
-            if (p.required.isNotEmpty()) {
-                Text(tr(R.string.mod_screens_034), fontWeight = FontWeight.SemiBold)
-                p.required.forEach { e ->
-                    Text(tr(R.string.mod_screens_035, e.project?.title ?: e.version.projectId, e.version.versionNumber, channelLabel(e.version.channel)), style = MaterialTheme.typography.bodyMedium)
+            // Screenshots
+            val shots = details?.screenshots.orEmpty()
+            if (shots.isNotEmpty()) {
+                Text(tr(R.string.mod_screenshots), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(shots.size) { i ->
+                        AsyncImage(
+                            model = shots[i], contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.height(150.dp).width(266.dp).clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant).clickable { shotIndex = i }
+                        )
+                    }
                 }
+            }
+
+            versionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (list == null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (list.isEmpty()) {
+                Text(tr(R.string.mod_screens_027, mcVersion), color = MaterialTheme.colorScheme.error)
             } else {
-                Text(tr(R.string.mod_screens_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (p.optional.isNotEmpty()) {
-                Text(tr(R.string.mod_screens_037), fontWeight = FontWeight.SemiBold)
-                p.optional.forEach { e ->
-                    val key = e.version.projectId
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = optionalChecked[key] == true, onCheckedChange = { optionalChecked[key] = it }, enabled = !installing)
-                        Column {
-                            Text(e.project?.title ?: key)
-                            Text(e.version.versionNumber, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Version to install
+                Text(tr(R.string.mod_install_version), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val c = chosen
+                Surface(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(enabled = !installing) { versionSheet = true },
+                    shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    border = androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(c?.versionNumber ?: "-", Modifier.weight(1f, fill = false), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            c?.let { DetailChip(channelLabel(it.channel), good = it.channel == "release", warn = it.channel != "release") }
+                            if (c != null && c == recommended) DetailChip(tr(R.string.mod_recommended_tag), primary = true)
                         }
+                        Text(
+                            "${c?.fileName.orEmpty()} · ${c?.published.orEmpty().take(10)}" + if (c != null && c.channel != "release") tr(R.string.mod_screens_030) else "",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis
+                        )
+                        if (installedRecord != null) {
+                            Text(
+                                if (sameVersion) tr(R.string.mod_installed_current) else if (installedRecord.fileName.isNotBlank()) tr(R.string.mod_installed_other, installedRecord.fileName) else tr(R.string.mod_installed_manual),
+                                style = MaterialTheme.typography.bodySmall, color = Color(0xFF2E9E5B)
+                            )
+                        }
+                        Text(tr(R.string.mod_pick_other, list.size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
                 }
-            }
-            p.warnings.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        }
-        if (serverRunning) Text(tr(R.string.mod_screens_038), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        if (installing) {
-            status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-            OutlinedButton(onClick = { cancelInstall.set(true) }, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.main_activity_061)) }
-        } else status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-
-        Button(
-            enabled = !installing && !planLoading && p != null && serverDir != null,
-            onClick = {
-                val dir = serverDir ?: return@Button
-                val current = p ?: return@Button
-                installing = true
-                failure = null
-                cancelInstall.set(false)
-                scope.launch {
-                    val queue = buildList {
-                        add(ModPlanEntry(project, current.main))
-                        addAll(current.required)
-                        addAll(current.optional.filter { optionalChecked[it.version.projectId] == true })
-                    }
-                    val finished = mutableListOf<ModPlanEntry>()
-                    try {
-                        withContext(Dispatchers.IO) {
-                            queue.forEachIndexed { index, entry ->
-                                if (cancelInstall.get()) throw kotlinx.coroutines.CancellationException(tr(R.string.download_cancelled))
-                                status = tr(R.string.mod_screens_039, index + 1, queue.size, entry.version.fileName)
-                                progress = 0f
-                                repo.download(entry.version, File(dir, "mods")) {
-                                    progress = it
-                                    if (cancelInstall.get()) throw kotlinx.coroutines.CancellationException(tr(R.string.download_cancelled))
+                // Dependencies
+                if (planLoading) {
+                    Text(tr(R.string.mod_screens_033), style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+                if (p != null && (p.required.isNotEmpty() || p.optional.isNotEmpty())) {
+                    Text(tr(R.string.mod_deps), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                            p.required.forEach { e ->
+                                DepRow(e, tr(R.string.mod_dep_required_line, e.version.versionNumber)) {
+                                    Text(tr(R.string.mod_dep_auto), style = MaterialTheme.typography.labelMedium, color = Color(0xFF2E9E5B))
                                 }
-                                finished += entry
-                                recordInstalledMod(
-                                    dir,
-                                    InstalledModRecord(
-                                        entry.version.source.name, entry.version.projectId, entry.version.versionId,
-                                        entry.project?.title ?: entry.version.fileName, entry.version.fileName
-                                    )
-                                )
+                            }
+                            p.optional.forEach { e ->
+                                val key = e.version.projectId
+                                DepRow(e, tr(R.string.mod_dep_optional_line, e.version.versionNumber)) {
+                                    androidx.compose.material3.Switch(checked = optionalChecked[key] == true, onCheckedChange = { optionalChecked[key] = it }, enabled = !installing)
+                                }
                             }
                         }
-                        status = tr(R.string.mod_screens_040, queue.size)
-                        onInstalled()
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        if (!cancelInstall.get()) throw e
-                        // Cancelled by the user: the half-written file is already gone; also take back what this run had finished.
-                        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                            finished.forEach { entry ->
-                                val name = File(entry.version.fileName).name
-                                File(File(dir, "mods"), name).delete()
-                                File(File(dir, "mods"), name + DISABLED_SUFFIX).delete()
-                                removeInstalledMod(dir, entry.version.fileName)
+                    }
+                } else if (p != null) {
+                    Text(tr(R.string.mod_screens_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                p?.warnings?.forEach { Text("⚠ $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (serverRunning) Text(tr(R.string.mod_screens_038), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // Action bar stays at the bottom: install button, or progress with cancel while installing.
+        if (list != null && list.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (installing) {
+                    status?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(onClick = { cancelInstall.set(true) }, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.main_activity_061)) }
+                } else {
+                    status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    Button(
+                        enabled = !planLoading && p != null && serverDir != null,
+                        onClick = {
+                            val dir = serverDir ?: return@Button
+                            val current = p ?: return@Button
+                            installing = true
+                            failure = null
+                            cancelInstall.set(false)
+                            scope.launch {
+                                val queue = buildList {
+                                    add(ModPlanEntry(project, current.main))
+                                    addAll(current.required)
+                                    addAll(current.optional.filter { optionalChecked[it.version.projectId] == true })
+                                }
+                                val finished = mutableListOf<ModPlanEntry>()
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        queue.forEachIndexed { index, entry ->
+                                            if (cancelInstall.get()) throw kotlinx.coroutines.CancellationException(tr(R.string.download_cancelled))
+                                            status = tr(R.string.mod_screens_039, index + 1, queue.size, entry.version.fileName)
+                                            progress = 0f
+                                            repo.download(entry.version, File(dir, "mods")) {
+                                                progress = it
+                                                if (cancelInstall.get()) throw kotlinx.coroutines.CancellationException(tr(R.string.download_cancelled))
+                                            }
+                                            finished += entry
+                                            recordInstalledMod(
+                                                dir,
+                                                InstalledModRecord(
+                                                    entry.version.source.name, entry.version.projectId, entry.version.versionId,
+                                                    entry.project?.title ?: entry.version.fileName, entry.version.fileName
+                                                )
+                                            )
+                                        }
+                                        // Replacing an installed version: remove the old file so the two jars do not clash.
+                                        val old = installedRecord
+                                        if (old != null && old.projectId.isNotBlank() && old.fileName.isNotBlank() && old.fileName != current.main.fileName) {
+                                            val name = File(old.fileName).name
+                                            File(File(dir, "mods"), name).delete()
+                                            File(File(dir, "mods"), name + DISABLED_SUFFIX).delete()
+                                        }
+                                    }
+                                    status = tr(R.string.mod_screens_040, queue.size)
+                                    onInstalled()
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    if (!cancelInstall.get()) throw e
+                                    // Cancelled by the user: the half-written file is already gone; also take back what this run had finished.
+                                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                                        finished.forEach { entry ->
+                                            val name = File(entry.version.fileName).name
+                                            File(File(dir, "mods"), name).delete()
+                                            File(File(dir, "mods"), name + DISABLED_SUFFIX).delete()
+                                            removeInstalledMod(dir, entry.version.fileName)
+                                        }
+                                    }
+                                    status = tr(R.string.download_cancelled)
+                                    onInstalled()
+                                } catch (e: Exception) {
+                                    failure = e.message ?: tr(R.string.mod_screens_041)
+                                    status = null
+                                    onInstalled()
+                                } finally {
+                                    installing = false
+                                }
                             }
-                        }
-                        status = tr(R.string.download_cancelled)
-                        onInstalled()
-                    } catch (e: Exception) {
-                        failure = e.message ?: tr(R.string.mod_screens_041)
-                        status = null
-                        onInstalled()
-                    } finally {
-                        installing = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            when {
+                                installedRecord != null && sameVersion -> tr(R.string.mod_reinstall)
+                                installedRecord != null -> tr(R.string.mod_switch_version)
+                                extra > 0 -> tr(R.string.mod_screens_042, extra)
+                                else -> tr(R.string.mod_screens_043)
+                            },
+                            maxLines = 1, softWrap = false
+                        )
                     }
                 }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            val extra = (p?.required?.size ?: 0) + (p?.optional?.count { optionalChecked[it.version.projectId] == true } ?: 0)
-            Text(if (extra > 0) tr(R.string.mod_screens_042, extra) else tr(R.string.mod_screens_043))
+            }
         }
-        Spacer(Modifier.height(12.dp))
+    }
+
+    // Version picker
+    val allVersions = list.orEmpty()
+    BottomSelectionSheet(
+        title = tr(R.string.mod_pick_title), onDismiss = { versionSheet = false },
+        subtitle = tr(R.string.mod_pick_count, allVersions.size), visible = versionSheet,
+        pinnedContent = {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("all" to tr(R.string.mod_filter_all), "release" to channelLabel("release"), "beta" to channelLabel("beta"), "alpha" to channelLabel("alpha")).forEach { (key, label) ->
+                    androidx.compose.material3.FilterChip(selected = channelFilter == key, onClick = { channelFilter = key }, label = { Text(label, maxLines = 1, softWrap = false) })
+                }
+            }
+        }
+    ) {
+        items(allVersions.filter { channelFilter == "all" || it.channel == channelFilter }, key = { it.versionId }) { v ->
+            Surface(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(MaterialTheme.shapes.medium).clickable { chosen = v; versionSheet = false },
+                shape = MaterialTheme.shapes.medium,
+                color = if (v == chosen) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(v.versionNumber, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            DetailChip(channelLabel(v.channel), good = v.channel == "release", warn = v.channel != "release")
+                            if (v == recommended) DetailChip(tr(R.string.mod_recommended_tag), primary = true)
+                            if (installedRecord?.versionId == v.versionId) DetailChip(tr(R.string.mod_installed_badge), good = true)
+                        }
+                        Text("${v.published.take(10)} · ${v.fileName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (v == chosen) Text("✓", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    // Full-screen screenshot viewer
+    if (shotIndex >= 0) {
+        val shots = details?.screenshots.orEmpty()
+        androidx.compose.ui.window.Dialog(onDismissRequest = { shotIndex = -1 }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f)).clickable { shotIndex = -1 }) {
+                val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = shotIndex.coerceIn(0, (shots.size - 1).coerceAtLeast(0))) { shots.size }
+                androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                    AsyncImage(model = shots[page], contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                }
+                Text("${pager.currentPage + 1} / ${shots.size}", Modifier.align(Alignment.BottomCenter).padding(24.dp), color = Color.White)
+            }
+        }
     }
 
     failure?.let { message ->
@@ -616,6 +758,39 @@ private fun ModDetailPage(
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { failure = null }) { Text(tr(R.string.mod_screens_044)) } }
         )
+    }
+}
+
+@Composable
+private fun DetailChip(text: String, primary: Boolean = false, good: Boolean = false, warn: Boolean = false) {
+    val green = Color(0xFF2E9E5B)
+    val amber = Color(0xFFD98A00)
+    val bg = when {
+        primary -> MaterialTheme.colorScheme.primaryContainer
+        good -> green.copy(alpha = 0.15f)
+        warn -> amber.copy(alpha = 0.18f)
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val fg = when {
+        primary -> MaterialTheme.colorScheme.onPrimaryContainer
+        good -> green
+        warn -> amber
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(shape = RoundedCornerShape(9.dp), color = bg) {
+        Text(text, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun DepRow(entry: ModPlanEntry, subtitle: String, trailing: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        AsyncImage(model = entry.project?.iconUrl, contentDescription = null, modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)))
+        Column(Modifier.weight(1f)) {
+            Text(entry.project?.title ?: entry.version.projectId, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing()
     }
 }
 

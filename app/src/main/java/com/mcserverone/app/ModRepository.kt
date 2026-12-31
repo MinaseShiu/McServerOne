@@ -217,6 +217,32 @@ internal class ModRepository(private val curseForgeKey: String) {
         null
     }
 
+    /** Long description, screenshots and page link of a project; null when it cannot be read. */
+    fun details(source: ModSource, id: String): ModDetails? = try {
+        when (source) {
+            ModSource.MODRINTH -> {
+                val o = JSONObject(get("https://api.modrinth.com/v2/project/${enc(id)}"))
+                val gallery = o.optJSONArray("gallery")
+                val shots = (0 until (gallery?.length() ?: 0)).map { gallery!!.getJSONObject(it) }
+                    .sortedWith(compareByDescending<JSONObject> { it.optBoolean("featured") }.thenBy { it.optInt("ordering") })
+                    .mapNotNull { it.str("url") }
+                val cats = o.optJSONArray("categories")
+                val labels = (0 until (cats?.length() ?: 0)).mapNotNull { MODRINTH_CATEGORY_LABELS[cats!!.getString(it)] }
+                ModDetails(markdownToPlain(o.optString("body")), shots, o.str("slug")?.let { "https://modrinth.com/mod/$it" }, labels)
+            }
+            ModSource.CURSEFORGE -> {
+                val d = cfGet("/mods/${enc(id)}").getJSONObject("data")
+                val arr = d.optJSONArray("screenshots")
+                val shots = (0 until (arr?.length() ?: 0)).mapNotNull { arr!!.getJSONObject(it).str("url") }
+                val html = runCatching { cfGet("/mods/${enc(id)}/description").optString("data") }.getOrDefault("")
+                val text = if (html.isBlank()) d.optString("summary") else htmlToPlain(html)
+                ModDetails(text, shots, d.optJSONObject("links")?.str("websiteUrl"), emptyList())
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     // ---------- versions (strict: exact Minecraft version AND loader) ----------
 
     fun versionsFor(source: ModSource, projectId: String, mcVersion: String, loaders: List<String>): List<ModFileVersion> =
@@ -540,3 +566,50 @@ internal fun installedModKeys(serverDir: File): Set<String> =
     readInstalledMods(serverDir).mapNotNull { r ->
         ModSource.values().firstOrNull { it.name == r.source }?.let { modKey(it, r.projectId) }
     }.toSet()
+
+internal data class ModDetails(val description: String, val screenshots: List<String>, val pageUrl: String?, val categories: List<String>)
+
+private const val DESCRIPTION_LIMIT = 2000
+
+/** Modrinth descriptions are Markdown (often with images and HTML); keep only readable text. */
+internal fun markdownToPlain(src: String): String {
+    var s = src.replace("\r", "")
+    s = Regex("(?s)```.*?```").replace(s, "")
+    s = Regex("(?s)<!--.*?-->").replace(s, "")
+    s = Regex("!\\[[^\\]]*\\]\\([^)]*\\)").replace(s, "")
+    s = Regex("\\[([^\\]]*)\\]\\([^)]*\\)").replace(s) { it.groupValues[1] }
+    s = Regex("<[^>]+>").replace(s, "")
+    s = Regex("(?m)^\\s{0,3}#{1,6}\\s*").replace(s, "")
+    s = Regex("(?m)^\\s*[-*+]\\s+").replace(s, "• ")
+    s = s.replace("**", "").replace("__", "").replace("`", "").replace("&nbsp;", " ").replace("&amp;", "&")
+    return tidyDescription(s)
+}
+
+internal fun htmlToPlain(html: String): String =
+    tidyDescription(androidx.core.text.HtmlCompat.fromHtml(html, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString().replace("\uFFFC", ""))
+
+private fun tidyDescription(text: String): String {
+    val t = Regex("[ \\t]+\\n").replace(text, "\n").let { Regex("\\n{3,}").replace(it, "\n\n") }.trim()
+    return if (t.length > DESCRIPTION_LIMIT) t.take(DESCRIPTION_LIMIT).trimEnd() + "…" else t
+}
+
+/** Installed mods of one server, loaded once so lists can mark entries without touching the disk per row. */
+internal class InstalledIndex(private val records: List<InstalledModRecord>, files: List<String>) {
+    private fun norm(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
+    private val fileNorms = files.map { norm(it) }
+
+    fun find(project: ModProject): InstalledModRecord? {
+        records.firstOrNull { it.source == project.source.name && it.projectId == project.id }?.let { return it }
+        val t = norm(project.title)
+        if (t.length < 3) return null
+        records.firstOrNull { norm(it.title) == t }?.let { return it }
+        val hit = fileNorms.indexOfFirst { it.startsWith(t) }
+        return if (hit >= 0) InstalledModRecord("", "", "", project.title, "") else null
+    }
+}
+
+internal fun loadInstalledIndex(serverDir: File): InstalledIndex =
+    InstalledIndex(
+        readInstalledMods(serverDir),
+        File(serverDir, "mods").listFiles()?.filter { it.isFile }?.map { it.name.removeSuffix(DISABLED_SUFFIX) }.orEmpty()
+    )

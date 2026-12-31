@@ -354,4 +354,26 @@
     <string name="direct_copy_addr">复制地址</string>
     <string name="direct_set">设置</string>
     <string name="ddns_sheet_title">域名解析（Cloudflare）</string>
+    <string name="mod_detail_title">模组详情</string>
+    <string name="mod_installed_badge">已安装</string>
+    <string name="mod_installed_current">已安装 · 当前就是此版本</string>
+    <string name="mod_installed_other">已安装 · 当前文件 %1$s</string>
+    <string name="mod_installed_manual">已安装（手动放入或来源不明）</string>
+    <string name="mod_about">简介</string>
+    <string name="mod_expand">展开</string>
+    <string name="mod_collapse">收起</string>
+    <string name="mod_open_page">在浏览器打开项目主页</string>
+    <string name="mod_screenshots">截图</string>
+    <string name="mod_install_version">安装版本</string>
+    <string name="mod_recommended_tag">推荐</string>
+    <string name="mod_pick_other">选择其他版本（共 %1$d 个） ›</string>
+    <string name="mod_pick_title">选择版本</string>
+    <string name="mod_pick_count">共 %1$d 个版本</string>
+    <string name="mod_filter_all">全部</string>
+    <string name="mod_deps">依赖</string>
+    <string name="mod_dep_required_line">必需 · %1$s · 将自动安装</string>
+    <string name="mod_dep_optional_line">可选 · %1$s</string>
+    <string name="mod_dep_auto">自动</string>
+    <string name="mod_reinstall">重新安装此版本</string>
+    <string name="mod_switch_version">更换为此版本</string>
 </resources>
