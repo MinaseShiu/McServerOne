@@ -116,16 +116,41 @@ internal class ModRepository(private val curseForgeKey: String) {
         }
     }
 
+    private val pool = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, String>>()
+
+    private fun <T> async(block: () -> T): java.util.concurrent.Future<T> = pool.submit(java.util.concurrent.Callable { block() })
+
+    private fun <T> java.util.concurrent.Future<T>.await(): T =
+        try { get() } catch (e: java.util.concurrent.ExecutionException) { throw (e.cause as? Exception) ?: e }
+
+    /**
+     * Mirror and official address are asked at the same time and the first good answer wins, so a slow or
+     * unreachable mirror (or a VPN that only helps one of them) no longer costs a full timeout. Answers are
+     * cached briefly because the detail page asks for the same project several times.
+     */
     private fun get(address: String, headers: Map<String, String> = emptyMap()): String {
-        var last: Exception? = null
-        for (candidate in candidates(address)) {
-            try { return getOnce(candidate, headers) } catch (e: Exception) { last = e }
+        val key = address + "|" + headers.hashCode()
+        val now = System.currentTimeMillis()
+        cache[key]?.let { if (now - it.first < 300_000) return it.second }
+        val list = candidates(address)
+        val text = if (list.size == 1) getOnce(list[0], headers) else {
+            val tasks = list.map { c -> java.util.concurrent.Callable { getOnce(c, headers) } }
+            try {
+                pool.invokeAny(tasks, 25, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (e: java.util.concurrent.ExecutionException) {
+                throw (e.cause as? Exception) ?: e
+            } catch (e: java.util.concurrent.TimeoutException) {
+                throw IOException(tr(R.string.mod_repository_020))
+            }
         }
-        throw last ?: IOException(tr(R.string.mod_repository_020))
+        if (cache.size > 200) cache.clear()
+        cache[key] = now to text
+        return text
     }
 
     private fun getOnce(address: String, headers: Map<String, String>): String =
-        httpGetText(address, headers + ("Accept" to "application/json"), errorPrefix = tr(R.string.mod_repository_021))
+        httpGetText(address, headers + ("Accept" to "application/json"), connectMs = 8000, readMs = 15000, errorPrefix = tr(R.string.mod_repository_021))
 
     private fun cfGet(path: String): JSONObject {
         if (!curseForgeAvailable) throw IOException(tr(R.string.mod_repository_022))
@@ -372,6 +397,10 @@ internal class ModRepository(private val curseForgeKey: String) {
         queue.add(main to 0)
         while (queue.isNotEmpty()) {
             val (current, depth) = queue.removeFirst()
+            // Look the required dependencies up in parallel instead of one after another.
+            val prefetch = current.dependencies.filter { it.kind == DepKind.REQUIRED }
+                .mapNotNull { d -> dependencyProjectId(source, d) }.distinct().filter { modKey(source, it) !in seen }
+                .associateWith { id -> async { projectInfo(source, id) } to async { recommended(versionsFor(source, id, mcVersion, loaders)) } }
             for (dep in current.dependencies) {
                 val depId = dependencyProjectId(source, dep) ?: continue
                 val key = modKey(source, depId)
@@ -380,8 +409,9 @@ internal class ModRepository(private val curseForgeKey: String) {
                         warnings.add(tr(R.string.mod_repository_023, projectInfo(source, depId)?.title ?: depId, current.fileName))
                     }
                     DepKind.REQUIRED -> if (seen.add(key)) {
-                        val info = projectInfo(source, depId)
-                        val rec = recommended(versionsFor(source, depId, mcVersion, loaders))
+                        val pre = prefetch[depId]
+                        val info = if (pre != null) pre.first.await() else projectInfo(source, depId)
+                        val rec = if (pre != null) pre.second.await() else recommended(versionsFor(source, depId, mcVersion, loaders))
                         if (rec != null && alreadyHave(info?.title, rec.fileName)) {
                             // present already: do not offer it again, but still check its own dependencies
                             if (depth < 3) queue.add(rec to depth + 1)
@@ -405,12 +435,16 @@ internal class ModRepository(private val curseForgeKey: String) {
                 else warnings.add(tr(R.string.mod_repository_025, mcVersion))
             }
         }
+        val optionalPre = main.dependencies.filter { it.kind == DepKind.OPTIONAL }
+            .mapNotNull { d -> dependencyProjectId(source, d) }.distinct().filter { modKey(source, it) !in seen }
+            .associateWith { id -> async { recommended(versionsFor(source, id, mcVersion, loaders)) } to async { projectInfo(source, id) } }
         for (dep in main.dependencies) {
             if (dep.kind != DepKind.OPTIONAL) continue
             val depId = dependencyProjectId(source, dep) ?: continue
             if (!seen.add(modKey(source, depId))) continue
-            val rec = recommended(versionsFor(source, depId, mcVersion, loaders)) ?: continue
-            val info = projectInfo(source, depId)
+            val pre = optionalPre[depId]
+            val rec = (if (pre != null) pre.first.await() else recommended(versionsFor(source, depId, mcVersion, loaders))) ?: continue
+            val info = if (pre != null) pre.second.await() else projectInfo(source, depId)
             if (alreadyHave(info?.title, rec.fileName)) continue
             optional.add(ModPlanEntry(info, rec))
         }
