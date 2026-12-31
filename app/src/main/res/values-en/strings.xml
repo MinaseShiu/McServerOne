@@ -1648,4 +1648,18 @@
     <string name="mod_dep_auto">Auto</string>
     <string name="mod_reinstall">Reinstall this version</string>
     <string name="mod_switch_version">Switch to this version</string>
+    <string name="world_import_title">Import world</string>
+    <string name="world_opt_switch">Import and switch to it</string>
+    <string name="world_opt_switch_desc">Imports it as a new world and makes the server use it. Existing worlds are kept.</string>
+    <string name="world_opt_replace">Replace current world</string>
+    <string name="world_opt_replace_desc">Overwrites the current world with it. The current world is backed up first.</string>
+    <string name="world_opt_only">Import only</string>
+    <string name="world_opt_only_desc">Adds it to the world list without changing the world in use.</string>
+    <string name="world_start_import">Start import</string>
+    <string name="world_detail_title">World details</string>
+    <string name="world_download_subtitle">From CurseForge - server Minecraft %1$s</string>
+    <string name="world_files_title">Files (matching your %1$s first)</string>
+    <string name="world_files_plain">Files</string>
+    <string name="world_match_tag">Matches %1$s</string>
+    <string name="world_mismatch_short">differs from the current version</string>
 </resources>

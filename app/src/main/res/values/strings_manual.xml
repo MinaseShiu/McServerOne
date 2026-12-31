@@ -376,4 +376,18 @@
     <string name="mod_dep_auto">自动</string>
     <string name="mod_reinstall">重新安装此版本</string>
     <string name="mod_switch_version">更换为此版本</string>
+    <string name="world_import_title">导入世界</string>
+    <string name="world_opt_switch">导入并切换使用</string>
+    <string name="world_opt_switch_desc">导入为新世界，并让服务器改用它。原有世界保留。</string>
+    <string name="world_opt_replace">替换当前世界</string>
+    <string name="world_opt_replace_desc">用它覆盖当前世界，覆盖前会自动备份当前世界。</string>
+    <string name="world_opt_only">仅导入</string>
+    <string name="world_opt_only_desc">放进世界列表，不改变当前使用的世界。</string>
+    <string name="world_start_import">开始导入</string>
+    <string name="world_detail_title">世界详情</string>
+    <string name="world_download_subtitle">来自 CurseForge · 当前服务器 Minecraft %1$s</string>
+    <string name="world_files_title">文件（与你的 %1$s 匹配的在前）</string>
+    <string name="world_files_plain">文件</string>
+    <string name="world_match_tag">匹配 %1$s</string>
+    <string name="world_mismatch_short">与当前版本不一致</string>
 </resources>

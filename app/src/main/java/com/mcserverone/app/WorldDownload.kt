@@ -2,6 +2,10 @@ package com.mcserverone.app
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -89,6 +93,8 @@ internal data class WorldFileVersion(
     val downloadUrl: String?
 )
 
+internal data class WorldDetails(val description: String, val screenshots: List<String>, val categories: List<String>)
+
 internal class WorldRepository(private val key: String) {
     val available: Boolean get() = key.isNotBlank()
 
@@ -145,6 +151,21 @@ internal class WorldRepository(private val key: String) {
                 downloadUrl = if (f.isNull("downloadUrl")) null else f.optString("downloadUrl").takeIf { it.isNotEmpty() }
             )
         }
+    }
+
+    /** Long description, screenshots and category names of a world project; null when unavailable. */
+    fun details(projectId: String): WorldDetails? = try {
+        val d = cfGet("/mods/${enc(projectId)}").getJSONObject("data")
+        val shots = d.optJSONArray("screenshots")
+        val cats = d.optJSONArray("categories")
+        val html = runCatching { cfGet("/mods/${enc(projectId)}/description").optString("data") }.getOrDefault("")
+        WorldDetails(
+            description = if (html.isBlank()) d.optString("summary") else htmlToPlain(html),
+            screenshots = (0 until (shots?.length() ?: 0)).mapNotNull { shots!!.getJSONObject(it).optString("url").takeIf { u -> u.isNotEmpty() } },
+            categories = (0 until (cats?.length() ?: 0)).map { worldCategoryName(cats!!.getJSONObject(it).optString("name")) }.filter { it.isNotBlank() }
+        )
+    } catch (_: Exception) {
+        null
     }
 
     private fun resolveUrl(projectId: String, file: WorldFileVersion): String? {
@@ -342,36 +363,73 @@ internal fun WorldDownloadScreen(
 
     val chosen = chosenFile
     val project = opened
-    if (chosen != null && project != null) {
-        AlertDialog(
-            onDismissRequest = { chosenFile = null },
-            title = { Text(tr(R.string.world_download_015)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(chosen.fileName, style = MaterialTheme.typography.bodySmall)
-                    Text(tr(R.string.world_download_016), style = MaterialTheme.typography.bodySmall)
-                    Text(tr(R.string.world_download_017), style = MaterialTheme.typography.bodySmall)
-                    Text(tr(R.string.world_download_018), style = MaterialTheme.typography.bodySmall)
-                    if (mcVersion != null && chosen.gameVersions.isNotEmpty() && mcVersion !in chosen.gameVersions) {
-                        Text(tr(R.string.world_version_mismatch, chosen.gameVersions.joinToString(tr(R.string.list_separator)), mcVersion), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    var details by remember { mutableStateOf<WorldDetails?>(null) }
+    var descExpanded by remember { mutableStateOf(false) }
+    var shotIndex by remember { mutableStateOf(-1) }
+    var modeSheet by remember { mutableStateOf(false) }
+    var modeChoice by remember { mutableStateOf("switch") }
+    LaunchedEffect(opened) {
+        details = null; descExpanded = false
+        val p = opened ?: return@LaunchedEffect
+        details = withContext(Dispatchers.IO) { repo.details(p.id) }
+    }
+
+    // Import mode picker: three option cards instead of a wall of text with three text buttons.
+    BottomSelectionSheet(
+        title = tr(R.string.world_import_title), subtitle = chosen?.let { it.fileName + if (it.size > 0) " · " + formatBytes(it.size) else "" },
+        visible = modeSheet, onDismiss = { modeSheet = false }
+    ) {
+        item {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(
+                    Triple("switch", tr(R.string.world_opt_switch), tr(R.string.world_opt_switch_desc)),
+                    Triple("replace", tr(R.string.world_opt_replace), tr(R.string.world_opt_replace_desc)),
+                    Triple("only", tr(R.string.world_opt_only), tr(R.string.world_opt_only_desc))
+                ).forEach { (key, title, desc) ->
+                    val on = modeChoice == key
+                    androidx.compose.material3.Surface(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { modeChoice = key },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (on) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else androidx.compose.ui.graphics.Color.Transparent,
+                        border = androidx.compose.foundation.BorderStroke(if (on) 1.5.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(title, fontWeight = FontWeight.SemiBold)
+                            Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
-            },
-            confirmButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = { chosenFile = null; startDownload(project, chosen, "switch") }) { Text(tr(R.string.world_download_019)) }
-                    TextButton(onClick = { chosenFile = null; startDownload(project, chosen, "replace") }) { Text(tr(R.string.world_download_020)) }
-                    TextButton(onClick = { chosenFile = null; startDownload(project, chosen, "only") }) { Text(tr(R.string.world_download_021)) }
+                if (chosen != null && mcVersion != null && chosen.gameVersions.isNotEmpty() && mcVersion !in chosen.gameVersions) {
+                    androidx.compose.material3.Surface(shape = RoundedCornerShape(12.dp), color = androidx.compose.ui.graphics.Color(0xFFD98A00).copy(alpha = 0.18f)) {
+                        Text(
+                            tr(R.string.world_version_mismatch, chosen.gameVersions.joinToString(tr(R.string.list_separator)), mcVersion),
+                            Modifier.padding(11.dp), style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
-            },
-            dismissButton = { TextButton(onClick = { chosenFile = null }) { Text(tr(R.string.world_download_008)) } }
-        )
+                Button(
+                    onClick = {
+                        val f = chosenFile; val pr = opened
+                        modeSheet = false
+                        if (f != null && pr != null) startDownload(pr, f, modeChoice)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(tr(R.string.world_start_import), maxLines = 1, softWrap = false) }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(if (project == null) tr(R.string.world_download_022) else project.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (project == null) tr(R.string.world_download_022) else tr(R.string.world_detail_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             BackIconButton(onClick = { if (project != null) { onOpenedChange(null); files = null } else onBack() })
+        }
+        if (project == null) {
+            Text(
+                tr(R.string.world_download_subtitle, mcVersion ?: tr(R.string.common_unknown)),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         WorldTaskCard(instanceId)
         if (locked) Text(tr(R.string.world_download_024), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -387,56 +445,34 @@ internal fun WorldDownloadScreen(
                 keyboardActions = KeyboardActions(onSearch = { submitted = query.trim(); kbW?.hide() }),
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
             )
-            if (mcVersion != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = versionOnly, onClick = { versionOnly = !versionOnly }, label = { Text(tr(R.string.world_download_027, mcVersion)) })
+            // Same filter row as the mod page: version switch on the left, category drop-down on the right.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (mcVersion != null) {
+                    FilterChip(selected = versionOnly, onClick = { versionOnly = !versionOnly }, label = { Text(tr(R.string.world_download_027, mcVersion), maxLines = 1, softWrap = false) })
                 }
-            }
-            if (categories.isNotEmpty()) {
-                OutlinedButton(
-                    onClick = { categorySheet = true },
-                    modifier = Modifier.fillMaxWidth().height(40.dp),
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)
-                ) {
-                    Text(
-                        categories.firstOrNull { it.first == category }?.let { worldCategoryName(it.second) } ?: tr(R.string.world_download_028),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
-                    )
-                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = tr(R.string.world_download_029))
-                }
-            }
-            run {
-                BottomSelectionSheet(
-                    visible = categorySheet,
-                    title = tr(R.string.world_download_029),
-                    subtitle = tr(R.string.world_download_030),
-                    onDismiss = { categorySheet = false }
-                ) {
-                    items(listOf<Pair<Int, String>?>(null) + categories, key = { it?.first ?: -1 }) { option ->
-                        SelectionOptionRow(option?.let { worldCategoryName(it.second) } ?: tr(R.string.world_download_028), category == option?.first) {
-                            category = option?.first
-                            categorySheet = false
-                        }
-                    }
-                }
+                Spacer(Modifier.weight(1f))
+                CategoryDropdown(
+                    allLabel = tr(R.string.world_download_028),
+                    options = categories.map { it.first.toString() to worldCategoryName(it.second) },
+                    selectedId = category?.toString(),
+                    onSelect = { id -> category = id?.toIntOrNull() }
+                )
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(results, key = { it.id }) { p ->
-                    Card(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { onOpenedChange(p) },
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    androidx.compose.material3.Surface(
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable { onOpenedChange(p) },
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (p.logo != null) {
-                                AsyncImage(model = p.logo, contentDescription = null, contentScale = ContentScale.Crop,
-                                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
-                            }
+                            AsyncImage(model = p.logo, contentDescription = null, contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(58.dp).clip(RoundedCornerShape(14.dp)))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(p.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOfNotNull(p.author, tr(R.string.world_download_031, p.downloads)).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(listOfNotNull(p.author, tr(R.string.world_download_031, p.downloads)).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(p.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -446,37 +482,123 @@ internal fun WorldDownloadScreen(
                 if (!loading && results.isEmpty() && error == null) item { Text(tr(R.string.world_download_032), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         } else {
-            Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(project.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                project.pageUrl?.let { url ->
-                    OutlinedButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }, modifier = Modifier.fillMaxWidth()) {
-                        Text(tr(R.string.world_download_033))
+            val fileList = files
+            // Files that fit the server's Minecraft version come first.
+            val ordered = remember(fileList, mcVersion) {
+                fileList?.sortedByDescending { f -> mcVersion != null && mcVersion in f.gameVersions }
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                androidx.compose.material3.Surface(
+                    Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                            AsyncImage(model = project.logo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(project.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    WorldChip("CurseForge", primary = true)
+                                    project.author?.let { WorldChip(it) }
+                                    WorldChip(tr(R.string.world_download_031, project.downloads))
+                                }
+                                val cats = details?.categories.orEmpty()
+                                if (cats.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { cats.take(4).forEach { WorldChip(it) } }
+                            }
+                        }
+                        val full = details?.description?.takeIf { it.isNotBlank() } ?: project.summary
+                        Text(tr(R.string.mod_about), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(full, style = MaterialTheme.typography.bodyMedium, maxLines = if (descExpanded) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis)
+                        if (full.length > 160) {
+                            Text(if (descExpanded) tr(R.string.mod_collapse) else tr(R.string.mod_expand), Modifier.clickable { descExpanded = !descExpanded },
+                                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
+                        project.pageUrl?.let { url ->
+                            Text(tr(R.string.world_download_033), Modifier.clickable {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
-                val fileList = files
+
+                val shots = details?.screenshots.orEmpty()
+                if (shots.isNotEmpty()) {
+                    Text(tr(R.string.mod_screenshots), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(shots.size) { i ->
+                            AsyncImage(
+                                model = shots[i], contentDescription = null, contentScale = ContentScale.Crop,
+                                modifier = Modifier.height(150.dp).width(266.dp).clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant).clickable { shotIndex = i }
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    if (mcVersion != null) tr(R.string.world_files_title, mcVersion) else tr(R.string.world_files_plain),
+                    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 when {
                     filesError != null -> Text(filesError.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    fileList == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                    fileList.isEmpty() -> Text(tr(R.string.world_download_034), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(fileList, key = { it.id }) { f ->
-                            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(f.displayName, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    val meta = listOfNotNull(
-                                        f.gameVersions.takeIf { it.isNotEmpty() }?.joinToString(tr(R.string.world_download_007)),
-                                        f.date.takeIf { it.isNotEmpty() },
-                                        formatBytes(f.size).takeIf { f.size > 0 }
-                                    )
-                                    Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Button(onClick = { chosenFile = f }, enabled = !busy && !locked, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.world_download_035)) }
+                    ordered == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    ordered.isEmpty() -> Text(tr(R.string.world_download_034), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> ordered.forEach { f ->
+                        val fits = mcVersion != null && mcVersion in f.gameVersions
+                        val recommended = fits && f == ordered.first()
+                        androidx.compose.material3.Surface(
+                            Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+                            color = if (recommended) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = androidx.compose.foundation.BorderStroke(if (recommended) 1.5.dp else 1.dp, if (recommended) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(f.displayName, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (fits) WorldChip(tr(R.string.world_match_tag, mcVersion ?: ""), good = true)
+                                    else if (mcVersion != null && f.gameVersions.isNotEmpty()) WorldChip(f.gameVersions.first(), warn = true)
                                 }
+                                val meta = listOfNotNull(
+                                    f.gameVersions.takeIf { it.isNotEmpty() }?.joinToString(tr(R.string.world_download_007)),
+                                    f.date.takeIf { it.isNotEmpty() },
+                                    formatBytes(f.size).takeIf { f.size > 0 }
+                                )
+                                Text(meta.joinToString(" · ") + if (!fits && mcVersion != null && f.gameVersions.isNotEmpty()) " · " + tr(R.string.world_mismatch_short) else "",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val action: @Composable () -> Unit = { Text(tr(R.string.world_download_035), maxLines = 1, softWrap = false) }
+                                if (fits || mcVersion == null) Button(onClick = { chosenFile = f; modeChoice = "switch"; modeSheet = true }, enabled = !busy && !locked, modifier = Modifier.fillMaxWidth()) { action() }
+                                else OutlinedButton(onClick = { chosenFile = f; modeChoice = "switch"; modeSheet = true }, enabled = !busy && !locked, modifier = Modifier.fillMaxWidth()) { action() }
                             }
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
             }
         }
+    }
+
+    // Full-screen screenshot viewer
+    if (shotIndex >= 0) {
+        val shots = details?.screenshots.orEmpty()
+        androidx.compose.ui.window.Dialog(onDismissRequest = { shotIndex = -1 }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.92f)).clickable { shotIndex = -1 }) {
+                val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = shotIndex.coerceIn(0, (shots.size - 1).coerceAtLeast(0))) { shots.size }
+                androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                    AsyncImage(model = shots[page], contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                }
+                Text("${pager.currentPage + 1} / ${shots.size}", Modifier.align(Alignment.BottomCenter).padding(24.dp), color = androidx.compose.ui.graphics.Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorldChip(text: String, primary: Boolean = false, good: Boolean = false, warn: Boolean = false) {
+    val green = androidx.compose.ui.graphics.Color(0xFF2E9E5B)
+    val amber = androidx.compose.ui.graphics.Color(0xFFD98A00)
+    val bg = when { primary -> MaterialTheme.colorScheme.primaryContainer; good -> green.copy(alpha = 0.15f); warn -> amber.copy(alpha = 0.18f); else -> MaterialTheme.colorScheme.surfaceVariant }
+    val fg = when { primary -> MaterialTheme.colorScheme.onPrimaryContainer; good -> green; warn -> amber; else -> MaterialTheme.colorScheme.onSurfaceVariant }
+    androidx.compose.material3.Surface(shape = RoundedCornerShape(9.dp), color = bg) {
+        Text(text, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1, softWrap = false)
     }
 }
 

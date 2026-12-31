@@ -290,60 +290,12 @@ internal fun ModManagerScreen(
                 )
             }
             Spacer(Modifier.weight(1f))
-            androidx.compose.foundation.layout.Box {
-                OutlinedButton(
-                    onClick = { categorySheet = true },
-                    enabled = categories.isNotEmpty(),
-                    modifier = Modifier.widthIn(max = 150.dp).height(36.dp),
-                    shape = MaterialTheme.shapes.medium,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)
-                ) {
-                    Text(category?.label ?: tr(R.string.mod_screens_021), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, contentDescription = tr(R.string.mod_screens_022))
-                }
-                if (categorySheet) {
-                    val density = androidx.compose.ui.platform.LocalDensity.current
-                    var buttonBottomPx by remember { mutableStateOf(0f) }
-                    androidx.compose.ui.window.Popup(
-                        popupPositionProvider = object : androidx.compose.ui.window.PopupPositionProvider {
-                            override fun calculatePosition(
-                                anchorBounds: androidx.compose.ui.unit.IntRect,
-                                windowSize: androidx.compose.ui.unit.IntSize,
-                                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
-                                popupContentSize: androidx.compose.ui.unit.IntSize
-                            ): androidx.compose.ui.unit.IntOffset {
-                                buttonBottomPx = anchorBounds.bottom.toFloat()
-                                return androidx.compose.ui.unit.IntOffset(anchorBounds.right - popupContentSize.width, anchorBounds.bottom)
-                            }
-                        },
-                        onDismissRequest = { categorySheet = false },
-                        properties = androidx.compose.ui.window.PopupProperties(focusable = true)
-                    ) {
-                        val maxHeight = with(density) { (pageBottomPx - buttonBottomPx).coerceAtLeast(160f).toDp() }
-                        Surface(
-                            modifier = Modifier.width(200.dp).heightIn(max = maxHeight - 4.dp),
-                            shape = MaterialTheme.shapes.medium,
-                            tonalElevation = 6.dp,
-                            shadowElevation = 8.dp,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
-                                (listOf<ModCategory?>(null) + categories).forEach { option ->
-                                    Text(
-                                        option?.label ?: tr(R.string.mod_screens_021),
-                                        fontWeight = if (category?.id == option?.id) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (category?.id == option?.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.fillMaxWidth().clickable { category = option; categorySheet = false }
-                                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            CategoryDropdown(
+                allLabel = tr(R.string.mod_screens_021),
+                options = categories.map { it.id to it.label },
+                selectedId = category?.id,
+                onSelect = { id -> category = categories.firstOrNull { it.id == id } }
+            )
         }
         AnimatedContent(
             targetState = source,
