@@ -84,7 +84,9 @@ internal fun TunnelScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(TunnelPage.Main) }
-    var direct by remember { mutableStateOf(false) }
+    // Remembered across navigation: leaving the page and coming back keeps the tab that was open.
+    var direct by remember { mutableStateOf(prefs.getBoolean("tunnel_direct_tab", false)) }
+    fun selectDirect(value: Boolean) { direct = value; prefs.edit().putBoolean("tunnel_direct_tab", value).apply() }
     // One provider is in use at a time; credentials, client and tunnel selection are kept per provider.
     var providerId by remember { mutableStateOf(currentProviderId(prefs)) }
     val provider = TunnelProviders.get(providerId)
@@ -358,8 +360,8 @@ internal fun TunnelScreen(
             }
         }
         androidx.compose.material3.TabRow(selectedTabIndex = if (direct) 1 else 0) {
-            androidx.compose.material3.Tab(selected = !direct, onClick = { direct = false }, text = { Text(tr(R.string.common_tunnel), maxLines = 1, softWrap = false) })
-            androidx.compose.material3.Tab(selected = direct, onClick = { direct = true }, text = { Text(tr(R.string.direct_tab), maxLines = 1, softWrap = false) })
+            androidx.compose.material3.Tab(selected = !direct, onClick = { selectDirect(false) }, text = { Text(tr(R.string.common_tunnel), maxLines = 1, softWrap = false) })
+            androidx.compose.material3.Tab(selected = direct, onClick = { selectDirect(true) }, text = { Text(tr(R.string.direct_tab), maxLines = 1, softWrap = false) })
         }
         androidx.compose.animation.AnimatedContent(
             targetState = direct,
@@ -374,7 +376,12 @@ internal fun TunnelScreen(
             label = "tunnelDirectSwitch"
         ) { isDirect ->
         if (isDirect) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (TunnelState.running) {
+                    androidx.compose.material3.Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Text(tr(R.string.direct_tunnel_running, if (isET) "EasyTier" else provider.displayName), Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
                 PublicDirectPage(serverPort, ServerRuntimeState.running)
             }
         } else

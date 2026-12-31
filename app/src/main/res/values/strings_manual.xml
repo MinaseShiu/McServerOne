@@ -393,4 +393,5 @@
     <string name="world_file_to_download">下载的文件</string>
     <string name="world_pick_title">选择文件</string>
     <string name="ddns_auto">服务器启动时自动更新解析</string>
+    <string name="direct_tunnel_running">隧道正在运行（%1$s）。隧道与公网直连互不影响，朋友可以任选一种方式连接。</string>
 </resources>

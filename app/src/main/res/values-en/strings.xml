@@ -1665,4 +1665,5 @@
     <string name="world_file_to_download">File to download</string>
     <string name="world_pick_title">Choose file</string>
     <string name="ddns_auto">Update DNS automatically when a server starts</string>
+    <string name="direct_tunnel_running">The tunnel is running (%1$s). Tunnel and direct connect do not affect each other; friends can use either.</string>
 </resources>
