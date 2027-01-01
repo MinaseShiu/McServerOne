@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -349,14 +350,18 @@ internal fun TunnelScreen(
     fun androidx.compose.foundation.layout.ColumnScope.MainPage() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(tr(R.string.tunnel_manager_060), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(tr(R.string.tunnel_screen_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr(R.string.tunnel_manager_060), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Text(tr(R.string.tunnel_screen_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             androidx.compose.material3.Surface(
                 onClick = onPickServer, enabled = instanceId != null,
+                modifier = Modifier.padding(start = 8.dp).widthIn(max = 190.dp),
                 shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant
             ) {
-                Text(tr(R.string.tunnel_screen_037) + (if (instanceId == null) tr(R.string.simple_server_settings_078) else instanceName) + " ›", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr(R.string.tunnel_screen_037) + (if (instanceId == null) tr(R.string.simple_server_settings_078) else instanceName), Modifier.weight(1f, fill = false), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                    Text(" ›", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
         androidx.compose.material3.TabRow(selectedTabIndex = if (direct) 1 else 0) {
