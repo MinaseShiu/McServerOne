@@ -350,20 +350,20 @@ internal fun TunnelScreen(
     fun androidx.compose.foundation.layout.ColumnScope.MainPage() {
         // Title and subtitle keep their natural width; only the instance name gives way (ellipsis) when it is long.
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(tr(R.string.tunnel_manager_060), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                Text(tr(R.string.tunnel_screen_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                Text(tr(R.string.tunnel_screen_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.weight(1f))
+            // Fixed width: the pill keeps the same size whatever the instance name is.
             androidx.compose.material3.Surface(
                 onClick = onPickServer, enabled = instanceId != null,
-                modifier = Modifier.padding(start = 8.dp),
+                modifier = Modifier.padding(start = 8.dp).width(158.dp),
                 shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         tr(R.string.tunnel_screen_037) + (if (instanceId == null) tr(R.string.simple_server_settings_078) else instanceName),
-                        Modifier.weight(1f, fill = false), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelLarge
                     )
                     Text(" ›", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
