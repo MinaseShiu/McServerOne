@@ -455,7 +455,9 @@ internal fun HomeState.HomeContent(
             while (true) {
                 val isForeground = lifecycleOwner?.lifecycle?.currentState
                     ?.isAtLeast(Lifecycle.State.STARTED) ?: true
-                if (isForeground && !isCheckingDirectory && !isDownloading) {
+                // While an import/backup task runs, half-written folders must not be adopted as instances
+                // (cancelling used to leave them behind in the list).
+                if (isForeground && !isCheckingDirectory && !isDownloading && !WorldTaskState.running) {
                     try {
                         val actualFolders = withContext(Dispatchers.IO) {
                             val root = AppStorage.docRoot(context, tree)
@@ -463,7 +465,7 @@ internal fun HomeState.HomeContent(
                             val servers = root.findFile(AppStorage.appDirName)?.findFile("servers")
                                 ?: return@withContext null
                             servers.listFiles().filter { it.isDirectory }
-                                .mapNotNull { it.name }.toSet()
+                                .mapNotNull { it.name }.filterNot { it.startsWith(".") }.toSet()
                         }
                         if (actualFolders == null && isRestoringStorage) {
                             isRestoringStorage = false
