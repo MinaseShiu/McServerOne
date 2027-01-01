@@ -348,23 +348,26 @@ internal fun TunnelScreen(
 
     @Composable
     fun androidx.compose.foundation.layout.ColumnScope.MainPage() {
-        Column(Modifier.fillMaxWidth()) {
-            Text(tr(R.string.tunnel_manager_060), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-            Text(tr(R.string.tunnel_screen_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
-        // Instance picker now has its own full-width row, so a long name can no longer squeeze the title.
-        androidx.compose.material3.Surface(
-            onClick = onPickServer, enabled = instanceId != null,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant
-        ) {
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    tr(R.string.tunnel_screen_037) + (if (instanceId == null) tr(R.string.simple_server_settings_078) else instanceName),
-                    Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Text(" ›", maxLines = 1, softWrap = false, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Title and subtitle keep their natural width; only the instance name gives way (ellipsis) when it is long.
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                Text(tr(R.string.tunnel_manager_060), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Text(tr(R.string.tunnel_screen_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+            }
+            Spacer(Modifier.weight(1f))
+            androidx.compose.material3.Surface(
+                onClick = onPickServer, enabled = instanceId != null,
+                modifier = Modifier.padding(start = 8.dp),
+                shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        tr(R.string.tunnel_screen_037) + (if (instanceId == null) tr(R.string.simple_server_settings_078) else instanceName),
+                        Modifier.weight(1f, fill = false), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(" ›", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
         androidx.compose.material3.TabRow(selectedTabIndex = if (direct) 1 else 0) {
