@@ -1,6 +1,8 @@
 package com.mcserverone.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.mcserverone.app.ui.BottomSelectionSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -219,35 +220,38 @@ internal fun PublicDirectPage(serverPort: Int?, serverRunning: Boolean, modifier
         Spacer(Modifier.height(24.dp))
     }
 
-    BottomSelectionSheet(title = tr(R.string.ddns_sheet_title), onDismiss = { ddnsSheet = false }, subtitle = tr(R.string.ddns_desc), visible = ddnsSheet) {
-        item {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = ddnsHost, onValueChange = { ddnsHost = it }, label = { Text(tr(R.string.ddns_host_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
-                    value = ddnsToken, onValueChange = { ddnsToken = it },
-                    label = { Text(if (ddnsHasToken) tr(R.string.ddns_token_saved) else tr(R.string.ddns_token_label)) },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth()
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = ddnsSrv, onCheckedChange = { ddnsSrv = it })
-                    Text(tr(R.string.ddns_srv, port), style = MaterialTheme.typography.bodyMedium)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = ddnsAuto, onCheckedChange = { ddnsAuto = it; prefs.edit().putBoolean(DDNS_AUTO_PREF, it).apply() })
-                    Text(tr(R.string.ddns_auto), style = MaterialTheme.typography.bodyMedium)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (ddnsHasToken) OutlinedButton(onClick = { clearDdnsToken(prefs); ddnsHasToken = false; ddnsMessage = tr(R.string.ddns_token_cleared) }, enabled = !ddnsBusy) {
+    if (ddnsSheet) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (!ddnsBusy) ddnsSheet = false },
+            title = { Text(tr(R.string.ddns_sheet_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Hint(tr(R.string.ddns_desc))
+                    OutlinedTextField(value = ddnsHost, onValueChange = { ddnsHost = it }, label = { Text(tr(R.string.ddns_host_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = ddnsToken, onValueChange = { ddnsToken = it },
+                        label = { Text(if (ddnsHasToken) tr(R.string.ddns_token_saved) else tr(R.string.ddns_token_label)) },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = ddnsSrv, onCheckedChange = { ddnsSrv = it })
+                        Text(tr(R.string.ddns_srv, port), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = ddnsAuto, onCheckedChange = { ddnsAuto = it; prefs.edit().putBoolean(DDNS_AUTO_PREF, it).apply() })
+                        Text(tr(R.string.ddns_auto), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (ddnsHasToken) TextButton(onClick = { clearDdnsToken(prefs); ddnsHasToken = false; ddnsMessage = tr(R.string.ddns_token_cleared) }, enabled = !ddnsBusy) {
                         Text(tr(R.string.ddns_clear_token), maxLines = 1, softWrap = false)
                     }
-                    Box(Modifier.weight(1f))
-                    Button(onClick = { updateDdns() }, enabled = !ddnsBusy) { Text(if (ddnsBusy) tr(R.string.direct_checking) else tr(R.string.ddns_update), maxLines = 1, softWrap = false) }
+                    if (ddnsBusy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                    ddnsMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }
-                ddnsMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
+            },
+            confirmButton = { Button(onClick = { updateDdns() }, enabled = !ddnsBusy) { Text(tr(R.string.ddns_update), maxLines = 1, softWrap = false) } },
+            dismissButton = { TextButton(onClick = { ddnsSheet = false }, enabled = !ddnsBusy) { Text(tr(R.string.main_activity_197), maxLines = 1, softWrap = false) } }
+        )
     }
 }
 
