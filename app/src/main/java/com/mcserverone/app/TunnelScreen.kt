@@ -348,25 +348,28 @@ internal fun TunnelScreen(
 
     @Composable
     fun androidx.compose.foundation.layout.ColumnScope.MainPage() {
-        // Title and subtitle keep their natural width; only the instance name gives way (ellipsis) when it is long.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text(tr(R.string.tunnel_manager_060), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                Text(tr(R.string.tunnel_screen_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-            }
-            Spacer(Modifier.weight(1f))
-            androidx.compose.material3.Surface(
-                onClick = onPickServer, enabled = instanceId != null,
-                modifier = Modifier.padding(start = 8.dp),
-                shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        tr(R.string.tunnel_screen_037) + (if (instanceId == null) tr(R.string.simple_server_settings_078) else instanceName),
-                        Modifier.weight(1f, fill = false), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(" ›", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
+        // The pill gets at most ~42% of the row (and never less than 110dp); the title takes the rest, so neither can
+        // squeeze the other to nothing in any language. A long subtitle wraps to a second line instead of being cut.
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val pillMax = maxWidth * 0.42f
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr(R.string.tunnel_manager_060), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(tr(R.string.tunnel_screen_036), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                androidx.compose.material3.Surface(
+                    onClick = onPickServer, enabled = instanceId != null,
+                    modifier = Modifier.padding(start = 8.dp).widthIn(min = 110.dp, max = pillMax),
+                    shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            tr(R.string.tunnel_screen_037) + (if (instanceId == null) tr(R.string.simple_server_settings_078) else instanceName),
+                            Modifier.weight(1f, fill = false), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Text(" ›", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }
