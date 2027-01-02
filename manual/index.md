@@ -44,6 +44,8 @@ MSO 仍在持续开发中。CI 构建成功不代表已在所有设备上验证�
 4. [服务器设置](settings)：名称、端口、难度、内存和启动参数
 5. [世界与备份](worlds)：切换世界、自动备份、完整实例备份
 6. [模组与插件](mods)：搜索并安装 Modrinth、CurseForge 内容
-7. [联机](tunnel)：SakuraFrp、OpenFrp、ChmlFrp、EasyTier
+7. [联机](tunnel)：SakuraFrp、OpenFrp、ChmlFrp、EasyTier、陶瓦联机、公网直连
 8. [应用设置与更新](app-settings)：主题、语言、下载来源、检查更新
 9. [常见问题与排错](troubleshooting)
+
+遇到问题或想反馈，欢迎加入 QQ 交流群 1095107301，或到 [GitHub Issues](https://github.com/MinaseShiu/McServerOne/issues) 提问。

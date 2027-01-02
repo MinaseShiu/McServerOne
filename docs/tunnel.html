@@ -30,7 +30,8 @@
   <main class="doc">
     <article class="content"><h1 id="联机内网穿透">联机（内网穿透）</h1>
 <p>手机一般没有公网地址，朋友无法直接连到你的服务器。MSO 内置四种方案，打开底部 <strong>内网穿透</strong> 标签配置。</p>
-<p>页面分为 <strong>控制台 / 服务商 / 隧道</strong> 三块：</p>
+<p>联机页顶部有两个标签：<strong>隧道</strong>（下文的内网穿透）和 <strong>公网直连</strong>（见<a href="#公网直连实验性">公网直连</a>）。两者互相独立：选中的标签会被记住，切换到别的导航页再回来不会变；“随服务器自动启停”只管隧道。</p>
+<p>隧道标签分为 <strong>控制台 / 服务商 / 隧道</strong> 三块：</p>
 <ul>
 <li><strong>控制台</strong>：连接状态、启动/停止、外网地址（可复制）、“随服务器自动启停”开关、日志预览。缺少条件时会直接指出并给出跳转。</li>
 <li><strong>服务商</strong>：选择服务商并填写凭证，各服务商的配置独立保存。</li>
@@ -105,6 +106,23 @@
 <p class="admonition-title">提示</p>
 <p>陶瓦房间固定使用虚拟 IP <code>10.144.144.1</code>，安全模式不可用。节点默认是陶瓦的公共节点（玩家客户端默认也连它们），可在“高级设置”里查看，一般不要修改。房间码相当于房间密码，请只发给想邀请的人。普通房间和陶瓦房间分开保存，切换不会丢掉另一种。</p>
 </div>
+<h2 id="公网直连实验性">公网直连（实验性）</h2>
+<p>如果你的家庭网络有公网地址，朋友可以<strong>不经过任何中转</strong>直接连到手机上的服务器。适合把一台闲置手机放在家里、连着家里的 Wi-Fi 长期开服。打开 <strong>联机 → 公网直连</strong>，点 <strong>检测</strong> 即可，结果会以一张结论卡片给出：能不能直连、用哪种方式、该发给朋友什么地址。</p>
+<p>检测内容：</p>
+<ul>
+<li><strong>IPv6</strong>：本机有没有公网 IPv6，并在服务器运行时自测端口是否在监听。朋友也必须有 IPv6。</li>
+<li><strong>IPv4</strong>：是否为公网地址。<code>100.64.x.x</code>–<code>100.127.x.x</code> 属于运营商级 NAT（CGNAT），外面连不进来，这种情况请改用隧道，或向运营商申请公网 IPv4。</li>
+<li><strong>UPnP</strong>：路由器支持时，可一键创建端口映射（自动续期），并显示路由器得到的外网地址。</li>
+<li><strong>域名</strong>：用 Cloudflare 托管的域名解析到你的地址，朋友可以输入域名而不是一串数字。点 <strong>域名</strong> 在弹窗里填写主机名和 Cloudflare API Token，可选同时写入 <code>_minecraft._tcp</code> SRV 记录（这样可以省略端口），并可打开“自动更新”：服务器启动约 8 秒后自动更新 DNS。Token 用 Android Keystore 加密保存，日志里不会出现。</li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title">注意</p>
+<p>直连有不少前提：手机要用<strong>家里的 Wi-Fi</strong> 开服（用移动数据时入站连接通常被运营商拦截）；家用路由/光猫的防火墙可能拦截入站 IPv6，需要在路由器里放行，或让运营商把光猫改成桥接；公网 IPv4 需要向运营商申请。这些条件不满足时，请使用隧道。</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">提示</p>
+<p>公网直连是实验功能，不同网络环境差异很大。遇到问题欢迎到交流群（QQ 1095107301）反馈。</p>
+</div>
 <h2 id="常见联机问题">常见联机问题</h2>
 <p>见 <a href="troubleshooting.html#联机">常见问题与排错</a>。</p></article>
     <footer class="doc-foot">
@@ -113,7 +131,7 @@
       <p class="disclaimer">MC Server One 是独立第三方项目，与 Mojang Studios、Microsoft 无官方关联。手册以当前版本界面为准，界面文字可能随版本调整。</p>
     </footer>
   </main>
-  <aside class="outline"><div class="o-title">本页目录</div><a href="#方案对比" class="o2">方案对比</a><a href="#frp-类sakurafrp-openfrp-chmlfrp" class="o2">FRP 类（SakuraFrp / OpenFrp / ChmlFrp）</a><a href="#easytier" class="o2">EasyTier</a><a href="#陶瓦联机terracotta" class="o2">陶瓦联机（Terracotta）</a><a href="#常见联机问题" class="o2">常见联机问题</a></aside>
+  <aside class="outline"><div class="o-title">本页目录</div><a href="#方案对比" class="o2">方案对比</a><a href="#frp-类sakurafrp-openfrp-chmlfrp" class="o2">FRP 类（SakuraFrp / OpenFrp / ChmlFrp）</a><a href="#easytier" class="o2">EasyTier</a><a href="#陶瓦联机terracotta" class="o2">陶瓦联机（Terracotta）</a><a href="#公网直连实验性" class="o2">公网直连（实验性）</a><a href="#常见联机问题" class="o2">常见联机问题</a></aside>
 </div>
 <div class="modal" id="search" hidden>
   <div class="box"><input id="q" placeholder="搜索手册…" autocomplete="off"><div id="results"></div></div>

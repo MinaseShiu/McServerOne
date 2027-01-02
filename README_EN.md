@@ -18,9 +18,9 @@
 - **Common settings:** Server name, player limit, port, difficulty, game mode, PvP, flight, whitelist, online-mode authentication, seed, view distance, and more. Settings affected by a running server are disabled while it is running; advanced configuration files have a separate entry.
 - **Download sources:** Server cores, mods, and Java share three source choices: Auto, Official, and Mirror. The source selected in Settings is global. A specific choice on a download page takes precedence; Auto on the download page follows the global setting. If a core has no mirror (Paper, for example), choosing Mirror falls back to the official source.
 - **App updates:** Check GitHub for newer stable releases (pre-releases are ignored) and download updates in the app. Downloads follow the global source setting and are verified for SHA-256 when available, package name, matching signature, and build number before the system installer is opened. Updates are not installed while a server is running.
-- **Worlds and backups:** Switch, import, export (ZIP), delete, and download CurseForge worlds. Worlds support manual and automatic backups (before startup, after shutdown, and periodically while running). The current world is backed up automatically before restoration. MSO also supports full-instance backups: create, export, and delete backups; restore as a new instance or overwrite the original. An instance can be backed up before deletion, and the current instance is backed up automatically before an overwrite restore.
-- **Mods:** Search Modrinth and CurseForge in the app. Fabric API dependencies are added automatically when needed. Choose Auto, Mirror, or Official as the download source.
-- **Tunneling:** Supports SakuraFrp, OpenFrp, ChmlFrp, and EasyTier. See [Tunneling](#tunneling).
+- **Worlds and backups:** Switch, import, export (ZIP), delete, and download CurseForge worlds. Worlds support manual and automatic backups (before startup, after shutdown, and periodically while running). The current world is backed up automatically before restoration. MSO also supports full-instance backups: create, export, and delete backups; restore as a new instance or overwrite the original. An instance can be backed up before deletion, and the current instance is backed up automatically before an overwrite restore. The Backups tab switches between world backups and full-instance backups (named by core-version), and backups can be imported. World downloads have a detail page (description, screenshots, file picker) with switch / replace / import-only modes.
+- **Mods:** Search Modrinth and CurseForge in the app. Fabric API dependencies are added automatically when needed. Choose Auto, Mirror, or Official as the download source. The detail page shows the description, screenshots, a version picker (filterable by Release/Beta/Alpha) and dependency switches; installed mods are marked **Installed**. Searches race the mirror and official sources and are cached.
+- **Tunneling / Direct connect:** Tunnels via SakuraFrp, OpenFrp, ChmlFrp, and EasyTier; experimental direct connect checks IPv6/IPv4 and UPnP and can set up Cloudflare DNS. See [Tunneling](#tunneling).
 - **Languages:** Follow system language, Simplified Chinese, or English. The main interface is being localized progressively; some pages and messages may still be untranslated.
 - **Other:** Light and dark themes, an overlay window to help keep the app alive, and a hidden local Shell (open it by completing the gear animation in the Settings navigation bar five times; no root access, limited to the app's own permissions).
 
@@ -28,7 +28,7 @@
 
 ## Tunneling
 
-The page is divided into **Console / Providers / Tunnels** and supports SakuraFrp, OpenFrp, ChmlFrp, and EasyTier.
+The page has two tabs, **Tunnel** and **Direct connect**; the selected tab is remembered. The Tunnel tab is divided into **Console / Providers / Tunnels** and supports SakuraFrp, OpenFrp, ChmlFrp, and EasyTier.
 
 - **Console:** Connection status, start/stop controls, public address (copyable), a “start and stop with server” option, and a log preview. If a prerequisite is missing, MSO explains what is needed and provides a shortcut to the relevant page.
 - **Providers:** SakuraFrp, OpenFrp, ChmlFrp, and EasyTier. Each provider's configuration is stored separately. ChmlFrp supports adding a configuration by pasting its configuration file; multiple configurations can be saved, enabled, or deleted independently. EasyTier lets you create or customize a room and generate invitation details for friends; you can also switch to a **Terracotta** room that produces a room code, which players enter in HMCL, PCL-CE, FCL, ZL2 or any other client that supports Terracotta.
@@ -43,6 +43,15 @@ The page is divided into **Console / Providers / Tunnels** and supports SakuraFr
 | EasyTier · Terracotta | Room code | Host side of Terracotta (Scaffolding protocol): generates a `U/XXXX-XXXX-XXXX-XXXX` room code and uses the Terracotta public nodes; players need no manual network setup, and the room page lists who is online |
 
 Provider credentials and the EasyTier room secret are encrypted with Android Keystore and masked in logs. EasyTier uses a user-space network stack and does not request VPN permission; connectivity still depends on peers, network conditions, and Android background-process policies. FRP providers require your own account and tunnel. Client downloads use GitHub mirrors (ranked by a background speed test, cached, with automatic fallback) and can be cancelled; an OpenFrp frpc older than the latest official version is refused with an update prompt.
+
+### Direct connect (experimental)
+
+Meant for an idle phone left at home on Wi-Fi:
+
+- **Check:** A verdict card says whether direct connection is possible. It detects public IPv6, public IPv4 and carrier-grade NAT (100.64.0.0/10, which cannot accept inbound connections), and self-tests the local port while the server runs.
+- **UPnP:** Creates and renews a port mapping on routers that support it and shows the external address.
+- **Domain:** Creates Cloudflare A/AAAA records, optionally a `_minecraft._tcp` SRV record (so the port can be omitted), and can update DNS automatically after the server starts. The API token is encrypted with Android Keystore and never logged.
+- **Limits:** Inbound connections depend on your network. Mobile data usually blocks them, home gateway firewalls may block inbound IPv6, and friends need IPv6 too when using it. Use a tunnel when these conditions are not met.
 
 ## Technical details
 
